@@ -38,11 +38,11 @@ function pack({ outDir = path.join(ROOT, 'release'), extra = [] } = {}) {
   // has to be the one app/main.cjs expects, or every start hands over to the launcher once more
   {
     const cs = fs.readFileSync(path.join(ROOT, 'setup', 'CharlesLauncher.cs'), 'utf8');
-    const stamp = /string stamp="(host-v\d+):"/.exec(cs)?.[1];
+    const stamp = /"(host-v\d+):"/.exec(cs)?.[1];
     const host = /EnvironmentVariables\["CHARLES_HOST"\] = "(\d+)";/.exec(cs)?.[1];
     const exe = fs.readFileSync(path.join(ROOT, 'Charles.exe'));
     const has = (s) => exe.includes(Buffer.from(s, 'utf16le'));
-    if (!stamp || !host || !has(stamp + ':') || !has(host) || !fs.readFileSync(path.join(ROOT, 'app', 'main.cjs'), 'utf8').includes(`process.env.CHARLES_HOST !== '${host}'`))
+    if (!stamp || !host || !has(stamp + ':') ||!fs.readFileSync(path.join(ROOT, 'app', 'main.cjs'), 'utf8').includes(`process.env.CHARLES_HOST !== '${host}'`))
       throw Error('Charles.exe is older than setup/CharlesLauncher.cs (or app/main.cjs expects another host): run `npm run build` again.');
   }
   if (!fs.existsSync(path.join(ROOT, 'app', 'system', 'charles-helper.exe'))) throw Error('charles-helper.exe missing: run scripts/build-helper.ps1.');

@@ -181,6 +181,8 @@ class Sessions extends EventEmitter {
   constructor(root, directory = null) {
     super();
     this.root = root;
+    this.userData = directory || null;
+    this.lastGptModelIds = null;
     this.file = directory ? path.join(directory, 'charles-history.json') : null;
     this.imageDir = directory ? path.join(directory, 'history-images') : null;
     this.rooms = new Map();
@@ -223,9 +225,9 @@ class Sessions extends EventEmitter {
           if (!hasContent(r)) this.rooms.delete(r.id);
         }
         // an empty chat that was open is not kept: start with a fresh one
+        // v1.0.8: whatever the number of chats (there is no limit any more)
         if (this.rooms.has(j.active)) this.active = j.active;
-        else if (this.rooms.size < 200) this.active = this.create().id;
-        else this.active = this.rooms.keys().next().value;
+        else this.active = this.create().id;
       }
     }
 
@@ -394,7 +396,7 @@ class Sessions extends EventEmitter {
       classified: !!data.classified,
       // v1.0.4: made in this run of Charles (not read from the history); never saved
       newThisRun: !data.id,
-      agent: new Agent(this.root),
+      agent: new Agent(this.root, undefined, this.userData),
     };
     this.rooms.set(id, r);
     r.agent.on('event', (e) => {
@@ -534,9 +536,8 @@ class Sessions extends EventEmitter {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     writeStore(this.file, this.data());
   }
+  // v1.0.8: no limit on the number of chats (200 refused every new chat: owner's report)
   add() {
-    if (this.rooms.size >= 200)
-      throw Error('200 sohbet sınırına ulaşıldı. Mevcut sohbetlerden devam edebilirsin.');
     const r = this.create();
     this.active = r.id;
     this.scheduleSave();
@@ -633,8 +634,46 @@ class Sessions extends EventEmitter {
       agent = this.current.agent;
     }
     const list = await agent.models();
-    if (list.length) this.modelCache = { at: Date.now(), list };
+    if (list.length) {
+      this.modelCache = { at: Date.now(), list };
+      if (!this.lastGptModelIds) this.lastGptModelIds = list.map((m) => m.id);
+    }
     return list;
+  }
+  /** v1.0.9: true while any chat has an active Codex turn or pending approval. */
+  hasBusyAgent() {
+    for (const r of this.rooms.values()) {
+      if (r.agent.busy || r.agent.requests.size) return true;
+    }
+    return false;
+  }
+  /** v1.0.9: clears the GPT model cache and optionally stops idle Codex processes (e.g. after a CLI update). */
+  invalidateModels({ recycleIdle = false } = {}) {
+    this.modelCache = null;
+    let recycled = 0;
+    if (recycleIdle) {
+      for (const r of this.rooms.values()) {
+        if (r.agent.ready && !r.agent.busy && !r.agent.requests.size) {
+          r.agent.stop();
+          recycled++;
+        }
+      }
+    }
+    return { recycled, busy: this.hasBusyAgent() };
+  }
+  /** v1.0.9: re-reads the Codex model catalog and reports added/removed models vs the previous read. */
+  async refreshModels({ force = false, recycleIdle = false } = {}) {
+    const hadPrevious = Array.isArray(this.lastGptModelIds) && this.lastGptModelIds.length > 0;
+    const before = hadPrevious ? this.lastGptModelIds : [];
+    if (force || recycleIdle) this.invalidateModels({ recycleIdle });
+    const list = await this.models();
+    if (!list.length) return { list, added: [], removed: [], changed: false };
+    const after = list.map((m) => m.id);
+    const added = after.filter((id) => !before.includes(id));
+    const removed = before.filter((id) => !after.includes(id));
+    this.lastGptModelIds = after;
+    const changed = added.length > 0 || removed.length > 0;
+    return { list, added, removed, changed };
   }
   /** Idle Codex connections of chats in the background are closed; at most one is kept besides
    *  the open chat's, so switching back and forth stays quick. */
@@ -671,6 +710,19 @@ class Sessions extends EventEmitter {
       released = true;
       r.held = Math.max(0, (r.held || 1) - 1);
     };
+  }
+  /**
+   * v1.0.7: what the user typed in a chat, newest first: the history's own entries, never the data
+   * Charles added for the AI (mails, readings). main.cjs looks for named folders in them.
+   */
+  typedTexts(roomId, max = 30) {
+    const r = roomId === undefined || roomId === null ? this.current : this.rooms.get(String(roomId));
+    if (!r || !Array.isArray(r.events)) return [];
+    return r.events
+      .filter((e) => e?.type === 'history-user' && typeof e.data === 'string' && e.data)
+      .slice(-max)
+      .map((e) => e.data)
+      .reverse();
   }
   async send(input) {
     // v1.0.4: `roomId` sends into that chat even when another one is open now (a subagent turn

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.0.4%20stable-edc9a9?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v1.0.9%20stable-edc9a9?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2b2f3a?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square"></a>
   <img alt="Electron" src="https://img.shields.io/badge/Electron-44-47848f?style=flat-square">
@@ -351,6 +351,9 @@ In the chat:
   change files there and run commands. **Settings → Access** sets how much it may do on its own:
   **Ask for approval**, **Approve for me** (edits inside the project are allowed, anything outside it
   or on the network still asks) or **Full access**.
+- **Files with every AI:** folders and files you name in a message open to Claude, Antigravity,
+  Cursor, GitHub Copilot, EVREN and Abacus AI as they do to Codex: read in a chat, like the project folder
+  in project mode. With **Full access** every AI may also change files anywhere and run commands.
 - **Review:** changed files are listed with a before and after view, and a change can be undone.
 
 ### The app window

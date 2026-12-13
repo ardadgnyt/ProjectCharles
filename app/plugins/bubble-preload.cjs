@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('bubble', {
   dismiss: (id) => ipcRenderer.send('bubble-dismiss', String(id)),
   choice: (id, value) => ipcRenderer.send('bubble-choice', String(id), String(value)),
   resize: (height) => ipcRenderer.send('bubble-size', Number(height)),
+  // v1.0.5: "the pointer moved over this page" (no position, no content): mail-bubble.cjs's input watchdog
+  pointer: () => ipcRenderer.send('bubble-pointer'),
   // v0.8.8: WhatsApp cards
   wa: async (action, args) => {
     const r = await ipcRenderer.invoke('bubble-wa', String(action), args || {});

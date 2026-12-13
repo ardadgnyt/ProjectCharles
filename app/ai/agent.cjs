@@ -15,7 +15,7 @@ const {
   threadParams,
 } = require('../core/policy.cjs');
 
-function launchSpec(root) {
+function launchSpec(root, userData = null) {
   // Optional explicit executable override, never interpreted as a shell command.
   if (process.env.CHARLES_CODEX_EXE) {
     const p = process.env.CHARLES_CODEX_EXE;
@@ -28,28 +28,19 @@ function launchSpec(root) {
     return { command: p, args: ['app-server'] };
   }
   if (process.platform === 'win32' && ['x64', 'arm64'].includes(process.arch)) {
-    const triple = process.arch === 'x64' ? 'x86_64-pc-windows-msvc' : 'aarch64-pc-windows-msvc';
-    const bin = path.join(
-      root,
-      'node_modules',
-      '@openai',
-      `codex-win32-${process.arch}`,
-      'vendor',
-      triple,
-      'bin',
-      'codex.exe',
-    );
-    if (fs.existsSync(bin)) return { command: bin, args: ['app-server'] };
+    const resolved = require('./cli-updater.cjs').resolveCli('codex', { root, userData });
+    if (resolved.exe) return { command: resolved.exe, args: ['app-server'] };
   }
   const script = path.join(root, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
   if (!fs.existsSync(script)) throw new Error('Codex bulunamadı. Önce npm ci çalıştırın.');
   return { command: process.execPath, args: [script, 'app-server'] };
 }
 class Agent extends EventEmitter {
-  constructor(root, launch = launchSpec) {
+  constructor(root, launch = launchSpec, userData = null) {
     super();
     this.root = root;
     this.launch = launch;
+    this.userData = userData;
     this.rpc = null;
     this.ready = false;
     this.connecting = false;
@@ -74,7 +65,7 @@ class Agent extends EventEmitter {
     this.connecting = true;
     this.connectPromise = (async () => {
       try {
-        const spec = this.launch(this.root);
+        const spec = this.launch(this.root, this.userData);
         const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
         // Personal client: use the managed ChatGPT login, not an inherited API key.
         delete env.OPENAI_API_KEY;
@@ -161,25 +152,31 @@ class Agent extends EventEmitter {
     // (supportedReasoningEfforts); the id never changes between levels — the level travels with
     // the turn as `effort`. A model that lists none is locked on "Otomatik".
     this.effortsByModel = new Map();
-    return models
-      .map((m) => {
-        const values = [
-          ...new Set(
-            (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [])
-              .map((o) => (typeof o === 'string' ? o : o?.reasoningEffort))
-              .filter((v) => typeof v === 'string' && gptEffort(v) === v),
-          ),
-        ];
-        this.effortsByModel.set(m.model, values);
-        return {
-          id: m.model,
-          name: m.displayName || m.model,
-          isDefault: m.isDefault,
-          ...(values.length
-            ? { effort: '', efforts: values.map((value) => ({ value, label: gptEffortLabel(value), id: m.model })) }
-            : {}),
-        };
+    const seen = new Set();
+    const out = [];
+    for (const m of models) {
+      if (!m || m.hidden === true) continue;
+      const modelId = typeof m.model === 'string' && m.model ? m.model : typeof m.id === 'string' ? m.id : '';
+      if (!modelId || seen.has(modelId)) continue;
+      seen.add(modelId);
+      const values = [
+        ...new Set(
+          (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [])
+            .map((o) => (typeof o === 'string' ? o : o?.reasoningEffort))
+            .filter((v) => typeof v === 'string' && gptEffort(v) === v),
+        ),
+      ];
+      this.effortsByModel.set(modelId, values);
+      out.push({
+        id: modelId,
+        name: m.displayName || modelId,
+        isDefault: !!m.isDefault,
+        ...(values.length
+          ? { effort: '', efforts: values.map((value) => ({ value, label: gptEffortLabel(value), id: modelId })) }
+          : {}),
       });
+    }
+    return out;
   }
   reset() {
     if (this.busy || this.requests.size)

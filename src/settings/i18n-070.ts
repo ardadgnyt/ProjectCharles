@@ -9,7 +9,8 @@ export const english070: Record<string, string> = {
   'Ek talimat': 'Extra instruction',
   'Sıradaki talimat mesaj kutusuna eklendi; hazır olunca gönder.': 'The queued instruction was added to the message box; send it when ready.',
   'Ek talimat gönder · Ctrl+Enter': 'Send extra instruction · Ctrl+Enter',
-  'Ek talimat yaz… Ctrl+Enter ile gönder': 'Add an instruction… Ctrl+Enter to send',
+  // v1.0.8: short, so it is never cut off in the narrow message box
+  'Ek talimat yaz…': 'Add an instruction…',
   // Cursor quota
   Aylık: 'Monthly',
   'Cursor’a giriş yapılmadı': 'Not signed in to Cursor',

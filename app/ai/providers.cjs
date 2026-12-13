@@ -410,6 +410,7 @@ class Providers {
     this.auth = {};
     this.authChecked = 0;
     this.authPending = null;
+    this.modelListeners = new Set();
   }
   spec(provider) {
     // v0.9.6: EVREN is a plain HTTP API - no executable to find or launch.
@@ -424,11 +425,16 @@ class Providers {
       };
     if (provider === 'gemini')
       return { exe: path.join(this.root, 'tools/antigravity/agy.exe'), args: [] };
-    if (provider === 'claude')
+    if (provider === 'claude') {
+      const resolved = require('./cli-updater.cjs').resolveCli('claude', {
+        root: this.root,
+        userData: this.dir ? path.dirname(this.dir) : null,
+      });
       return {
-        exe: path.join(this.root, 'node_modules/@anthropic-ai/claude-code-win32-x64/claude.exe'),
+        exe: resolved.exe || path.join(this.root, 'node_modules/@anthropic-ai/claude-code-win32-x64/claude.exe'),
         args: [],
       };
+    }
     if (provider === 'abacus') {
       // not shipped with Charles: looked up where its installer puts it (cached for 30 s)
       if (!this.abacusSpec || Date.now() - this.abacusSpec.at > 30000)
@@ -774,6 +780,31 @@ class Providers {
     }, everyMs);
     this.kitWatch.unref?.();
   }
+  /** v1.0.9: subscribes to model-catalog changes across all non-kit providers (Claude, Antigravity, Cursor, Abacus, EVREN). */
+  onModelsChanged(cb) {
+    if (typeof cb !== 'function') return () => {};
+    this.modelListeners = this.modelListeners || new Set();
+    this.modelListeners.add(cb);
+    return () => this.modelListeners.delete(cb);
+  }
+  emitModelsChanged(id, beforeIds, afterIds, { notify = false } = {}) {
+    const before = Array.isArray(beforeIds) ? beforeIds : [];
+    const after = Array.isArray(afterIds) ? afterIds : [];
+    const added = after.filter((m) => !before.includes(m));
+    const removed = before.filter((m) => !after.includes(m));
+    if (!added.length && !removed.length) return false;
+    for (const cb of this.modelListeners || []) {
+      try {
+        cb(id, { added, removed, notify });
+      } catch {}
+    }
+    return true;
+  }
+  cursorVisibleIds() {
+    return require('./cursor-plan.cjs')
+      .visible(this.cursorModels && this.cursorModels.length ? this.cursorModels : CURSOR_FALLBACK, this.cursorPlan)
+      .map(([id]) => id);
+  }
   /**
    * The connection test of a CLI kit: one tiny message without tools (only when the user presses the
    * button). Nothing says "connected" unless the tool really answered. → { ok, message }
@@ -842,8 +873,10 @@ class Providers {
         });
         const list = error ? [] : abacus.parseAbacusModels(out);
         if (list.length) {
+          const before = this.abacus.models.map((m) => m[0]);
           this.abacus.models = list;
           this.saveAbacus();
+          this.emitModelsChanged('abacus', before, list.map((m) => m[0]));
           break;
         }
       }
@@ -892,30 +925,41 @@ class Providers {
   }
   /** Reads the Composer/Grok models of the signed-in Cursor account (cached on disk). */
   async refreshCursorModels() {
+    if (this.cursorListing) return this.cursorListing;
     const spec = this.spec('cursor');
     if (!fs.existsSync(spec.exe)) return this.cursorModels;
-    const { error, out } = await runOffThread(spec.exe, [...spec.args, 'models'], {
-      cwd: path.join(this.dir, 'workspace'),
-      env: this.env,
-      windowsHide: true,
-      timeout: 20000,
-      maxBuffer: 1024 * 1024,
-    });
-    const list = error ? [] : parseCursorModels(out);
-    if (list.length) {
-      this.cursorModels = list;
-      try {
-        fs.writeFileSync(path.join(this.dir, 'cursor-models.json'), JSON.stringify(list));
-      } catch {}
-      await this.refreshCursorPlan(list).catch(() => {});
+    this.cursorListing = (async () => {
+      const before = this.cursorVisibleIds();
+      const { error, out } = await runOffThread(spec.exe, [...spec.args, 'models'], {
+        cwd: path.join(this.dir, 'workspace'),
+        env: this.env,
+        windowsHide: true,
+        timeout: 20000,
+        maxBuffer: 1024 * 1024,
+      });
+      const list = error ? [] : parseCursorModels(out);
+      if (list.length) {
+        this.cursorModels = list;
+        try {
+          fs.writeFileSync(path.join(this.dir, 'cursor-models.json'), JSON.stringify(list));
+        } catch {}
+        await this.refreshCursorPlan(list).catch(() => {});
+        this.emitModelsChanged('cursor', before, this.cursorVisibleIds());
+      }
+      return this.cursorModels;
+    })();
+    try {
+      return await this.cursorListing;
+    } finally {
+      this.cursorListing = null;
     }
-    return this.cursorModels;
   }
   /** v0.9.25: which listed models the account's plan can use (app/ai/cursor-plan.cjs). */
   async refreshCursorPlan(list = this.cursorModels || [], force = false) {
     const plans = require('./cursor-plan.cjs');
     const spec = this.spec('cursor');
     const ws = path.join(this.dir, 'workspace');
+    const before = this.cursorVisibleIds();
     const about = await runOffThread(spec.exe, [...spec.args, 'about'], { cwd: ws, env: this.env, windowsHide: true, timeout: 20000, maxBuffer: 256 * 1024 });
     const tier = plans.parseTier(about.out);
     if (!tier) return this.cursorPlan;
@@ -931,7 +975,7 @@ class Providers {
           timeout: 90000,
           maxBuffer: 256 * 1024,
         });
-        return { ok: !r.error && /"type"\s*:\s*"result"/.test(String(r.out || '')) && !/"is_error"\s*:\s*true/.test(String(r.out || '')), refusal: plans.parseRefusal(`${r.err || ''}\n${r.out || ''}`) };
+        return { ok: !r.error && /"type"\s*:\s*"result"/.test(String(r.out || '')) && !/"is_error"\s*:\s*"true"/.test(String(r.out || '')) && !/"is_error"\s*:\s*true/.test(String(r.out || '')), refusal: plans.parseRefusal(`${r.err || ''}\n${r.out || ''}`) };
       };
       const found = await plans.probeFree(list, ask);
       plan = { ...plan, allowed: found.allowed, families: found.families };
@@ -940,30 +984,54 @@ class Providers {
     try {
       fs.writeFileSync(path.join(this.dir, 'cursor-plan.json'), JSON.stringify(plan));
     } catch {}
+    if (!this.cursorListing) this.emitModelsChanged('cursor', before, this.cursorVisibleIds());
     return plan;
   }
-  /** v0.9.6: every Claude model of the account (GET /v1/models with the claude.ai session). */
+  /** v0.9.6 / v1.0.9: every Claude model of the account (GET /v1/models with pagination + 401 session renew retry). */
   async refreshClaudeModels(fetcher = fetch) {
     if (this.claudeListing) return this.claudeListing;
     this.claudeListing = (async () => {
       const { readCredentials } = require('../usage/claude-usage.cjs');
-      const cred = readCredentials(path.join(this.dir, 'claude'));
+      const loadModels = async (accessToken) => {
+        const collected = [];
+        let afterId = '';
+        for (let page = 0; page < 3; page++) {
+          const url = 'https://api.anthropic.com/v1/models?limit=100' + (afterId ? '&after_id=' + encodeURIComponent(afterId) : '');
+          const res = await fetcher(url, {
+            headers: {
+              authorization: 'Bearer ' + accessToken,
+              'anthropic-version': '2023-06-01',
+              'anthropic-beta': 'oauth-2025-04-20',
+            },
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!res.ok) return { status: res.status, data: null };
+          const body = await res.json();
+          if (Array.isArray(body?.data)) collected.push(...body.data);
+          if (body?.has_more && typeof body?.last_id === 'string' && body.last_id) afterId = body.last_id;
+          else break;
+        }
+        return { status: 200, data: collected };
+      };
+      let cred = readCredentials(path.join(this.dir, 'claude'));
       if (!cred) return this.claudeModels;
-      const res = await fetcher('https://api.anthropic.com/v1/models?limit=100', {
-        headers: {
-          authorization: 'Bearer ' + cred.accessToken,
-          'anthropic-version': '2023-06-01',
-          'anthropic-beta': 'oauth-2025-04-20',
-        },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!res.ok) return this.claudeModels;
-      const list = cleanClaudeModels((await res.json())?.data);
+      let resp = await loadModels(cred.accessToken);
+      if (resp.status === 401 && this.auth?.claude && typeof this.renewClaude === 'function') {
+        const renewed = await this.renewClaude().catch(() => false);
+        if (renewed) {
+          cred = readCredentials(path.join(this.dir, 'claude'));
+          if (cred) resp = await loadModels(cred.accessToken);
+        }
+      }
+      if (!resp.data) return this.claudeModels;
+      const list = cleanClaudeModels(resp.data);
       if (list.length) {
+        const before = this.claudeModels.map((m) => m[0]);
         this.claudeModels = list;
         try {
           fs.writeFileSync(path.join(this.dir, 'claude-models.json'), JSON.stringify(list));
         } catch {}
+        this.emitModelsChanged('claude', before, list.map((m) => m[0]));
       }
       return this.claudeModels;
     })();
@@ -977,9 +1045,14 @@ class Providers {
   /** EVREN's model list from the account (cached in providers/evren-models.json). */
   async refreshEvrenModels() {
     if (this.evrenListing) return this.evrenListing;
+    const before = this.evren.models.map((m) => m[0]);
     this.evrenListing = this.evren.refreshModels();
     try {
-      return await this.evrenListing;
+      const list = await this.evrenListing;
+      if (Array.isArray(list) && list.length) {
+        this.emitModelsChanged('evren', before, list.map((m) => m[0]));
+      }
+      return list;
     } finally {
       this.evrenListing = null;
     }
@@ -1159,6 +1232,7 @@ class Providers {
     const spec = this.spec('gemini');
     if (!spec.exe || !fs.existsSync(spec.exe)) return this.geminiModels;
     this.geminiListing = (async () => {
+      const before = this.geminiModels.map((m) => m[0]);
       const { error, out } = await runOffThread(spec.exe, [...spec.args, 'models'], {
         cwd: path.join(this.dir, 'workspace'),
         env: this.geminiEnv({ background: true }),
@@ -1168,11 +1242,51 @@ class Providers {
       if (list.length) {
         this.geminiModels = list;
         try { fs.writeFileSync(path.join(this.dir, 'gemini-models.json'), JSON.stringify(list)); } catch {}
+        this.emitModelsChanged('gemini', before, list.map((m) => m[0]));
       }
       return this.geminiModels;
     })();
     try { return await this.geminiListing; }
     finally { this.geminiListing = null; }
+  }
+  /** v1.0.9: refreshes model catalogs of all signed-in providers (one at a time to avoid UI stalls). */
+  async refreshAllModels() {
+    if (this.allModelsRefreshing) return this.allModelsRefreshing;
+    this.allModelsRefreshing = (async () => {
+      const checked = [];
+      if (this.auth.gemini) {
+        await this.refreshGeminiModels().catch(() => {});
+        checked.push('gemini');
+      }
+      if (this.auth.claude) {
+        await this.refreshClaudeModels().catch(() => {});
+        checked.push('claude');
+      }
+      if (this.auth.cursor) {
+        await this.refreshCursorModels().catch(() => {});
+        checked.push('cursor');
+      }
+      if (this.auth.abacus) {
+        await this.refreshAbacusModels().catch(() => {});
+        checked.push('abacus');
+      }
+      if (this.auth.evren) {
+        await this.refreshEvrenModels().catch(() => {});
+        checked.push('evren');
+      }
+      for (const kid of KIT_IDS) {
+        if (this.auth[kid]) {
+          await this.refreshKitModels(kid).catch(() => {});
+          checked.push(kid);
+        }
+      }
+      return checked;
+    })();
+    try {
+      return await this.allModelsRefreshing;
+    } finally {
+      this.allModelsRefreshing = null;
+    }
   }
   // Legacy preferences cannot establish authentication.
   enable(id, value) {
@@ -1414,6 +1528,16 @@ class Providers {
       imagesKit.removeStaged(staged.dir);
       throw Error('Önce etkin yanıtı durdur.');
     }
+    // v1.0.8: a Cursor chat that may reach files (named folders, "Tam erişim") runs in a folder of its
+    // own, never in Charles' chat workspace whose .cursor settings deny everything (provider-tools.cjs).
+    // It lives where picture folders do, so the same cleanup removes it.
+    const folders = Array.isArray(args.folders) ? args.folders : [];
+    const reachNow = require('./provider-tools.cjs').fileAccess({ mode: args.mode, access: args.access, projectDir: args.mode === 'project' ? args.cwd : null, folders });
+    let ownDir = null;
+    if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length)) {
+      ownDir = path.join(workspace, '.charles-images', id);
+      fs.mkdirSync(ownDir, { recursive: true });
+    }
     // Sign-in was verified by refreshAuth above (claude.ai subscription only, see probe);
     // no extra `claude auth status` launch before every message.
     const planArgs = {
@@ -1427,12 +1551,17 @@ class Providers {
       images: images.length > 0,
       imageDir: staged?.dir || null,
       task,
+      // v1.0.7: folders the user named in this chat (main.cjs; none in a turn with outside content)
+      folders,
+      ownDir,
     };
     // Abacus AI takes the message on its command line (-p), so its plan is made once the full
     // message is known (below); this first plan only says where it runs. EVREN has no CLI: the
     // plan only carries the same fields the answer flow below reads.
+    // v1.0.8: EVREN works with files and commands through Charles' own tools (evren-tools.cjs), with the
+    // same reach as every other connection
     let plan = isHttp
-      ? { cli: [], cwd: workspace, timeoutMs: 600000, tools: false }
+      ? { cli: [], cwd: args.mode === 'project' && args.cwd ? args.cwd : workspace, timeoutMs: 600000, tools: args.mode === 'project' && !!args.cwd, reach: reachNow }
       : isAbacus
         ? abacus.abacusPlan({ ...planArgs, prompt: '.' })
         : kit
@@ -1445,14 +1574,19 @@ class Providers {
       );
     // v0.9.25: Cursor reads the pictures in their own folder, guarded by Charles' hook. Without the
     // hook files Cursor would let every read through, so the message stops instead.
-    if (plan.cursorFolder) {
+    // v1.0.8: with "Tam erişim" the own folder's settings deny nothing but MCP and need no hook.
+    if (plan.cursorFolder && plan.cursorOpen) {
+      fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
+      fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(require('./provider-tools.cjs').cursorOpenConfig().cli));
+    } else if (plan.cursorFolder) {
       const node = path.join(this.root, 'tools/cursor/node.exe');
       const hook = path.join(__dirname, 'cursor-hook.cjs');
       if (!fs.existsSync(node) || !fs.existsSync(hook)) {
         imagesKit.removeStaged(staged?.dir);
+        imagesKit.removeStaged(ownDir);
         throw Error('Cursor görselleri güvenle açamıyor: kurulum dosyaları eksik. Kurulumu onar ya da başka bir model seç.');
       }
-      const conf = require('./provider-tools.cjs').cursorPictureConfig(plan.cursorFolder, node, hook);
+      const conf = require('./provider-tools.cjs').cursorPictureConfig(plan.cursorFolder, node, hook, plan.cursorReadable || []);
       fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(conf.cli));
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/hooks.json'), JSON.stringify(conf.hooks));
@@ -1511,16 +1645,13 @@ class Providers {
           command: 'Proje klasöründe çalışıyor: ' + plan.cwd,
         },
       });
+    // v1.0.7: the model is told what it can really reach (provider-tools.cjs accessPrompt): the project,
+    // the folders named in the chat, "Tam erişim" with commands, or nothing.
+    // v1.0.8: EVREN too (its tools are Charles' own, evren-tools.cjs)
+    const reach = plan.reach || null;
+    const accessHeader = require('./provider-tools.cjs').accessPrompt(reach, { project: plan.tools ? plan.cwd : null, access: args.access });
     const prompt =
-      (plan.tools
-        ? 'Sen Charles, HzPederPan tarafından geliştirilmiş bir masaüstü asistanısın. Şu an kullanıcının seçtiği proje klasöründe çalışıyorsun: ' +
-          plan.cwd +
-          '. ' +
-          (args.access === 'ask'
-            ? 'Erişim ayarı “Onay iste”: dosyaları okuyup inceleyebilir ve plan önerebilirsin, değişiklik yapma. '
-            : 'Proje dosyalarını okuyup düzenleyebilirsin; komut çalıştırma iznin yok, gerekirse kullanıcıya hangi komutu çalıştırması gerektiğini söyle. ') +
-          'Kullanıcıyla Türkçe konuş; sonunda değişen dosyaları kısaca özetle. Yapmadığın işlemleri yaptığını söyleme.\n'
-        : 'Sen Charles, HzPederPan tarafından geliştirilmiş bir masaüstü sohbet asistanısın. Bu bağlantıda bilgisayar araçların yok. Yapmadığın işlemleri yaptığını söyleme.\n') +
+      accessHeader +
       // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
       (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
       (provider === 'gemini'
@@ -1581,6 +1712,11 @@ class Providers {
         let pictures = [];
         if (!error) [answer, pictures] = await drawSvgs(answer);
         if (reading) emit('item/completed', { item: readItem(error ? 'failed' : 'completed') });
+        // v1.0.8: EVREN works in the project now too: its project step ends like the CLIs' do
+        if (plan.tools)
+          emit('item/completed', {
+            item: { id: id + '-work', type: 'mcpToolCall', tool: 'project', status: error ? 'failed' : 'completed', command: 'Proje klasöründe çalışıldı: ' + plan.cwd },
+          });
         drawFinish(pictures);
         agent.busy = false;
         if (answer) {
@@ -1595,24 +1731,40 @@ class Providers {
           },
         });
       };
-      this.evren
-        .chat({
-          model,
-          prompt,
-          effort,
-          images: evrenImages,
-          signal: controller.signal,
-          onDelta: (piece) => {
-            answer += piece;
-            const visible = shown.push(piece);
-            if (!visible) return;
-            if (!startedItem) {
-              startedItem = true;
-              emit('item/started', { item: { id, type: 'agentMessage', text: '' } });
-            }
-            emit('item/agentMessage/delta', { itemId: id, delta: visible });
-          },
-        })
+      const onDelta = (piece) => {
+        answer += piece;
+        const visible = shown.push(piece);
+        if (!visible) return;
+        if (!startedItem) {
+          startedItem = true;
+          emit('item/started', { item: { id, type: 'agentMessage', text: '' } });
+        }
+        emit('item/agentMessage/delta', { itemId: id, delta: visible });
+      };
+      const plain = (text) => this.evren.chat({ model, prompt: text, effort, images: evrenImages, signal: controller.signal, onDelta });
+      // v1.0.8: with a reach, Charles' own tool loop (evren-tools.cjs). A server that refuses the tools
+      // field gets the message without them, told that it has no tools.
+      const evrenTools = require('./evren-tools.cjs');
+      const answering = evrenTools.toolSpecs(plan.reach).length
+        ? Promise.resolve()
+            .then(() => this.evren.prepare({ model, prompt, effort, images: evrenImages }))
+            .then((ready) =>
+              evrenTools.runWithTools({
+                evren: this.evren,
+                ready,
+                reach: plan.reach,
+                cwd: plan.cwd,
+                signal: controller.signal,
+                onDelta,
+                onItem: (method, item) => emit(method, { item }),
+              }),
+            )
+            .catch((e) => {
+              if (!e?.toolsRefused || job.cancelled) throw e;
+              return plain(require('./provider-tools.cjs').accessPrompt(null, { canOpen: false }) + prompt.slice(accessHeader.length));
+            })
+        : plain(prompt);
+      answering
         .then((text) => {
           answer = text || answer;
           return done(null);
@@ -1651,6 +1803,7 @@ class Providers {
       finished = true;
       clearTimeout(timeout);
       imagesKit.removeStaged(staged?.dir);
+      imagesKit.removeStaged(ownDir);
       this.jobs.delete(agent);
       // v0.7.3: the Claude CLI renews its session while answering, so the quota can be read
       // again with the fresh token right away

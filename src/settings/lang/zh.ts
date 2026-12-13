@@ -660,7 +660,7 @@ export const chinese: Record<string, string> = {
   "Extra instruction": "附加指令",
   "The queued instruction was added to the message box; send it when ready.": "排队的指令已加入消息框；准备好后发送。",
   "Send extra instruction · Ctrl+Enter": "发送附加指令 · Ctrl+Enter",
-  "Add an instruction… Ctrl+Enter to send": "添加指令… Ctrl+Enter 发送",
+  "Add an instruction…": "添加指令…",
   "Monthly": "每月",
   "Not signed in to Cursor": "未登录 Cursor",
   "Cursor session needs a refresh · send a message": "Cursor 会话需要刷新 · 请发送一条消息",

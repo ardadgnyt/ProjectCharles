@@ -58,6 +58,10 @@ function evrenError(status, body) {
     });
   if (status === 429)
     return Error('EVREN günlük kullanım hakkı dolmuş görünüyor. Bir süre sonra yeniden dene.');
+  // v1.0.8: a model that is busy is said so (503 model_capacity_exhausted, seen for glm-5.3 in the owner's
+  // test: it read like the whole service was down)
+  if (/capacity/i.test(code))
+    return Object.assign(Error('Bu EVREN modeli şu anda dolu. Biraz sonra yeniden dene ya da başka bir EVREN modeli seç.'), { code: 'model_busy' });
   if (status >= 500) return Error('EVREN sunucusuna şu an ulaşılamıyor. Bir süre sonra yeniden dene.');
   return Error('EVREN isteği başarısız oldu' + (message ? ': ' + message.slice(0, 160) : ' (' + status + ')'));
 }
@@ -299,6 +303,28 @@ class Evren {
    * says cannot see pictures hands a message with pictures to "auto", which can.
    */
   async chat({ model, prompt, signal, onDelta, maxTokens = 8192, thinking = false, effort = '', images = null }) {
+    const ready = this.prepare({ model, prompt, effort, images });
+    let res;
+    try {
+      res = await this.fetch(this.base + '/v1/chat/completions', {
+        method: 'POST',
+        headers: this.headers(),
+        body: JSON.stringify(this.body(ready, [{ role: 'user', content: ready.content }], { maxTokens, thinking })),
+        signal,
+      });
+    } catch (e) {
+      if (e?.name === 'AbortError') throw e;
+      throw Error('EVREN sunucusuna bağlantı kurulamadı. İnternet, VPN ve güvenlik duvarını kontrol et.');
+    }
+    if (!res.ok) throw evrenError(res.status, await res.text().catch(() => ''));
+    return readSse(res, onDelta);
+  }
+
+  /**
+   * v1.0.8: the checks one message goes through (key, model, level, pictures), shared by chat() and the
+   * tool loop (evren-tools.cjs). → { model (the one that answers), level, content (the first user message) }
+   */
+  prepare({ model, prompt, effort = '', images = null }) {
     if (!this.hasKey()) throw Error('EVREN API anahtarı eklenmemiş. Ayarlardan anahtarını kaydet.');
     if (!MODEL_ID.test(String(model || ''))) throw Error('Geçersiz EVREN modeli. Model listesini yenile.');
     // v0.9.26: a model that is not one of EVREN's chat models never gets the message (a choice
@@ -319,28 +345,52 @@ class Evren {
     const content = pictures.length
       ? [{ type: 'text', text }, ...pictures.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))]
       : text;
+    return { model: seeing, asked: model, level, content };
+  }
+
+  /** The request body for prepare()'s result and a list of messages. */
+  body(ready, messages, { maxTokens = 8192, thinking = false, tools = null } = {}) {
+    const { model, asked, level } = ready;
+    return {
+      model,
+      messages,
+      stream: true,
+      // a chosen level means the model should reason; reasoning needs room for the answer too
+      thinking: thinking || !!level,
+      max_tokens: Math.max(2048, (maxTokens | 0 || 8192) * (level ? 2 : 1)),
+      ...(level && model === asked ? { reasoning_effort: level } : {}),
+      ...(Array.isArray(tools) && tools.length ? { tools, tool_choice: 'auto' } : {}),
+    };
+  }
+
+  /**
+   * v1.0.8: one step of a conversation with tools (OpenAI-style function calls, evren-tools.cjs runs
+   * them). → { text, reasoning, toolCalls: [{ id, name, arguments }], finish }. A server that refuses
+   * the `tools` field answers 400 / 422: that error carries `toolsRefused`, and the caller answers
+   * without tools instead.
+   */
+  async chatTurn(ready, messages, { tools = null, signal, onDelta, maxTokens = 8192 } = {}) {
     let res;
     try {
       res = await this.fetch(this.base + '/v1/chat/completions', {
         method: 'POST',
         headers: this.headers(),
-        body: JSON.stringify({
-          model: seeing,
-          messages: [{ role: 'user', content }],
-          stream: true,
-          // a chosen level means the model should reason; reasoning needs room for the answer too
-          thinking: thinking || !!level,
-          max_tokens: Math.max(2048, (maxTokens | 0 || 8192) * (level ? 2 : 1)),
-          ...(level && seeing === model ? { reasoning_effort: level } : {}),
-        }),
+        body: JSON.stringify(this.body(ready, messages, { maxTokens, tools })),
         signal,
       });
     } catch (e) {
       if (e?.name === 'AbortError') throw e;
       throw Error('EVREN sunucusuna bağlantı kurulamadı. İnternet, VPN ve güvenlik duvarını kontrol et.');
     }
-    if (!res.ok) throw evrenError(res.status, await res.text().catch(() => ''));
-    return readSse(res, onDelta);
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      const error = evrenError(res.status, text);
+      if (tools?.length && [400, 404, 422].includes(res.status) && /tool|function/i.test(text)) error.toolsRefused = true;
+      throw error;
+    }
+    const turn = { toolCalls: [], reasoning: '', finish: '' };
+    turn.text = await readSse(res, onDelta, turn);
+    return turn;
   }
 }
 
@@ -420,7 +470,10 @@ function cleanModels(list) {
  * SSE reader: "data: {...}" chunks, "[DONE]" ends, ":" comment lines are passed through
  * (the service sends them as keep-alives). Reasoning deltas are ignored on purpose.
  */
-async function readSse(res, onDelta) {
+// v1.0.8: `turn` (optional) collects the step's function calls (streamed in pieces by index, or whole
+// in a final message), its reasoning text (sent back with the calls: some reasoning models need it) and
+// the finish reason.
+async function readSse(res, onDelta, turn = null) {
   const body = res.body;
   if (!body) throw Error('EVREN yanıtı boş.');
   const decoder = new TextDecoder();
@@ -439,7 +492,23 @@ async function readSse(res, onDelta) {
       return true;
     }
     if (event?.error) throw evrenError(200, JSON.stringify(event));
-    const delta = event?.choices?.[0]?.delta;
+    const choice = event?.choices?.[0];
+    const delta = choice?.delta;
+    if (turn) {
+      const calls = [...(Array.isArray(delta?.tool_calls) ? delta.tool_calls : []), ...(Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : [])];
+      for (const [n, tc] of calls.entries()) {
+        const i = Number.isInteger(tc?.index) ? tc.index : n;
+        const slot = (turn.toolCalls[i] ||= { id: '', name: '', arguments: '' });
+        if (typeof tc?.id === 'string' && tc.id) slot.id = tc.id;
+        if (typeof tc?.function?.name === 'string' && tc.function.name && !slot.name) slot.name = tc.function.name;
+        const args = tc?.function?.arguments;
+        if (typeof args === 'string') slot.arguments += args;
+        else if (args && typeof args === 'object') slot.arguments = JSON.stringify(args);
+      }
+      const thought = delta?.reasoning_content ?? delta?.reasoning;
+      if (typeof thought === 'string') turn.reasoning += thought;
+      if (typeof choice?.finish_reason === 'string') turn.finish = choice.finish_reason;
+    }
     const piece = typeof delta?.content === 'string' ? delta.content : '';
     if (piece) {
       answer += piece;
@@ -464,6 +533,7 @@ async function readSse(res, onDelta) {
     for await (const chunk of body) if (take(chunk) === false) break;
   }
   if (buffer.trim()) emit(buffer);
+  if (turn) turn.toolCalls = turn.toolCalls.filter((c) => c && c.name);
   return answer;
 }
 

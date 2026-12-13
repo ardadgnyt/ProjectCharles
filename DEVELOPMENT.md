@@ -58,7 +58,11 @@ Windows’ application data folder: `%APPDATA%\Charles`. See section 6.
 ```
 
 1. `main.cjs` opens the window (transparent, frameless, always on top) and serves **only `dist/`**
-   through the `charles://app/` protocol.
+   through the `charles://app/` protocol. Files are read straight from disk (`app/core/static-file.cjs`,
+   v1.0.5). The first page load has three tries (`loadFirstPage()`); a failed try, and a page process
+   that ended during it, go to `%APPDATA%\Charles\startup-errors.log`. (The "Charles başlatılamadı,
+   ERR_FAILED -2" of v1.0.4 was a page process that could not start from a changed copy of electron.exe;
+   see "Charles' name in Windows".)
 2. The interface cannot reach Node.js. Every operation goes through a function in `preload.cjs` to
    an `ipcMain.handle` endpoint. Endpoints are defined with `safeHandler`, which checks the sender.
 3. Chat: for GPT models `app/ai/agent.cjs` starts the local Codex app-server; for Antigravity,
@@ -78,7 +82,7 @@ Windows’ application data folder: `%APPDATA%\Charles`. See section 6.
 | --- | --- | --- |
 | `app/` (root) | Entry points | `main.cjs` (windows: the transparent island and the framed app window, one shared page in a WebContentsView; layout, IPC endpoints), `preload.cjs` (interface bridge) |
 | `app/core/` | Infrastructure | `store.cjs` (safe JSON storage), `policy.cjs` (Codex permissions), `layout.cjs` (panel sizes), `preferences.cjs`, `shortcuts.cjs`, `startup.cjs`, `extras.cjs` (appearance preferences and attachments), `desktop-pet.cjs`, `pet-physics.cjs`, `task-mode.cjs`, `proposals.cjs`, `ask-format.cjs`, `reset.cjs`, `file-preview.cjs`, `change-review.cjs`, `dash-layout.cjs`, `system-info.cjs`, `release-notes.cjs` (notes of a version from `CHANGELOG.md`; first install, update or restart), `metric-stats.cjs` (Current / Average / Peak and chart points), `untrusted.cjs` (`fence()` / `defuse()` for outside text), `fullscreen-gate.cjs` (the full-screen gate, section 7), `low-memory.cjs` (Low memory mode, read before `ready`), `attention.cjs` (taskbar flashes), `updater.cjs` |
-| `app/ai/` | AI and chats | `agent.cjs` + `rpc.cjs` (Codex), `providers.cjs`, `abacus.cjs`, `evren.cjs`, `cli-kits.cjs` (GitHub Copilot through its own command line tool), `provider-tools.cjs` (tool permissions in project mode; no permission-bypass mode), `provider-images.cjs` (pictures per message), `provider-drawing.cjs` + `svg-render.cjs` (an SVG drawing turned into a PNG in a hidden page), `sessions.cjs`, `chat-folders.cjs`, `chat-classifier.cjs`, `ask-once.cjs` (module requests; `moduleModel()` falls back from a default model that is no longer usable), `chat-actions.cjs` ("remember this" and the other local actions), `conversation-tools.cjs` |
+| `app/ai/` | AI and chats | `agent.cjs` + `rpc.cjs` (Codex), `providers.cjs`, `abacus.cjs`, `evren.cjs`, `cli-kits.cjs` (GitHub Copilot through its own command line tool), `provider-tools.cjs` (what each CLI connection may reach: `fileAccess()` / `accessPrompt()`, see "File access of the AI connections"; no permission-bypass mode), `provider-images.cjs` (pictures per message), `provider-drawing.cjs` + `svg-render.cjs` (an SVG drawing turned into a PNG in a hidden page), `sessions.cjs`, `chat-folders.cjs`, `chat-classifier.cjs`, `ask-once.cjs` (module requests; `moduleModel()` falls back from a default model that is no longer usable), `chat-actions.cjs` ("remember this" and the other local actions), `conversation-tools.cjs` |
 | `app/usage/` | AI usage on the island | `codex-usage.cjs`, `gemini-usage.cjs`, `claude-usage.cjs`, `cursor-usage.cjs`, `evren-usage.cjs` |
 | `app/modules/` | Modules | `manifest.cjs`, `package.cjs`, `registry.cjs`, `storage.cjs`, `protocol.cjs`, `host.cjs`, `module-preload.cjs`, `ai-image.cjs`; docs: `docs/MODULES.md` |
 | `app/plugins/` | Accounts and notifications | `plugins.cjs`, `pop3.cjs`, `plugin-commands.cjs`, `home-climate.cjs`, `mail-search.cjs`, `oauth-setup.cjs`, `mail-triage.cjs`, `mail-alerts.cjs`, `mail-bubble.cjs` + `bubble-preload.cjs` (the card window), `notice-cards.cjs` (every card's fields), `notice-text.cjs` (the cards' and toasts' texts in six languages), `deadlines.cjs`, `whatsapp-live.cjs` |
@@ -268,6 +272,45 @@ button (`SetSkipTaskbar`), so `offTaskbar()` runs after such a change. A card's 
 `onOpenFailed` and becomes the `openFailed` card (`notice-cards.cjs`). Lifetime timers (`ttl`) live in
 `ttlTimers` and are cleared with the card. The `bubble-*` IPC listeners exist once per process.
 
+**Hiding and showing the card window (v1.0.6).** Only `hideCardWindow()` and `showCardWindow()` in
+`mail-bubble.cjs` hide and show it (a test checks there is no other `hide()` / `showInactive()` there). The
+window cannot be activated (`focusable: false`) and is made with `backgroundThrottling: false`, because its
+page measures the cards while it is still hidden. With throttling off, Electron never tells Chromium that a
+hidden window is hidden, and on the next show Chromium does not show the window's input child
+(`Chrome_RenderWidgetHostHWND`) again. A click on a window that cannot be activated reaches the page only
+through that child (it answers `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`). Without the child the click lands
+on the window itself, Chromium's `HWNDMessageHandler::OnMouseActivate` answers `MA_NOACTIVATEANDEAT`
+(`HasNonClientView()` and not `CanActivate()`), and Windows drops the click. Pointer movement still
+arrives. This was the v1.0.3–v1.0.5 "cards that cannot be closed": × and card clicks did nothing on every
+card until the window was made anew. It started at any hide and show of a card window that still had cards:
+a full-screen program in front, a focus session, a screen capture, the flip after a WhatsApp reply.
+- `hideCardWindow()` turns throttling on before the hide, so Chromium hides the child the normal way.
+- `showCardWindow()` turns it off again after the show and calls `refreshInput()`, a one-pixel size change
+  and back (a resize shows the child again, whatever hid it).
+- `hover()` calls `refreshInput()` too when the pointer arrives on the cards, at most once a second.
+- A card that comes back after a hide may take up to a second longer to appear, because its page's timers
+  are throttled while it is hidden.
+- `.qa/v105/ma-probe.cs` asks a window for its `WM_MOUSEACTIVATE` answer and whether the child is
+  visible. `.qa/v105/ma-sequences.cjs` (plain Electron) and `.qa/v106/input-child.cjs` (a test Charles)
+  run the sequences.
+
+**The input watchdog (v1.0.5).** Sometimes the card window took no click at all: × did nothing on any card
+until a restart, although the window was on top, enabled, answering and not click-through. v1.0.6 found the
+cause (above): pointer movement still reached the page there, so this watchdog never fired. It stays for a
+page that stops taking input. The page sends `bubble-pointer` (no data, at most every 400 ms) when pointer input reaches it.
+`MailBubble.hover()`, fed by main.cjs's cursor watcher, calls `watchInput()`. If the pointer moved over the
+cards for `INPUT_DEAD_MS` (1.2 s) and no `bubble-pointer` came, `heal()` destroys the card window and
+`render()` makes a new one, at most `HEALS_PER_2MIN` (3) times in two minutes. The page reports at once and
+then its last movement at most 400 ms later (a trailing send), and a movement within `REPORT_GRACE_MS`
+(600 ms) of a report is not counted, so a pointer that comes to rest on a card never looks like dead
+input. No remake while a reply is typed, the card window has the keyboard or a card action runs, and
+not over Charles outside the panel or the push-to-talk pill (`MailBubble.covered`). `logs/cards.log`
+(`MailBubble.log`) records windows made and remade, placements, hides and × or clicks by card kind,
+never an id (WhatsApp ids hold phone numbers) or text. `logs/windows.log` records full-screen changes.
+The helper can take the island out of the topmost band (Below) while Electron's `isAlwaysOnTop()` still
+reports it on top: after a report of a covering window, the island is put back on top once nothing full
+screen is in front (`helperMayHaveLowered`), and every 15 s with no full-screen program in front.
+
 ### The full-screen guard and gate
 The helper's `fg` channel reports the window in front with `full`, `pid` and, from v1.0.0, `covers`
 (it covers its whole monitor), `readable` (its rectangle and monitor could be read), `quns` (Windows'
@@ -294,13 +337,31 @@ either state is on, so a closed full-screen program with nothing in front cannot
 `offTaskbar()` (taking the island and the cards off the taskbar list, one ITaskbarList call per window)
 does nothing while `fullscreenFront` is true; it runs after a Charles window was shown, focused or
 restored, once a minute, and once when the full-screen program is left (v1.0.4; it used to run every 4 s).
+While a full-screen program is in front on the island's display, `stepAsideForFullscreen()` (v1.0.5) hides
+the island and Charles outside the panel (shown again with `showInactive()` when it is left; the app window
+stays), so that display holds nothing of Charles, as when it is closed. It runs before `applyTopmost()`:
+`setAlwaysOnTop(false)` on a visible island puts it over the video for a moment, and `moveTop()` shows a
+hidden window. `charlesDisplays()` and `fullscreenCoversCharles()` still count a window hidden this way
+(`islandHiddenForFullscreen`, `petHiddenForFullscreen`; v1.0.6). In v1.0.5 they did not: once the island
+was hidden, the program was no longer on Charles' display, so the island came back over it. The next
+report hid it again, every 5 s, and the cards went off and on screen with it. While a full-screen program is in front, `taskbarRecheck()` (v1.0.5) makes one ITaskbarList call for the
+island right after Charles' windows went under it and then with every 5 s guard tick: without any such
+call Explorer did not look again, and a taskbar that came up as a video went full screen stayed for good.
+
+**The island's level (v1.0.5).** The island is always on top at `ISLAND_LEVEL` (`'pop-up-menu'`), never at
+`'floating'`, `'torn-off-menu'`, `'modal-panel'`, `'main-menu'` or `'status'`: for those Electron calls
+`SetWindowPos(window, Shell_TrayWnd)` on every `setAlwaysOnTop` and every activation. While Windows keeps
+the taskbar out of the topmost band, that took the island out of it too.
 `CHARLES_QA_FG_UNREADABLE=1` makes the helper treat every front window as unreadable, for tests.
 
 ### Panel animation
 `app/main.cjs` → `position()` calculates the target size and sends `ui-layout`.
 `src/island/panel-motion.ts` brings the body to the final size and scales from the old one. The
 centred panel uses `translateX(-50%)`; a docked panel has no transform. The mouse area
-(`visibleBounds`) follows the same rule; if one changes the other must too.
+(`visibleBounds`) follows the same rule; if one changes the other must too. The notification cards move
+with the island in the same call when it grows or when its native surface moves (`surfaceMoved`: docking
+left, centre or right, another display; v1.0.6). Only when it shrinks in place do they wait 230 ms for the
+animation (`bubbleTimer`). Before v1.0.6 a dock waited too, and the cards trailed the island.
 
 ### Charles outside the panel
 With the panel or app window open, `movePetDrag` calls `startPetOut()`: the page opens
@@ -367,9 +428,81 @@ Large one.
 GitHub Copilot is a "kit": `find` (where the user's install puts the tool; it is not shipped), `env`,
 `plan` (the command line of one message), `answer` (text and a clear error out of what the tool
 printed), `loginArgs` (sign-in in a console window) and `listModels`. `providers.cjs` drives a kit
-through the same branches as Abacus AI. A chat never gets tools (`--deny-tool`), and no kit ever uses a
-mode that skips permissions. A new CLI connection is a kit plus its id in the lists
-`test/v0927-providers.test.cjs` names.
+through the same branches as Abacus AI. What a message may reach follows `fileAccess()` like every CLI
+connection (see the next section), and no kit ever uses a mode that skips permissions. A new CLI
+connection is a kit plus its id in the lists `test/v0927-providers.test.cjs` names.
+
+### File access of the AI connections (`app/ai/provider-tools.cjs`, v1.0.7)
+`fileAccess({ mode, access, projectDir, folders })` is the one rule for every CLI connection, as close to
+Codex (`threadParams()` in `app/core/policy.cjs`) as a run that cannot ask anybody allows:
+
+| Access | Chat mode | Project mode |
+| --- | --- | --- |
+| Ask for approval | named folders: read | project + named folders: read |
+| Approve for me | named folders: read | project + named folders: read and edit |
+| Full access | every file, read and edit, and commands | the same |
+
+- **Named folders.** `namedFolders()` (`app/core/explicit-workspace.cjs`) finds them in what the user
+  typed in this chat: this message plus their earlier ones (`Sessions.typedTexts()`, never data Charles
+  added for the AI). A file gives its folder, and `file:///` links count. A folder inside another
+  named one is left out. Drive roots, Windows, Program Files, ProgramData, the profile / AppData roots
+  and Charles' own folders are never opened (`blockedWorkspace()`). At most 12. A turn with outside
+  content gets no folders (`main.cjs`: `untrusted ? []`).
+- **How each CLI gets them:**
+  - Claude: `--add-dir` for each folder, `--restricted` (file tools only inside the working folders,
+    no project settings loaded), `--permission-mode dontAsk` to read or `acceptEdits` to edit, and an
+    explicit `--tools` list. Full access: the edit tools plus `Bash` / `PowerShell`, no `--restricted`.
+  - Antigravity: `--add-dir` and a `read_file(…/**)` rule (plus `write_file` when editing) for each
+    folder. Full access: `allowNonWorkspaceAccess` plus `read_file`, `write_file`, `command`,
+    `unsandboxed` and `read_url` allowed; `mcp` and `execute_url` denied.
+  - Cursor: `--add-dir` for each folder. Full access: `--force --sandbox disabled`.
+    - A chat with files runs in a folder of its own (v1.0.8: `ownDir`, under `.charles-images\<id>`,
+      removed with the picture folders), never in Charles' chat workspace. That workspace's
+      `.cursor/cli.json` denies Shell, Read and Write, and Cursor never lifts a deny, not even with
+      `--force`. With v1.0.7 a Cursor chat was refused every read, write and command (owner's test).
+    - With full access, the own folder's settings deny only MCP (`cursorOpenConfig()`). Otherwise the
+      hook (`cursor-hook.cjs`) allows reads in the pictures' folder and the named folders.
+  - Copilot: `--add-dir=` for each folder. Full access: `--allow-all-tools --allow-all-paths`
+    (v1.0.8), still `--deny-tool=url` and never `--allow-all` / `--yolo`. A `-p` run denies every tool
+    request no allow rule approves, and v1.0.7's `read` / `write` / `shell` rules left a folder listing
+    refused.
+  - Abacus: no documented flag for more folders, so named folders are read by their full path (its
+    read tools are no longer denied). Full access: `accept-edits` plus allow rules for its file tools
+    and `Bash`. Not tried live.
+  - EVREN (v1.0.8): an HTTP API, so Charles runs the tool loop itself (`app/ai/evren-tools.cjs`):
+    - OpenAI-style function tools `list_dir`, `read_file`, `find_files`, plus `write_file` (when the
+      reach allows editing) and `run_command` (full access only; Windows PowerShell, 2 minutes).
+    - Every call is checked in Charles, not left to the model: `allowedPath()` compares the real path
+      (links resolved) with the open folders. A binary file is not dumped.
+    - At most `MAX_STEPS` (25) steps; results are cut to a size the model can take. Every call shows
+      as an activity item.
+    - A server that answers 400 / 404 / 422 about `tools` gets the message without them
+      (`toolsRefused`).
+    - `Evren.prepare()` holds the checks `chat()` and the loop share, and `chatTurn()` sends one step.
+      `readSse()` collects the streamed `tool_calls` (in pieces by index) and the reasoning text, which
+      is sent back with the calls.
+- **What the model is told:** `accessPrompt()` writes the first lines of the message, naming the
+  project, the named folders, "Full access" with commands, or no tools. With no tools, it adds that
+  the user can write a path to open a folder.
+- **Codex** in a chat may now read the files and folders the user names (instruction only; its
+  sandbox stays read-only).
+- **Testing:** v1.0.6's Antigravity-only question ("use this folder as the project?") and its "one
+  folder only" error are gone. Claude's real behaviour was checked against the bundled Claude Code
+  with a local stand-in for Anthropic's API (`.qa/v107/claude-fake-api.cjs`, `claude-plans.cjs`):
+  - what each access level can read, write and run;
+  - v1.0.6's project mode let Claude write outside the project with "Approve for me" (now refused).
+- **Testing with the owner's accounts (v1.0.8, with the owner's permission).** The v1.0.8 command lines
+  ran with the owner's own sign-ins on temp folders, and each one listed, read, wrote and ran
+  `Get-Date` for real, checked on disk:
+  - Cursor and Copilot: `.qa/v108/live-cli.cjs`.
+  - EVREN with `qwen3.8-flash-next`: `.qa/v108/live-evren.cjs`, in a test Charles holding a temporary
+    copy of the owner's EVREN key, deleted afterwards.
+  - EVREN streams the first bytes within a second but each step takes 45–55 s, so a four-step job
+    takes about four minutes.
+  - `glm-5.3` answered `503 model_capacity_exhausted` with and without tools. `evrenError()` now names
+    a busy model instead of a service that cannot be reached.
+  Antigravity, Cursor, Copilot and Abacus need a signed-in account and were checked by their command
+  lines only.
 
 What a real install showed: Copilot is usually VS Code's launcher
 `…\Microsoft VS Code\bin\copilot-shim\copilot.exe` (the real tool), and VS Code being signed in does
@@ -695,8 +828,12 @@ uses the PC; use page-internal events.
 - The interface window uses `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`.
 - AI answers and mail contents are handled as text, not HTML.
 - Account keys are stored only with `safeStorage` (Windows encryption).
-- Antigravity / Claude / Cursor chat connections run tool-free. A folder explicitly named in an
-  Antigravity message selects Project mode; the access setting limits reading and editing.
+- The CLI connections (Antigravity, Claude, Cursor, GitHub Copilot, Abacus AI) and EVREN (Charles' own
+  tools, v1.0.8) reach files only as `fileAccess()` in `app/ai/provider-tools.cjs` allows (v1.0.7, the owner's decision: "every AI must
+  reach files the way Codex does"). See "File access of the AI connections" in section 7. Without
+  named folders and without "Full access", a chat stays tool-free. Commands run only with "Full
+  access", as with Codex. A mode that skips every check (`bypassPermissions`,
+  `--dangerously-skip-permissions`, `--yolo`, Copilot `--allow-all`, Abacus Unsupervised) is never used.
 - Outside text (a mail Charles opened or found, content read by dropping Charles on a window, a mail
   attachment) is marked `untrusted` (`extras.untrusted()`) and goes to the model through `fence()` in
   `app/core/untrusted.cjs`: a block whose end tag carries a random id. `defuse()` removes invisible
@@ -780,14 +917,31 @@ has no `companion.json`, so a language somebody chose is never changed. `setup/i
 running from a folder; releases use `CharlesSetup.exe`.
 
 ### Charles' name in Windows
-`Charles.exe` (`setup/CharlesLauncher.cs`) copies `electron.exe` to `charles-host-<key>.exe` and writes
-Charles' icon and version resource into that copy; Task Manager takes the name from its
-`FileDescription`. The Electron file stays as it came. Charles.exe sets `CHARLES_HOST`; a host started
-any other way (the restart after an older updater) goes through Charles.exe first, so it never stays
-on an old copy. Changing the resource means raising `host-v6` in the launcher and the
-number `CHARLES_HOST` carries (the launcher sets it, the first lines of `app/main.cjs` compare it);
-v1.0.0 raised it from 3 so the host says 1.0.0.0, v1.0.1 from 4 so it says 1.0.1.0, v1.0.4 from 5 so
-it says 1.0.4.0 (1.0.2 and 1.0.3 did not raise it, so an in-place update kept a 1.0.1.0 host).
+`Charles.exe` (`setup/CharlesLauncher.cs`) copies `electron.exe` to `charles-host-<key>.exe`, writes
+Charles' icon and version resource into that copy (`Brand()`; Task Manager takes the name from its
+`FileDescription`) and starts it. The Electron file stays as it came.
+
+**The plain fallback (v1.0.5).** On the owner's PC, for a while after Windows started, no changed copy of
+electron.exe could start its sandboxed page process (one byte in the DOS header was enough). The process
+ended at once with 0x80000003, every load failed with ERR_FAILED (-2) and Charles did not start. A
+byte-identical copy always worked, and later the same branded copy worked again (`.qa/v105/host-start.cjs`).
+So:
+- When the page process is lost during the first load on a branded host, `fallbackToPlainHost()` in
+  `app/main.cjs` starts Charles.exe with `CHARLES_PLAIN_HOST=1` and `CHARLES_WAIT_PID` and exits.
+- Charles.exe waits for that pid (the single-instance lock), then starts an exact copy
+  (`host-plain-v1` stamp, no `Brand()`) with `CHARLES_PLAIN_HOST=1`, so it never falls back again.
+- The next start uses the branded copy (`host-v9`) again.
+- `hostNames()` in `app/core/windows-identity.cjs` computes both names exactly as the launcher does, so
+  `cleanOldHosts()` keeps both (switching would otherwise copy 235 MB).
+- A Charles.exe that stays as the host's parent does not make Task Manager say "Charles" (tried in the
+  first v1.0.5 build), and Chromium's `--browser-subprocess-path` crashes Electron 44.
+
+Charles.exe sets `CHARLES_HOST`. A host started any other way (the restart after an older updater, or
+`app.relaunch()` after `app-restart` / "reset all data", which delete `CHARLES_HOST` first) goes through
+Charles.exe first. A new kind of copy means raising the `host-v<n>` stamp in the launcher and the number
+`CHARLES_HOST` carries (the launcher sets it, the first lines of `app/main.cjs` compare it).
+`CHARLES_PLAIN_HOST` and `CHARLES_WAIT_PID` are read once at the top of `app/main.cjs` and removed, so no
+later start inherits them; the host also waits for `CHARLES_WAIT_PID` itself (an older launcher does not).
 
 Before it makes the host, Charles.exe puts a newer Electron in place when `_update\runtime\pending.json`
 asks for one (`RuntimeApply` in the launcher; the new `dist` has no host yet, so the next one is made

@@ -1,6 +1,6 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.0.4 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.0.9 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 
@@ -205,6 +205,20 @@ set in **Settings → Access**:
 
 Approval requests appear as cards in the chat. You can stop a running task at any time. Changes
 that were already made stay in place.
+
+**Files and folders with every AI (v1.0.7, EVREN since v1.0.8).** Claude, Antigravity, Cursor, GitHub
+Copilot, EVREN and Abacus AI reach files the same way as Codex:
+
+- **Name a folder or file in your message** (for example `F:\Lessons\Project3`), as many as you
+  like. In a chat, every AI can then read it. In project mode, it is treated like the project folder.
+  It stays available for the rest of that chat.
+- **Approve for me** in project mode: the AI may also change files in the project and in the folders
+  you named.
+- **Full access:** every AI may read and change files anywhere on the computer and run commands
+  (for example the program that writes a Word file), as Codex does.
+- A message that carries a mail or other outside content never gets file access.
+- EVREN works with files through Charles itself: each step (reading, writing, a command) shows in the
+  chat. EVREN's models answer slowly, so a job with several steps can take a few minutes.
 
 ## Voice
 

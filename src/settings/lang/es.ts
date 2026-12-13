@@ -660,7 +660,7 @@ export const spanish: Record<string, string> = {
   "Extra instruction": "Instrucción adicional",
   "The queued instruction was added to the message box; send it when ready.": "La instrucción en cola se añadió al cuadro de mensaje; envíala cuando quieras.",
   "Send extra instruction · Ctrl+Enter": "Enviar instrucción adicional · Ctrl+Intro",
-  "Add an instruction… Ctrl+Enter to send": "Añade una instrucción… Ctrl+Intro para enviar",
+  "Add an instruction…": "Añade una instrucción…",
   "Monthly": "Mensual",
   "Not signed in to Cursor": "Sin sesión en Cursor",
   "Cursor session needs a refresh · send a message": "La sesión de Cursor necesita actualizarse · envía un mensaje",

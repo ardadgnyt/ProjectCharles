@@ -89,7 +89,8 @@ export function modelPicker(select: HTMLSelectElement) {
     if (select.disabled) close();
   }
   function choose(option: HTMLOptionElement) {
-    select.value = option.value;
+    const live = option.isConnected ? option : [...select.options].find((o) => o.value === option.value) || option;
+    select.value = live.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     sync();
     close();

@@ -4,6 +4,116 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. Proje beta aşamasında olduğu için v3.2.2’den sonraki sürüm **v0.4 Beta** olarak adlandırıldı. Bu bir geri dönüş değil, numaralandırma değişikliği. Beta boyunca 0.x sürümleri kullanılacak; v1.0 ile beta dönemi tamamlanacak.
 
+## v1.0.9 Stable — December 14, 2026
+- **Automatic model discovery across all providers on every startup:**
+  - **What happened:** newly released models (for example new OpenAI Codex models) did not appear automatically in Charles. Bundled CLIs stayed pinned at older versions (`@openai/codex 0.159.2`, `@anthropic-ai/claude-code 2.1.296`) that hid newer server-side models behind minimum client version gates, update ZIPs did not update `node_modules/`, and background model refreshes for Claude, Antigravity, Cursor, Abacus AI and EVREN did not push live updates to the open model picker.
+  - **The fix:**
+    - **Bundled CLIs upgraded:** `@openai/codex` updated to `0.177.4` and `@anthropic-ai/claude-code` updated to `2.1.346` in the fresh setup package.
+    - **Automatic, SHA-512-verified CLI updater (`app/ai/cli-updater.cjs`):** on every startup (and every 6 hours while idle, with no visible console window), Charles checks npm for newer stable Windows releases of Codex and Claude Code, verifies the official tarball SHA-512 hash and PE header, extracts safely into `%APPDATA%\Charles\providers\cli\`, and automatically launches the newest executable (managed vs bundled) — so users updating through the in-app updater also receive newer CLIs and newly released models automatically.
+    - **Startup and hourly model catalog check for every signed-in provider:** on every startup (and hourly while running), Charles refreshes the model lists for OpenAI Codex, Claude (now with paginated `/v1/models` and automatic 401 session-renew retry), Antigravity (including refreshing right after a silent `agy update`), Cursor (including plan visibility updates), Abacus AI, EVREN and GitHub Copilot, and updates both the chat model picker and Settings → Default model live without interrupting active chats or changing the selected model.
+- **Version:** v1.0.9 Stable: island label, Windows file versions of Charles.exe and the installer, the installer and the update. The copy of Electron that Charles runs from is kept (`44.11.3`).
+
+**Checked before release:**
+- Automated build (`node scripts/build.mjs`), launcher compilation (`Charles.exe`), static dead-text checks, `scripts/check-codex.cjs` against upgraded Codex `0.177.4` (connected cleanly, returned 9 catalog models), new `test/v109.test.cjs` suite, and full regression test suite.
+
+**Not checked on this version before release:**
+- The update and the installer were not run on the developer's installed copy.
+- Live signed-in account refreshes for Claude, Antigravity, Cursor, Abacus AI, EVREN and GitHub Copilot were verified with automated tests and fixtures rather than live personal accounts.
+
+## v1.0.8 Stable — November 30, 2026
+- **No limit on the number of chats:** with 200 chats Charles refused every new chat ("200 sohbet sınırına ulaşıldı"). The limit is gone.
+- **"Ek talimat yaz…":** the hint in the message box while an answer runs was cut off ("Ek talimat yaz… Ctrl+Enter ile g"). It now says only "Ek talimat yaz…", and the same short form in English, German, Spanish, French and Chinese.
+- **Cursor with Full access or named folders:**
+  - **What happened:** Cursor was refused every read, write and command in a chat, even with Full access.
+  - **The cause:** Cursor's chat workspace in Charles carries settings that deny everything, and Cursor never lifts such a denial, whatever else allows it.
+  - **The fix:** a Cursor chat that may reach files now runs in a folder of its own, made for that message and removed afterwards. With Full access its settings deny nothing but outside plug-in servers (MCP); otherwise only the pictures and the folders you named can be read.
+- **GitHub Copilot with Full access:** in a background run, Copilot refuses every tool use that no rule allows, and Charles had allowed only reading, writing and commands by name. A folder listing fell outside those and was refused. With Full access Copilot may now use every tool, on every path. Web pages stay closed, as before.
+- **EVREN with files and commands:**
+  - EVREN is a web service without its own tools, so Charles now provides them: listing a folder, reading a file, finding files, writing a file and, with Full access, running a PowerShell command.
+  - The same rule as for every other AI applies, and Charles checks each step itself: a path outside the open folders is refused, also through a shortcut link.
+  - Each step shows in the chat, at most 25 per answer.
+  - If EVREN's service ever refuses tools, the answer comes without them instead of failing.
+- **EVREN "model is full":** when an EVREN model is busy, Charles now says so and suggests another EVREN model. It used to say the service could not be reached.
+- **Version:** v1.0.8 Stable: island label, Windows file versions of Charles.exe and the installer, the installer and the update. The copy of Electron that Charles runs from is kept.
+
+**Checked with the owner's own accounts (with the owner's permission):**
+- Cursor and GitHub Copilot ran the v1.0.8 command lines with Full access on temporary folders: each listed a folder, read a file, wrote a file and ran a command, and the files were really there.
+- EVREN with `qwen3.8-flash-next` did the same four steps through a test copy of Charles with its tools.
+- Each EVREN step took 45–55 seconds on EVREN's side, so such a job takes a few minutes.
+- `glm-5.3` was full at the time ("Model şu anda dolu") and answered no request, with or without tools.
+
+**Not checked on this version before release:**
+- The update and the installer were not run on the developer's installed copy.
+- Cursor and Copilot were not tried with "Ask for approval" or "Approve for me", only with Full access.
+- EVREN's other models and Abacus AI were not tried.
+
+## v1.0.7 Stable — November 30, 2026
+- **Files and folders with every AI, as with Codex:**
+  - **What happened:**
+    - In a chat, Claude answered "I have no file tools in this connection".
+    - Antigravity refused a message that named two folders ("Bir seferde tek çalışma klasörü belirt").
+    - With Full access only Codex could run the program that writes a Word file; Claude and Antigravity could at most save a script.
+  - **Now Claude, Antigravity, Cursor, GitHub Copilot and Abacus AI follow the same rule as Codex:**
+    - **Folders and files you name in a message:** as many as you like. In a chat every AI can read them. In project mode they count like the project folder: read with "Ask for approval", read and changed with "Approve for me". A file you name opens its folder. A folder stays open for the rest of that chat, so "now write the report" works without repeating the path.
+    - **Full access:** every AI may read and change files anywhere on the computer and run commands, as Codex does.
+    - **A message without a path in a chat** stays without tools. The AI now tells you to write the folder's path instead of only saying it has no tools.
+    - **Never opened:** drive roots, Windows, Program Files and Charles' own folders. A message that carries a mail or other outside content gets no file access at all.
+    - Antigravity's question "Bu klasör proje olarak kullanılsın mı?" is gone; named folders open without it.
+    - Codex may now read the files and folders you name in a chat too (it still changes nothing there).
+  - **Also fixed:** in project mode with "Approve for me", Claude could change files outside the project folder, and a project's own Claude settings could add permissions. Claude now works only in the project and the folders you named.
+  - **EVREN** has no tools, so it still cannot open files.
+- **Version:** v1.0.7 Stable: island label, Windows file versions of Charles.exe and the installer, the installer and the update. The copy of Electron that Charles runs from is kept (its file version still says 1.0.5.0).
+
+**Not checked on this version before release:**
+- The update and the installer were not run on the developer's installed copy.
+- Claude was checked with the bundled Claude Code against a local stand-in for Anthropic's service, not with a real Claude answer. For each access level, the stand-in made Claude read, write and run a command; what Claude Code allowed and refused is what this version intends.
+- Antigravity, Cursor, GitHub Copilot and Abacus AI need a signed-in account, so only the command lines Charles builds for them were checked. Their real answers were not tried. For Abacus AI the documentation names no way to open more folders, so it reads named folders by their full path. Whether it allows that, and the commands with Full access, is not known.
+
+## v1.0.6 Stable — November 27, 2026
+- **Notification cards that could not be closed — the cause found and fixed:**
+  - **What happened:** sometimes no card took a click: × did nothing, clicking a mail did not summarise it and clicking a WhatsApp card did not open the chat, on every card, also on new ones, until Charles was restarted.
+  - **The cause:** the card window can never take the focus, so a card never pulls the keyboard from a game or from what you are typing in. Clicks on such a window reach the card only through a small input window inside it. The card window also runs without background throttling, so it can measure new cards while it is still hidden. With both, once the card window had been hidden and shown again while it still had cards, that input window stayed hidden, and Windows dropped every click on the cards. The pointer still moved over the cards, which is why v1.0.5's watchdog saw nothing wrong.
+  - **When it started:** the card window is hidden and shown again when a full-screen program comes in front and is left, during a focus session with muted notifications, during a screen capture, and right after a WhatsApp reply.
+  - **How it was found:** on the owner's PC while it was happening (every click went to the card window itself, whose input window was hidden), then reproduced with a plain Electron window.
+  - **The fix:** while the card window is hidden it now runs with throttling, so it is hidden and shown again the normal way. After every show, and whenever the pointer reaches the cards, the card window also brings its input window back by itself, whatever hid it.
+  - **Side effect:** cards that come back after a full-screen program or a focus session may appear up to a second later than before.
+- **The island coming and going over a full-screen program:** v1.0.5 hid the island while a full-screen program was in front on its display, but then no longer counted that display as Charles'. Every five seconds the island came back over the program and was hidden again, and the notification cards went with it. The hidden island's display now still counts, so the island stays hidden until the program is left.
+- **Notification cards trailing the island:** when the island moved (left, centre, right, or to another display), the cards followed a quarter of a second later. They now move together with it. Only when the island shrinks in place do they still wait for its animation.
+- **Version:** v1.0.6 Stable: island label, Windows file versions of Charles.exe and the installer, the installer and the update. The copy of Electron that Charles runs from is kept, so its own file version still says 1.0.5.0. A new copy would mean another 235 MB on disk and a first start on a newly changed file, which on the affected PC can fail for a while after Windows starts.
+
+**Not checked on this version before release:**
+- The update and the installer were not run on the developer's installed copy.
+- The click fix was checked on the window itself, not with real clicks on v1.0.6. Checked: in a test copy of Charles, after a focus session, a full-screen program and a screen capture, the card window's input window was visible every time, which is the state in which a new card window takes clicks. The old way of hiding and showing it still lost it, and the pointer arriving on the cards brought it back.
+- The full-screen flicker and the cards following the island were checked with tests, not on the owner's display.
+
+## v1.0.5 Stable — November 26, 2026
+- **Charles not starting ("Charles başlatılamadı", `ERR_FAILED (-2)`):**
+  - **The cause:** Charles runs from a copy of Electron's `electron.exe` with Charles' icon and version information written into it, which is why Task Manager says "Charles". On the affected PC, for a while after Windows started, no changed copy of `electron.exe` could start the sandboxed process that draws Charles' window. That process ended at once (code `0x80000003`), every load of the window failed with `ERR_FAILED (-2)`, and Charles showed the error or stayed running with an empty window that blocked opening it again.
+    - A change of a single byte was enough to cause it, while an exact copy of `electron.exe` started every time.
+    - Later in the evening the same changed copy started normally again.
+    - Most likely a security suite on that PC restricts programs it does not recognise for a while after Windows starts.
+  - **The fix:** Charles still starts from its own copy, so Task Manager keeps saying "Charles". If the window's process cannot start on it, Charles starts again by itself within seconds, this time from an exact, unchanged copy of `electron.exe`, instead of showing the error. Only for that run Task Manager says "Electron"; the next start uses Charles' own copy again. Both copies are kept, so switching costs no copying.
+  - **Also:** the first load of the window gets three tries, and every failed try, and every switch to the unchanged copy, is written to `startup-errors.log`. Charles' pages, and module pages, are read straight from disk.
+- **Notification cards that could not be closed:**
+  - Sometimes no card took a click any more: × did nothing on any card, and new cards could not be closed either, until Charles was restarted. While it happened the card window was on top, enabled, answering Windows and not click-through. In two tests with the owner, a new card window took clicks at once, also after being hidden for a full-screen program and shown again.
+  - Charles now watches for it. When the pointer moves over the cards and the card page gets no pointer input within 1.2 seconds, the card window is made anew and the cards are drawn again, at most three times in two minutes. A pointer resting on a card is not taken as a fault. The window is never remade while a WhatsApp reply is being typed or a card action is running, nor while the pointer is over Charles outside the panel or the push-to-talk pill.
+  - `logs\cards.log` records card windows made and remade, where the cards were placed, and × and clicks by card kind (never a card's id or text). If it happens again, the log shows what preceded it.
+- **The island staying behind a full-screen Edge:** Charles' helper takes Charles' windows out of the always-on-top band as soon as a window covers its screen, while Electron still counted the island as on top. Charles therefore never repaired it until another window came forward.
+  - Now, after such a window, the island is put back on top as soon as nothing is in full screen in front.
+  - As a safety net it is also put back every 15 seconds when no full-screen program is in front, without activating anything.
+  - Full-screen state changes are written to `logs\windows.log`.
+- **The taskbar staying over a full-screen video:** while a full-screen program is in front on the island's display, the island (and Charles outside the panel) are now hidden instead of only being put under it. They come back, without taking the focus, when the program is left. On that display Charles now leaves nothing on screen, as when it is closed, and its helper no longer moves any window there. In addition:
+  - The island used Electron's "floating" level. On Windows that level places the window right under the taskbar each time it is set and each time the island is activated. While Windows kept the taskbar out of the always-on-top band, that took the island out of the band too: it fell behind other windows, and Charles put it back every 5 seconds. The island now uses a level without that move.
+  - While a full-screen program is in front, Charles asks Windows once, and then every 5 seconds, to check the taskbar again (v1.0.4 had stopped all such calls).
+- **Message box:** the outer ring drawn around the message box while moving with the keyboard is gone. The box's own thin border when it has the focus stays.
+- **Version:** v1.0.5 Stable: island label, Windows file versions of Charles.exe and the installer, the installer and the update.
+
+**Not checked on this version before release:**
+- The update and the installer were not run on the developer's installed copy.
+- The start-up fix was checked on the affected PC with test copies, not with a Windows restart. While the problem was present, a changed copy failed every time and an exact copy started every time. The launcher's switch between its two copies was checked with a stand-in program. The switch inside Charles was checked by tests, not during a real failure.
+- The cause of the cards taking no click was not found. The watchdog was checked with a simulated pointer in a test copy: a card window that answered was left alone, a card window that did not answer was remade, and the limit of three in two minutes held.
+- Hiding during full screen was checked with recorded window calls in a test copy. The taskbar over a full-screen video was not measured on the owner's display.
+
 ## v1.0.4 Stable — November 25, 2026
 - **Island chat folding back right after you open it:** the cause was Charles' own notification window. When a card stopped being able to take the keyboard (after a WhatsApp reply was typed in it, or when you opened the island), Electron's `setFocusable(false)` on the visible card asked Windows to hand the foreground to the next window below it. The island then lost the focus and folded the chat again within a quarter of a second, and a card you had just clicked seemed to open nothing. The card window is now never made non-focusable while it is on screen: the change waits for its blur, or the card is hidden, changed and shown again without activation. Opening the island now takes the keyboard even when the card window still had it.
 - **Notification cards:**

@@ -19,8 +19,8 @@ using System.Web.Script.Serialization;
 [assembly: AssemblyProduct("ProjectCharles")]
 [assembly: AssemblyDescription("Charles desktop assistant")]
 [assembly: AssemblyCompany("HzPederPan")]
-[assembly: AssemblyVersion("1.0.4.0")]
-[assembly: AssemblyFileVersion("1.0.4.0")]
+[assembly: AssemblyVersion("1.0.9.0")]
+[assembly: AssemblyFileVersion("1.0.9.0")]
 static class CharlesLauncher {
   static string Quote(string value) {
     var b = new StringBuilder("\""); int slashes = 0;
@@ -128,20 +128,32 @@ static class CharlesLauncher {
       return Block("VS_VERSION_INFO", f.ToArray(), 52, 0, strings, vars);
     }
   }
-  static string Runtime(string root, string original) {
-    byte[] ico=File.ReadAllBytes(Path.Combine(root,"public","charles.ico"));
+  /**
+   * The host Charles runs on: a copy of electron.exe next to it.
+   * Branded (default): Charles' icon and version resource are written into the copy, so Task Manager
+   * says "Charles" (v0.9.24). Plain (v1.0.5, CHARLES_PLAIN_HOST=1): an exact, unchanged copy. On the
+   * owner's PC, for a while after Windows started, no changed copy of electron.exe could start its
+   * sandboxed page process (it ended at once with 0x80000003, every load failed with ERR_FAILED -2 and
+   * Charles did not start), while an unchanged copy always could; later the same branded copy worked
+   * again. app/main.cjs notices that during the first load and starts again through here on the plain
+   * copy (fallbackToPlainHost); the next start tries the branded one again.
+   */
+  static string Runtime(string root, string original, bool plain) {
     var info=new FileInfo(original);
+    byte[] ico=plain ? null : File.ReadAllBytes(Path.Combine(root,"public","charles.ico"));
     string key;
     using (var hash=SHA256.Create()) {
       // Runtime replacement and logo updates each get a new Shell cache identity.
-      string stamp="host-v6:"+info.Length+":"+info.LastWriteTimeUtc.Ticks+":"+Hex(hash.ComputeHash(ico));
+      string stamp=plain ? "host-plain-v1:"+info.Length+":"+info.LastWriteTimeUtc.Ticks
+        : "host-v9:"+info.Length+":"+info.LastWriteTimeUtc.Ticks+":"+Hex(hash.ComputeHash(ico));
       key=Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(stamp))).Substring(0,24);
     }
     string target=Path.Combine(info.DirectoryName,"charles-host-"+key+".exe");
     if (!File.Exists(target)) {
       string temp=target+"."+Process.GetCurrentProcess().Id+".tmp.exe";
       try {
-        File.Copy(original,temp,true); Brand(temp,ico);
+        File.Copy(original,temp,true);
+        if (!plain) Brand(temp,ico);
         try { File.Move(temp,target); } catch(IOException) { if (!File.Exists(target)) throw; }
       } finally { if (File.Exists(temp)) File.Delete(temp); }
     }
@@ -158,7 +170,7 @@ static class CharlesLauncher {
       bool wait = Environment.GetEnvironmentVariable("CHARLES_RUNTIME_WAIT") == "1";
       RuntimeApply.Run(root, wait ? 20000 : 0, true, delegate {
         string fresh = Path.Combine(root, "node_modules", "electron", "dist", "electron.exe");
-        try { if (File.Exists(fresh)) Runtime(root, fresh); } catch (Exception) {}
+        try { if (File.Exists(fresh)) Runtime(root, fresh, false); } catch (Exception) {}
       });
     } catch (Exception) {}
     try { runtimeLeft = File.Exists(RuntimeApply.PendingFile(root)); } catch (Exception) {}
@@ -166,14 +178,26 @@ static class CharlesLauncher {
       string exe = Path.Combine(root, "node_modules", "electron", "dist", "electron.exe");
       if (!File.Exists(exe) || !File.Exists(Path.Combine(root, "dist", "renderer.js")))
         throw new Exception("Charles dosyalari eksik. Setup paketini tamamen cikartip yeniden kurun.");
-      exe = Runtime(root, exe);
+      // v1.0.5: the branded copy, or the unchanged one when Charles asked for it after the branded
+      // one could not start its page process (app/main.cjs fallbackToPlainHost)
+      bool plain = Environment.GetEnvironmentVariable("CHARLES_PLAIN_HOST") == "1";
+      // the Charles that asked for this start ends first (it still holds the single-instance lock)
+      int waitPid;
+      if (int.TryParse(Environment.GetEnvironmentVariable("CHARLES_WAIT_PID") ?? "", out waitPid) && waitPid > 0) {
+        try { using (var old = Process.GetProcessById(waitPid)) old.WaitForExit(15000); } catch (Exception) {}
+      }
+      exe = Runtime(root, exe, plain);
       if (args.Contains("--prepare-runtime")) return 0;
       var start = new ProcessStartInfo(exe, Quote(root) + " " + String.Join(" ", args.Select(Quote))) {
         WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true
       };
       start.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
       // app/main.cjs: a host started any other way (an older updater's restart) comes back through here
-      start.EnvironmentVariables["CHARLES_HOST"] = "6";
+      start.EnvironmentVariables["CHARLES_HOST"] = "9";
+      // v1.0.5: the host knows which copy it runs on (a plain one never falls back again)
+      if (plain) start.EnvironmentVariables["CHARLES_PLAIN_HOST"] = "1";
+      else start.EnvironmentVariables.Remove("CHARLES_PLAIN_HOST");
+      start.EnvironmentVariables.Remove("CHARLES_WAIT_PID");
       // app/main.cjs hands a waiting runtime back here only when this launcher did not just leave it
       start.EnvironmentVariables.Remove("CHARLES_RUNTIME_WAIT");
       if (runtimeLeft) start.EnvironmentVariables["CHARLES_RUNTIME_TRIED"] = "1";

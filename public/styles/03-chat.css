@@ -2544,11 +2544,10 @@ body #feed .message.user.editing > .branch-switch {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* the message box itself has no frame of its own (3-island.css): its box shows the ring */
-body.keyboard-nav #composer:has(#prompt:focus) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+/* v1.0.5: no outer ring around the message box while moving with the keyboard (owner's decision). The
+   rule `body.keyboard-nav #composer:has(#prompt:focus)` drew a 2 px accent outline 2 px outside the box,
+   which showed after a message was sent once the keyboard had been used; the box's own thin cream border
+   when focused (`#composer:focus-within`) stays. */
 /* --- The user's bubble: its padding is the whole inner space (no paragraph margins at the edges) --- */
 #feed .message.user .user-text > :first-child {
   margin-top: 0;

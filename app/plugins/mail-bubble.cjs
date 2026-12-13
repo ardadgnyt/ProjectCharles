@@ -14,6 +14,13 @@ const GAP = 8;
 // stay for good after the first card. It closes this long after the last card has gone;
 // ensureWindow() opens it again for the next one.
 const CLOSE_AFTER = 150000;
+// v1.0.5: the input watchdog (MailBubble.watchInput): how long the pointer may move over the cards with
+// no pointer input reaching the card page, and how often in two minutes the window is remade for it
+const INPUT_DEAD_MS = 1200;
+const HEALS_PER_2MIN = 3;
+// a movement within this long after the page's last report is not counted (the page reports the last
+// movement up to 400 ms late; see public/bubble.js)
+const REPORT_GRACE_MS = 600;
 
 /** v1.0.0 (perffix P4): whether the empty card window may be destroyed now. Never while a card is
  *  listed (shown, or held back by the full-screen guard, a focus session or a suppression), while a
@@ -91,6 +98,15 @@ class MailBubble {
     this.closeAfter = CLOSE_AFTER;
     // v1.0.4: the lifetime timers of cards with a `ttl`, by id (cleared when the card goes)
     this.ttlTimers = new Map();
+    // v1.0.5: the input watchdog (hover()) and the card log (main.cjs sets `log`; no card content)
+    this.inputSeenAt = 0;
+    this.movedOverAt = 0;
+    this.lastPoint = null;
+    this.heals = [];
+    // v1.0.6: when the card window's input child was last brought back (refreshInput)
+    this.inputRefreshedAt = 0;
+    this.log = () => {};
+    this.lastBounds = '';
     // v0.8.13: what the user closed stays closed. A closed mail / reminder never comes back;
     // a closed WhatsApp chat comes back only with a newer message (not for its photo or the
     // group's name arriving a moment later).
@@ -115,6 +131,12 @@ class MailBubble {
         if (!own(event) || !Number.isFinite(height)) return;
         this.height = Math.max(0, Math.min(600, Math.round(height)));
         this.place();
+      },
+      // v1.0.5: pointer input reaches the card page (see hover(): the input watchdog)
+      'bubble-pointer': (event) => {
+        if (!own(event)) return;
+        this.inputSeenAt = Date.now();
+        this.movedOverAt = 0;
       },
     };
     // v1.0.4: one set of listeners per process (a second MailBubble takes them over)
@@ -177,6 +199,7 @@ class MailBubble {
    */
   open(id) {
     const item = this.items.find((i) => i.id === id);
+    this.log('click on a ' + (item?.kind || 'gone') + ' card');
     if (!item) return false;
     this.remove(id);
     this.actions++;
@@ -294,16 +317,71 @@ class MailBubble {
     } catch {}
     if (visible && focused) return; // after its blur
     try {
-      if (visible) w.hide();
+      if (visible) this.hideCardWindow(w);
       w.setFocusable?.(false);
       this.nativeFocusable = false;
       this.offBar = false;
       // back on screen only when the cards are still meant to be there
       if (visible && this.shown()) {
-        w.showInactive();
+        this.showCardWindow(w);
         w.moveTop();
       }
     } catch {}
+  }
+
+  /**
+   * v1.0.6: the only ways the card window goes off and back on screen. The cause of the cards that took
+   * no click (× did nothing, a mail or WhatsApp card did not open, on every card until Charles was
+   * restarted; v1.0.3 to v1.0.5). The window runs without background throttling: its page measures the
+   * cards while the window is still hidden. Electron then never tells Chromium that the hidden window
+   * is hidden, and when the window is shown again Chromium does not show its input child window
+   * (Chrome_RenderWidgetHostHWND) again. A click on a window that cannot be activated reaches the page
+   * only through that child (it answers WM_MOUSEACTIVATE with MA_NOACTIVATE); without it the click lands
+   * on the window itself, which answers MA_NOACTIVATEANDEAT, and Windows drops the click. Pointer
+   * movement still reached the page, so the input watchdog saw nothing wrong. Every hide and show of a
+   * card window that still had cards did it: a full-screen program in front, a focus session, a screen
+   * capture, the flip back after a WhatsApp reply. Seen on the owner's PC (the card window's child
+   * hidden, every click on the cards went to the window) and reproduced with plain Electron 44
+   * (.qa/v105/ma-sequences.cjs). Now:
+   *  - throttling is on for the time the window is hidden, so Chromium hides and shows it the normal way;
+   *  - every show is followed by a one-pixel size change and back (refreshInput): on a resize Chromium
+   *    shows the input child again, whatever hid it.
+   */
+  hideCardWindow(w) {
+    try {
+      w.webContents?.setBackgroundThrottling?.(true);
+    } catch {}
+    w.hide();
+  }
+
+  showCardWindow(w) {
+    w.showInactive();
+    try {
+      w.webContents?.setBackgroundThrottling?.(false);
+    } catch {}
+    this.refreshInput(w);
+  }
+
+  /**
+   * v1.0.6: a one-pixel size change of the card window and back. Chromium shows the window's input child
+   * again on a resize (see hideCardWindow). Also when the pointer arrives on the cards (hover): the
+   * child can go for other reasons too (Windows can report the window as covered, e.g. on a locked
+   * screen), and the click that follows must reach the page. A window that can be activated (a reply
+   * being typed) takes its clicks itself and is left as it is.
+   */
+  refreshInput(w = this.window, now = Date.now()) {
+    if (!alive(w) || this.nativeFocusable) return false;
+    try {
+      if (!w.isVisible()) return false;
+      const b = w.getBounds();
+      if (!(b.width > 0 && b.height > 0)) return false;
+      w.setBounds({ x: b.x, y: b.y, width: b.width, height: b.height + 1 });
+      w.setBounds(b);
+    } catch {
+      return false;
+    }
+    this.inputRefreshedAt = now;
+    return true;
   }
 
   /** v1.0.4: whether the cards are meant to be on screen now (placeCards shows them then). */
@@ -324,7 +402,7 @@ class MailBubble {
     const w = this.window;
     if (!alive(w)) return;
     try {
-      if (w.isVisible()) w.hide();
+      if (w.isVisible()) this.hideCardWindow(w);
     } catch {}
     this.settleFocusable();
   }
@@ -347,6 +425,7 @@ class MailBubble {
     id = String(id || '');
     if (!id) return;
     const item = this.items.find((i) => i.id === id);
+    this.log('× on a ' + (item?.kind || 'gone') + ' card');
     this.dismissed.set(id, { time: Date.now(), last: item?.last || null });
     if (this.dismissed.size > 500) this.dismissed.delete(this.dismissed.keys().next().value);
     this.remove(id);
@@ -429,11 +508,16 @@ class MailBubble {
       }
     };
     const w = this.window;
+    this.log('card window made');
     w.webContents.on('render-process-gone', (_e, details) => {
       if (details?.reason === 'clean-exit') return;
+      this.log('card page process gone: ' + String(details?.reason || '?'));
       recoverDeadWindow();
     });
-    w.on('unresponsive', () => recoverDeadWindow());
+    w.on('unresponsive', () => {
+      this.log('card window unresponsive');
+      recoverDeadWindow();
+    });
     // v1.0.4: the card lost the focus (the user clicked the island or another program). It becomes
     // non-activatable again only after this event, outside Windows' activation change, and while it
     // is hidden for that moment (setWindowFocusable): never with Focus(false) on a visible window.
@@ -560,6 +644,10 @@ class MailBubble {
     // back over YouTube/Netflix and dropped a game to the desktop. The cards wait for its end.
     const full = this.isFullscreen();
     if (!this.items.length || this.suppressed || this.held || full) {
+      if (this.lastBounds) {
+        this.log('cards hidden: ' + (!this.items.length ? 'no card' : full ? 'full screen' : this.held ? 'held' : 'suppressed'));
+        this.lastBounds = '';
+      }
       // hidden first, so a reply's focusable window flips back off screen (no Focus(false))
       this.hideWindow();
       this.cancelCompose();
@@ -584,10 +672,15 @@ class MailBubble {
     const width = Math.min(WIDTH, area.width);
     const spot = bubbleSpot(a, area, width, this.height);
     w.setBounds({ x: Math.round(spot.x), y: Math.round(spot.y), width, height: this.height });
+    const where = `${Math.round(spot.x)},${Math.round(spot.y)} ${width}x${this.height}`;
+    if (where !== this.lastBounds) {
+      this.lastBounds = where;
+      this.log(`cards at ${where} (${this.items.map((i) => i.kind || '?').join(',')})`);
+    }
     if (!this.composing) this.setWindowFocusable(false);
     w.setIgnoreMouseEvents(false);
     w.setAlwaysOnTop(true, 'screen-saver');
-    if (!w.isVisible()) w.showInactive();
+    if (!w.isVisible()) this.showCardWindow(w);
     // v1.0.4: after the show (Windows adds a button when a window is shown), and only when needed
     this.offTaskbar();
     w.moveTop();
@@ -657,8 +750,10 @@ class MailBubble {
 
   /** v0.8.14 / v0.9.2: keeps the card window interactive and above the island whenever the pointer is on it. */
   hover(point) {
+    const now = Date.now();
     if (this.isFullscreen()) {
       this.hovered = false;
+      this.movedOverAt = 0;
       return;
     }
     const over = this.contains(point);
@@ -671,8 +766,78 @@ class MailBubble {
         w.setAlwaysOnTop(true, 'screen-saver');
         w.moveTop();
       } catch {}
+      // v1.0.6: the click that follows must reach the page (see hideCardWindow); once a second at most
+      if (now - (this.inputRefreshedAt || 0) >= 1000) this.refreshInput(w, now);
     }
     this.hovered = over;
+    this.watchInput(over, point, now);
+  }
+
+  /**
+   * v1.0.5: the input watchdog. Sometimes the card window took no click at all (× did nothing, on every
+   * card, until Charles was restarted), while the window was on top, enabled, answering and not
+   * click-through, and a newly made card window took clicks at once (tested with the owner). The card
+   * page says when pointer input reaches it ('bubble-pointer'). When the pointer has moved over the cards
+   * for INPUT_DEAD_MS and none came, the card window is made anew and the cards drawn again: at most
+   * HEALS_PER_2MIN times in two minutes, each written to the card log.
+   * v1.0.6: the cards that took no click had another cause (see hideCardWindow): pointer movement still
+   * reached the page there, so this watchdog never fired. It stays for a page that stops taking input.
+   */
+  watchInput(over, point, now) {
+    const moved = !!(point && this.lastPoint && (point.x !== this.lastPoint.x || point.y !== this.lastPoint.y));
+    this.lastPoint = point ? { x: point.x, y: point.y } : null;
+    if (!over || this.covered?.(point)) {
+      this.movedOverAt = 0;
+      return;
+    }
+    // a movement counts only when the page should have reported it already: the page reports at once
+    // and then the last movement at most 400 ms later (bubble.js), so within REPORT_GRACE_MS of a report
+    // the pointer is taken as reaching the page
+    if (moved && !this.movedOverAt && now - this.inputSeenAt > REPORT_GRACE_MS) this.movedOverAt = now;
+    if (!this.movedOverAt || now - this.movedOverAt < INPUT_DEAD_MS || this.inputSeenAt >= this.movedOverAt) return;
+    this.movedOverAt = 0;
+    this.heal('no pointer input for ' + INPUT_DEAD_MS + ' ms while the pointer moved over the cards');
+  }
+
+  /** v1.0.5: a new card window for the same cards (see watchInput). */
+  heal(reason, now = Date.now()) {
+    if (!this.items.length) return false;
+    // never while a reply is typed in a card, the card window has the keyboard or a card action runs
+    // (the draft and the reply view live in the page)
+    let focused = false;
+    try {
+      focused = !!this.window?.isFocused?.();
+    } catch {}
+    if (this.composing || focused || this.actions > 0) return false;
+    this.heals = this.heals.filter((t) => now - t < 120000);
+    if (this.heals.length >= HEALS_PER_2MIN) {
+      // written at most once a minute (the pointer may cross dead cards again and again)
+      if (now - (this.deadLoggedAt || 0) >= 60000) {
+        this.deadLoggedAt = now;
+        this.log('card window input dead, not remade again (' + this.heals.length + ' in 2 min): ' + reason);
+      }
+      return false;
+    }
+    this.heals.push(now);
+    this.log('card window remade: ' + reason);
+    const w = this.window;
+    this.window = null;
+    this.ready = null;
+    this.wordsSent = null;
+    this.composing = false;
+    this.composingAt = 0;
+    this.hovered = false;
+    this.focusable = false;
+    this.nativeFocusable = false;
+    this.offBar = false;
+    this.lastBounds = '';
+    // the new page reports its height; until then nothing is placed (no blank window over the screen)
+    this.height = 0;
+    try {
+      if (w && !w.isDestroyed()) w.destroy();
+    } catch {}
+    void this.render();
+    return true;
   }
 
   /** v0.8.13: whether a screen point is over the visible cards. */
@@ -693,4 +858,4 @@ class MailBubble {
   }
 }
 
-module.exports = { MailBubble, bubbleSpot, mayCloseCards, CLOSE_AFTER };
+module.exports = { MailBubble, bubbleSpot, mayCloseCards, CLOSE_AFTER, INPUT_DEAD_MS, HEALS_PER_2MIN, REPORT_GRACE_MS };

@@ -1,7 +1,7 @@
 {
   "name": "project-charles",
   "productName": "Charles",
-  "version": "1.0.4",
+  "version": "1.0.9",
   "private": true,
   "description": "Charles — Windows desktop AI companion (Electron).",
   "author": "HzPederPan",
@@ -30,10 +30,10 @@
     "esbuild": "0.28.2"
   },
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.296",
+    "@anthropic-ai/claude-code": "2.1.346",
     "@google/gemini-cli": "0.63.0",
     "@google/genai": "2.28.0",
-    "@openai/codex": "0.159.2",
+    "@openai/codex": "0.177.4",
     "fflate": "0.8.3",
     "imapflow": "^1.7.8",
     "katex": "0.19.0",

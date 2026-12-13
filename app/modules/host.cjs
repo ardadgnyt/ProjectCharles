@@ -4,7 +4,6 @@
 // module-preload.cjs; each call is checked here against the sender's module and permissions.
 const fs = require('node:fs');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 const { resolveRequest, headers } = require('./protocol.cjs');
 const { ModuleStorage } = require('./storage.cjs');
 const { ModuleFolders } = require('./folders.cjs');
@@ -144,7 +143,7 @@ function chatPrompt(args) {
 
 function createModuleHost(o) {
   const { registry, electron, deps } = o;
-  const { BrowserWindow, session, ipcMain, dialog, shell, net, screen } = electron;
+  const { BrowserWindow, session, ipcMain, dialog, shell, screen } = electron;
   const windows = new Map(); // id → BrowserWindow
   const owners = new Map(); // webContents.id → id
   const sessions = new Map();
@@ -201,8 +200,8 @@ function createModuleHost(o) {
       if (host !== id) return new Response('', { status: 403 });
       const r = resolveRequest(request.url, roots);
       if (!r.file) return new Response('', { status: r.status || 404 });
-      const res = await net.fetch(pathToFileURL(r.file).toString());
-      return new Response(res.body, { status: 200, headers: headers(r.mime) });
+      // v1.0.5: read from disk, not through net.fetch('file://…') (app/core/static-file.cjs)
+      return require('../core/static-file.cjs').fileResponse(r.file, { mime: r.mime, headers: headers(r.mime) });
     });
     // no network, no downloads, no camera / microphone / location / notifications …
     ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'ftp://*/*', 'file://*/*'] }, (_d, cb) => cb({ cancel: true }));

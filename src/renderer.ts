@@ -520,7 +520,8 @@ function controls() {
       ? 'Sohbet etmek için proje seçmen gerekmiyor.'
       : 'Seçili projede kod yazılır. Codex izin istediğinde burada karar verirsin.';
   prompt.placeholder = steering
-    ? t('Ek talimat yaz… Ctrl+Enter ile gönder')
+    ? // v1.0.8: short, so it is never cut off in the narrow message box
+      t('Ek talimat yaz…')
     : mode.value === 'chat'
       ? 'Charles’a bir şey sor…'
       : 'Örneğin: Bu projeye koyu tema ekle…';
@@ -1433,7 +1434,7 @@ api.onProviderModels?.((v: any) => {
   modelNotice = '';
   void populateModels()
     .then(() => {
-      if (v?.notify) {
+      if (v?.notify && (!v?.id || v.id === 'copilot')) {
         // one message: the list changed, and what became of a chosen model that left the plan
         const lost = /^copilot:/.test(chosen) && model.value !== chosen;
         modelNotice = lost ? 'GitHub Copilot planındaki modeller değişti; seçili model artık planda yok, Otomatik’e geçildi.' : 'GitHub Copilot planındaki modeller değişti; model listesi güncellendi.';

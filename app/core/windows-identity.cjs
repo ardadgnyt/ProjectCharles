@@ -78,9 +78,36 @@ function registerShortcuts({ app, shell, root, icon, executable = process.execPa
  * for every Electron/icon version and never removed the old ones. Removes every copy except
  * the one running now; a copy still in use simply stays (Windows refuses to delete it).
  */
+/**
+ * v1.0.5: the two host copies setup/CharlesLauncher.cs makes from this electron.exe (its Runtime()): the
+ * branded one ("host-v9", with the icon's hash) and the unchanged one used after the branded one could
+ * not start its page process ("host-plain-v1"). The same keys as the launcher: SHA-256 of the stamp,
+ * lowercase hex, 24 characters; .NET ticks of the file's last write time (UTC).
+ */
+function hostNames(root, io = fs) {
+  const sha = (data) => createHash('sha256').update(data).digest('hex');
+  const name = (stamp) => 'charles-host-' + sha(Buffer.from(stamp, 'utf8')).slice(0, 24) + '.exe';
+  let size, ticks;
+  try {
+    const st = io.statSync(path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe'), { bigint: true });
+    size = st.size;
+    ticks = (st.mtimeNs / 100n + 621355968000000000n).toString();
+  } catch {
+    return [];
+  }
+  const names = [];
+  // the branded one needs the icon's hash; the unchanged one only electron.exe's size and time
+  try {
+    names.push(name(`host-v9:${size}:${ticks}:${sha(io.readFileSync(path.join(root, 'public', 'charles.ico')))}`));
+  } catch {}
+  names.push(name(`host-plain-v1:${size}:${ticks}`));
+  return names;
+}
 function cleanOldHosts(root, current = process.execPath, io = fs) {
   const dir = path.join(root, 'node_modules', 'electron', 'dist');
   const keep = path.basename(current).toLowerCase();
+  // v1.0.5: both copies the launcher uses now stay (switching between them would copy 235 MB each time)
+  const inUse = new Set(hostNames(root, io).map((n) => n.toLowerCase()));
   let removed = 0;
   let names = [];
   try {
@@ -89,7 +116,7 @@ function cleanOldHosts(root, current = process.execPath, io = fs) {
     return 0;
   }
   for (const name of names) {
-    if (!/^charles-host-[a-f0-9]{8,64}\.exe(\.\d+\.tmp\.exe)?$/i.test(name) || name.toLowerCase() === keep) continue;
+    if (!/^charles-host-[a-f0-9]{8,64}\.exe(\.\d+\.tmp\.exe)?$/i.test(name) || name.toLowerCase() === keep || inUse.has(name.toLowerCase())) continue;
     try {
       io.rmSync(path.join(dir, name), { force: true });
       removed++;
@@ -97,4 +124,4 @@ function cleanOldHosts(root, current = process.execPath, io = fs) {
   }
   return removed;
 }
-module.exports = { APP_ID, launcher, iconResource, shortcutOptions, registerShortcuts, cleanOldHosts };
+module.exports = { APP_ID, launcher, iconResource, shortcutOptions, registerShortcuts, cleanOldHosts, hostNames };

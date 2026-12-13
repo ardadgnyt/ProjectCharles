@@ -246,6 +246,33 @@ window.bubble.onItems((data = {}) => {
   resize();
 });
 new ResizeObserver(resize).observe(stack);
+// v1.0.5: tells Charles that pointer input reaches this page (at most every 400 ms while it moves). When
+// the pointer moves over the cards and nothing comes, Charles makes the card window anew: cards that took
+// no click (× did nothing) until Charles was restarted (owner's report, v1.0.4 and v1.0.5).
+// The last movement is always reported too (a trailing send), so a pointer that comes to rest on a card
+// right after a report never looks like input that did not arrive.
+let pointerSentAt = 0;
+let pointerTrail = 0;
+const sendPointer = () => {
+  pointerSentAt = Date.now();
+  try {
+    window.bubble.pointer?.();
+  } catch {}
+};
+const pointerSeen = () => {
+  const wait = 400 - (Date.now() - pointerSentAt);
+  if (wait <= 0) {
+    clearTimeout(pointerTrail);
+    pointerTrail = 0;
+    sendPointer();
+  } else if (!pointerTrail) {
+    pointerTrail = setTimeout(() => {
+      pointerTrail = 0;
+      sendPointer();
+    }, wait);
+  }
+};
+for (const type of ['pointermove', 'pointerover', 'pointerdown']) document.addEventListener(type, pointerSeen, { capture: true, passive: true });
 
 // ── v0.8.8: WhatsApp ────────────────────────────────────────────────────────────
 // One card for every chat that wrote: a single chat shows its message; several are folded into

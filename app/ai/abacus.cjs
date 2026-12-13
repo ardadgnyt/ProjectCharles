@@ -135,23 +135,37 @@ function parseAbacusModels(text) {
  * pictures' own folder with the Read tool on, so the CLI can open them; Glob, Grep, edits, the
  * shell and the web stay off. (Not tried live: no Abacus account on the test computer.)
  */
-function abacusPlan({ model, prompt, mode, access, projectDir, workspace, imageDir = null }) {
+// v1.0.7: the folders named in the chat are read by their full path: Abacus documents no flag for more
+// folders (abacus.ai/help/abacusai-desktop/permissions: edits outside its folder need an approval nobody
+// can give here). "Tam erişim" allows its file tools and Bash everywhere (allow rules), like Codex.
+// (Not tried live either.)
+function abacusPlan({ model, prompt, mode, access, projectDir, workspace, imageDir = null, folders = [] }) {
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
   if (typeof prompt !== 'string' || !prompt.trim()) throw Error('Mesaj boş.');
   if (prompt.length > MAX_PROMPT) throw Error('Bu mesaj Abacus AI komut satırı için çok uzun (en fazla 28.000 karakter). Belgeyi kısalt ya da başka bir model seç.');
+  const reach = require('./provider-tools.cjs').fileAccess({ mode, access: level, projectDir: tools ? projectDir : null, folders });
   const cli = ['-p', prompt, '--no-agents-md'];
   if (model && model !== 'auto') {
     if (!MODEL_ID.test(model)) throw Error('Geçersiz Abacus AI model kimliği.');
     cli.push('--model', model);
   }
+  const working = tools || reach.everywhere || reach.dirs.length > 0;
+  const cwd = tools ? projectDir : imageDir || workspace;
+  if (reach.everywhere) {
+    cli.push('--permission-mode', 'accept-edits');
+    for (const t of ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']) cli.push('--allowed-tools', t);
+    cli.push('--disallowed-tools', 'mcp__*');
+    return { cli, cwd, tools, reach, timeoutMs: 20 * 60 * 1000 };
+  }
   const deny = ['Bash', 'Bash(*)', 'mcp__*'];
   if (!tools || level === 'ask') {
     cli.push('--permission-mode', 'plan');
-    if (!tools) deny.push('Edit', 'Write', 'WebFetch', ...(imageDir ? ['Glob', 'Grep', 'WebSearch'] : ['Read']));
+    if (!tools)
+      deny.push('Edit', 'Write', 'WebFetch', ...(reach.dirs.length ? ['WebSearch'] : imageDir ? ['Glob', 'Grep', 'WebSearch'] : ['Read']));
   } else cli.push('--permission-mode', 'accept-edits');
   for (const d of deny) cli.push('--disallowed-tools', d);
-  return { cli, cwd: tools ? projectDir : imageDir || workspace, tools, timeoutMs: tools ? 20 * 60 * 1000 : 180000 };
+  return { cli, cwd, tools, reach, timeoutMs: working ? 20 * 60 * 1000 : 180000 };
 }
 
 /** The answer text from `abacusai -p` output, or null. */

@@ -5,6 +5,8 @@
 // v1.0.0: host 4 carries the 1.0.0.0 version resource; a host 3 left by the Release Candidates is replaced the same way.
 // v1.0.1: host 5 carries 1.0.1.0; a host 4 left by v1.0.0 is replaced the same way.
 // v1.0.4: host 6 carries 1.0.4.0 (a host 5 made by 1.0.1–1.0.3 kept its old version after an in-place update).
+// v1.0.5: host 9: the branded copy again (Task Manager says "Charles"), or, after it could not start its
+// page process, an unchanged copy for that start (CHARLES_PLAIN_HOST, fallbackToPlainHost below).
 // v1.0.0: so does any host while a newer Electron waits in _update\runtime (app/core/runtime-update.cjs):
 // only Charles.exe can put it in place, before Electron runs. It sets CHARLES_RUNTIME_TRIED when it
 // left the runtime where it was, so this never loops.
@@ -25,8 +27,29 @@ const runtimeWaits = (() => {
 // unbuilt) would otherwise start the host, be started again by it, and so on without end.
 const handedOver = process.env.CHARLES_HANDED_OVER === '1';
 delete process.env.CHARLES_HANDED_OVER;
+// v1.0.5: this run is on the unchanged copy (fallbackToPlainHost). Read once and removed, so no later
+// start (a restart, an update, a hand-over) inherits it: the next start uses the branded copy again.
+const onPlainHost = process.env.CHARLES_PLAIN_HOST === '1';
+delete process.env.CHARLES_PLAIN_HOST;
+// v1.0.5: the Charles that asked for this start (fallbackToPlainHost) still holds the single-instance
+// lock for a moment; Charles.exe waits for it, and so does this host (an older launcher does not wait)
+{
+  const waitPid = Number(process.env.CHARLES_WAIT_PID);
+  delete process.env.CHARLES_WAIT_PID;
+  if (Number.isInteger(waitPid) && waitPid > 0 && waitPid !== process.pid) {
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; i < 150; i++) {
+      try {
+        process.kill(waitPid, 0);
+      } catch {
+        break; // ended
+      }
+      Atomics.wait(pause, 0, 0, 100);
+    }
+  }
+}
 if (process.platform === 'win32' && !process.argv.includes('--demo') && !handedOver &&
-    (startedAs === 'electron.exe' || (startedAs.startsWith('charles-host-') && process.env.CHARLES_HOST !== '6') || runtimeWaits)) {
+    (startedAs === 'electron.exe' || (startedAs.startsWith('charles-host-') && process.env.CHARLES_HOST !== '9') || runtimeWaits)) {
   const entry = require('node:path').resolve(__dirname, '..', 'Charles.exe');
   if (require('node:fs').existsSync(entry)) {
     const env = { ...process.env, CHARLES_HANDED_OVER: '1' };
@@ -74,7 +97,6 @@ try {
 // Off (the default, or an unreadable file) changes nothing at all.
 if (require('./core/low-memory.cjs').lowMemoryWanted(app.getPath('userData'))) app.disableHardwareAcceleration();
 require('./core/system-ca.cjs').trustSystemCertificates();
-const { pathToFileURL } = require('node:url');
 const { Sessions } = require('./ai/sessions.cjs');
 const { Extras } = require('./core/extras.cjs');
 const { Desktop, parseCommand } = require('./system/desktop.cjs');
@@ -239,6 +261,44 @@ const runtimeText = () => noticeText.say(v2?.data?.language || 'tr', 'Charles g�
  * "Şimdi yeniden başlat": Charles.exe applies the waiting runtime once this host has gone
  * (app.relaunch would start this same host again, without the launcher).
  */
+/**
+ * v1.0.5: Charles normally runs on the branded copy of electron.exe (Task Manager says "Charles"). On the
+ * owner's PC, for a while after Windows started, such a changed copy could not start its page process
+ * (it ended at once with 0x80000003, the page failed with ERR_FAILED -2, "Charles başlatılamadı"); an
+ * unchanged copy always could. When that happens during the first load, this Charles hands over to
+ * Charles.exe with CHARLES_PLAIN_HOST=1 and ends: Charles.exe waits for it to end (CHARLES_WAIT_PID, the
+ * single-instance lock), then starts the unchanged copy. Only once per start, never on the plain copy,
+ * never in --demo. The next start tries the branded copy again.
+ */
+let plainFallbackStarted = false;
+function fallbackToPlainHost(log = () => {}) {
+  if (plainFallbackStarted || demo || process.platform !== 'win32' || onPlainHost) return false;
+  const entry = path.join(root, 'Charles.exe');
+  if (!fs.existsSync(entry) || !path.basename(process.execPath).toLowerCase().startsWith('charles-host-')) return false;
+  plainFallbackStarted = true;
+  log('the branded host could not start its page process: starting again on the unchanged copy');
+  const env = { ...process.env, CHARLES_PLAIN_HOST: '1', CHARLES_WAIT_PID: String(process.pid) };
+  for (const k of ['CHARLES_HOST', 'ELECTRON_RUN_AS_NODE', 'CHARLES_HANDED_OVER']) delete env[k];
+  // ends only once Charles.exe really started (a start refused by a security program comes as 'error',
+  // later): otherwise this run goes on with its own retries of the first load
+  const failed = (e) => {
+    plainFallbackStarted = false;
+    log('Charles.exe could not be started for the unchanged copy: ' + String(e?.code || e?.message || e));
+  };
+  try {
+    const child = require('node:child_process').spawn(entry, process.argv.slice(2), { cwd: root, env, detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('error', failed);
+    child.once('spawn', () => {
+      child.unref();
+      quitting = true;
+      setTimeout(() => app.exit(0), 50);
+    });
+  } catch (e) {
+    failed(e);
+    return false;
+  }
+  return true;
+}
 function restartForRuntime() {
   if (demo) throw Error('Önizleme modunda güncelleme yapılmaz.');
   if (process.platform !== 'win32') throw Error('Yerinde güncelleme yalnızca Windows’ta çalışır.');
@@ -607,6 +667,18 @@ function offTaskbar() {
     if (full && !workspace && appWin && !appWin.isDestroyed() && !appWin.isVisible()) appWin.setSkipTaskbar(true);
     if (full) mailBubble?.offTaskbarAgain?.();
     else mailBubble?.offTaskbar?.();
+  } catch {}
+}
+/** v1.0.5: one taskbar-list call (ITaskbarList DeleteTab for the island, which has no button) while a
+ *  full-screen program is in front. Explorer checks again then whether the window in front fills its
+ *  monitor and hides the taskbar. v1.0.4 made no such call during full screen, and the taskbar that
+ *  came up as a video went full screen then stayed for good; in v1.0.3 the 4 s pass made it go after a
+ *  few seconds (owner's report). It runs once right after Charles' windows went under the full-screen
+ *  window and then with the 5 s guard while it lasts (startTopGuard). */
+function taskbarRecheck() {
+  if (rackDragging || !fullscreenFront) return;
+  try {
+    if (islandWin && !islandWin.isDestroyed()) islandWin.setSkipTaskbar(true);
   } catch {}
 }
 function workspaceWindow(action) {
@@ -1063,6 +1135,17 @@ function detachPet(value) {
 // display: taking the foreground from it (focus, flashes, toasts) waits.
 let fullscreenOther = false;
 let fullscreenFront = false;
+/**
+ * v1.0.5: the island's always-on-top level. It was "floating", and on Windows Electron puts a window of the
+ * levels "floating", "torn-off-menu", "modal-panel", "main-menu" and "status" right under the taskbar
+ * (SetWindowPos(window, Shell_TrayWnd)) on every setAlwaysOnTop and every time it is activated. While
+ * Windows keeps the taskbar out of the topmost band (it does so for a full-screen program), that move
+ * took the island out of the topmost band too: it fell behind other windows (Charles "not visible"),
+ * the 5 s guard found it not on top and put it back, and the island and the taskbar's neighbourhood were
+ * reordered every few seconds (seen in a window trace on the owner's PC, 2026-11-25). "pop-up-menu" is
+ * the same topmost band without that move (as the Download card uses).
+ */
+const ISLAND_LEVEL = 'pop-up-menu';
 const fullscreenGate = require('./core/fullscreen-gate.cjs').createGate(() => fullscreenFront);
 /** v1.0.0 (bughunt): a reminder answered (card closed, reminder deleted) while a full-screen
  *  program held its alert: what waited for it (panel, toast, flash) no longer runs afterwards. */
@@ -1070,12 +1153,21 @@ function dropReminderAlert(id) {
   if (!id) return;
   for (const key of ['open:reminder:', 'toast:reminder:', 'flash:reminder:']) fullscreenGate.drop(key + id);
 }
-/** v1.0.0 (taskbar): the displays that hold a visible Charles window. */
+/** v1.0.0 (taskbar): the displays that hold a visible Charles window.
+ *  v1.0.6: and of the island or desktop Slime hidden for a full-screen program (stepAsideForFullscreen).
+ *  Without them the full-screen program was no longer on "Charles' display" once the island was
+ *  hidden: the island came back over it, the next report hid it again, every five seconds
+ *  (logs/windows.log on the owner's PC), and the cards went off and on screen with it. */
 function charlesDisplays() {
   const { screen } = require('electron');
   const boxes = [];
-  for (const w of [islandWin, workspace ? appWin : null, petOut ? petWin : null])
-    if (w && !w.isDestroyed() && w.isVisible()) boxes.push(w.getBounds());
+  const windows = [
+    [islandWin, islandHiddenForFullscreen],
+    [workspace ? appWin : null, false],
+    [petOut ? petWin : null, petHiddenForFullscreen],
+  ];
+  for (const [w, hiddenForFullscreen] of windows)
+    if (w && !w.isDestroyed() && (w.isVisible() || hiddenForFullscreen)) boxes.push(w.getBounds());
   const cards = mailBubble?.box?.();
   if (cards) boxes.push(cards);
   return new Set(boxes.map((b) => screen.getDisplayMatching(b).id));
@@ -1094,9 +1186,11 @@ function fullscreenCoversCharles() {
   const { screen } = require('electron');
   if (screen.getAllDisplays().length < 2) return true;
   const there = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id;
-  return [win, petOut ? petWin : null].some(
-    (w) => w && !w.isDestroyed() && w.isVisible() && screen.getDisplayMatching(w.getBounds()).id === there,
-  );
+  // v1.0.6: a window hidden for the full-screen program still counts (see charlesDisplays)
+  return [
+    [win, islandHiddenForFullscreen],
+    [petOut ? petWin : null, petHiddenForFullscreen],
+  ].some(([w, hidden]) => w && !w.isDestroyed() && (w.isVisible() || hidden) && screen.getDisplayMatching(w.getBounds()).id === there);
 }
 function raisePet() {
   if (!petWin || petWin.isDestroyed()) return;
@@ -1112,7 +1206,7 @@ function applyTopmost() {
     return;
   }
   const strong = detached || panelPinned || petOut;
-  win.setAlwaysOnTop(true, detached || panelPinned ? 'screen-saver' : 'floating');
+  win.setAlwaysOnTop(true, detached || panelPinned ? 'screen-saver' : ISLAND_LEVEL);
   clearInterval(petTopTimer);
   win.moveTop();
   mailBubble?.raise();
@@ -1164,6 +1258,35 @@ function registerCharlesWindows() {
   const handles = visibleWindowHandles();
   if (handles.length) topForeground.register?.(process.pid, handles);
 }
+/**
+ * v1.0.5: while a full-screen program is in front on the island's display, the island (and Charles
+ * outside the panel) are hidden, not only put under it, and shown again (without activation) when it is
+ * left. With Charles closed the taskbar always went over a full-screen video at once; with the island
+ * still there, lowered under the video, it sometimes stayed (owner's report, also after the v1.0.5 first
+ * build). Hidden, Charles leaves that display exactly as if it were not running, and the helper has no
+ * Charles window left to move (so it no longer touches the full-screen window's order either). The app
+ * window is an ordinary window and stays. Hiding a window that is not the active one moves no focus.
+ */
+let islandHiddenForFullscreen = false;
+let petHiddenForFullscreen = false;
+function stepAsideForFullscreen(on) {
+  try {
+    if (on) {
+      if (!workspace && islandWin && !islandWin.isDestroyed() && islandWin.isVisible()) {
+        islandWin.hide();
+        islandHiddenForFullscreen = true;
+      }
+      if (petOut && petWin && !petWin.isDestroyed() && petWin.isVisible()) {
+        petWin.hide();
+        petHiddenForFullscreen = true;
+      }
+      return;
+    }
+    if (islandHiddenForFullscreen && !workspace && islandWin && !islandWin.isDestroyed() && !islandWin.isVisible()) islandWin.showInactive();
+    if (petHiddenForFullscreen && petOut && petWin && !petWin.isDestroyed() && !petWin.isVisible()) petWin.showInactive();
+  } catch {}
+  islandHiddenForFullscreen = petHiddenForFullscreen = false;
+}
 function lowerUnderFullscreen() {
   if (!topForeground || !fullscreenOther) return;
   const handles = visibleWindowHandles();
@@ -1173,6 +1296,10 @@ function startTopGuard() {
   if (process.platform !== 'win32' || topGuard || demo) return;
   topForeground = foregroundReader();
   registerCharlesWindows();
+  // v1.0.5: logs/windows.log: full-screen state changes and what the island did (no window titles)
+  const windowLog = require('./core/log.cjs').createLog(app.getPath('userData'), 'windows');
+  let helperMayHaveLowered = false;
+  let guardTicks = 0;
   const check = (fg) => {
     if (!fg || !win || win.isDestroyed() || rackDragging) return;
     // v1.0.0: a report that could not say (the helper failed on this window) changes nothing. It
@@ -1182,6 +1309,7 @@ function startTopGuard() {
     if (!d) return;
     const ours = Number(fg.pid) === process.pid;
     if (d.front !== fullscreenFront) {
+      windowLog('full screen in front: ' + d.front + ' (on the island display: ' + d.here + ')');
       fullscreenFront = d.front;
       // v0.9.18: a game gets its Down Arrow at once, with no wait for a double press
       dictation?.pause(d.front || micBlocked());
@@ -1191,13 +1319,21 @@ function startTopGuard() {
       if (!d.front) fullscreenGate.flush();
       // v1.0.4: and the taskbar pass that waited (offTaskbar does nothing while it is in front)
       if (!d.front) setImmediate(offTaskbar);
+      // v1.0.5: a full-screen program came forward: once Charles' windows are under it (the block
+      // below, in this same report), Explorer is asked to look again (taskbarRecheck)
+      else setImmediate(taskbarRecheck);
     }
     // v1.0.0: also with the app window open. This used to stop here for `workspace`, so a game
     // started while the app window was open was never noticed: a WhatsApp or mail card then came up
     // above it, topmost, and Windows dropped the game to the desktop (user report).
     if (d.here !== fullscreenOther) {
       fullscreenOther = d.here;
+      // v1.0.5: hidden on that display while the full-screen program is in front, before it leaves the
+      // topmost band (HWND_NOTOPMOST would put a visible island over the video for a moment); shown again
+      // before applyTopmost() raises it (its moveTop() shows a hidden window too)
+      stepAsideForFullscreen(d.here);
       applyTopmost();
+      windowLog('full screen on the island display: ' + d.here + '; island ' + (islandWin?.isVisible?.() ? 'shown' : 'hidden') + (workspace ? ' (app window open)' : ''));
       // v1.0.1 (taskbar): and not over the full-screen window, where leaving the band put them
       lowerUnderFullscreen();
       // v0.9.25: cards hide for the full-screen app and come back when it is left
@@ -1207,11 +1343,22 @@ function startTopGuard() {
       win.webContents.send('ui-fullscreen-other', d.here && (d.known || fullscreenCoversCharles()));
       return;
     }
+    // v1.0.5: the helper lowers Charles' windows under any window that covers its monitor as soon as it
+    // sees one (Below), before this report arrives and whatever this file decides about it. Electron keeps
+    // counting the island as on top (isAlwaysOnTop() is its own record), so once nothing full screen is in
+    // front any more the island is put back on top once (it stayed behind a full-screen Edge: owner's report)
+    if (fg.covers === true) helperMayHaveLowered = true;
     // the app window is an ordinary window: nothing of the island is raised for it
     if (d.here || workspace) return;
     // another app came forward: assert the topmost flag again (Windows may have dropped it)
     // and put the island back on top
-    if ((Number(fg.window) !== lastForegroundWindow && !ours) || !win.isAlwaysOnTop()) applyTopmost();
+    if ((Number(fg.window) !== lastForegroundWindow && !ours) || !win.isAlwaysOnTop() || (helperMayHaveLowered && !d.front)) {
+      if (helperMayHaveLowered && !d.front) {
+        helperMayHaveLowered = false;
+        windowLog('island put back on top after the helper lowered it');
+      }
+      applyTopmost();
+    }
     lastForegroundWindow = Number(fg.window) || 0;
   };
   topForeground.watch(check);
@@ -1225,6 +1372,12 @@ function startTopGuard() {
     // v1.0.1 (taskbar): a Charles window shown again behind a full-screen program (a card, the island
     // after a page reload) goes back under it; a window already there does not move
     lowerUnderFullscreen();
+    // v1.0.5: while a full-screen program stays in front, Explorer is asked again every 5 s (as v1.0.3's
+    // 4 s pass did), so a taskbar left up over it does not stay for good
+    taskbarRecheck();
+    // v1.0.5: a slow safety net for the island's real topmost state (see helperMayHaveLowered in check):
+    // every 15 s, only with no full-screen program in front (the pinned and pet modes do it every 2.5 s)
+    if (++guardTicks % 3 === 0 && !fullscreenOther && !fullscreenFront && !workspace && islandWin && !islandWin.isDestroyed() && islandWin.isVisible()) applyTopmost();
   }, 5000);
   topGuard.unref?.();
 }
@@ -1275,7 +1428,8 @@ function position(animate = false) {
   });
   sendView();
   const native = win.getBounds();
-  if (['x', 'y', 'width', 'height'].some((k) => native[k] !== surface[k])) win.setBounds(surface);
+  const surfaceMoved = ['x', 'y', 'width', 'height'].some((k) => native[k] !== surface[k]);
+  if (surfaceMoved) win.setBounds(surface);
   const previous = visibleBounds || target;
   // The renderer centres the panel inside the native surface, except when it is docked:
   // then the body is pinned to that edge (see styles: body.docked-left / docked-right).
@@ -1294,9 +1448,12 @@ function position(animate = false) {
   // Bubbles follow the island. v0.8.9: when the island grows (waking up, opening) they move to
   // the new place at once, so the growing island never runs into them; when it shrinks they
   // wait until it has finished.
+  // v1.0.6: a move is no shrink. Docking (left, centre, right) or another display puts the island's
+  // window in its new place at once, and the cards waited 230 ms more before they followed it (owner's
+  // report: the cards trailed the island). They go with it now; only a shrink in place still waits.
   clearTimeout(bubbleTimer);
   const growing = target.height > previous.height || target.width > previous.width;
-  if (growing || !animate) mailBubble?.place();
+  if (growing || !animate || surfaceMoved) mailBubble?.place();
   else bubbleTimer = setTimeout(() => mailBubble?.place(), 230);
   clearTimeout(layoutTimer);
   const id = ++layoutId;
@@ -1418,6 +1575,45 @@ function autoStartEnabled() {
 // Slow interface requests and main-process stalls are written to logs/perf.log, so a
 // reported delay can be traced to the handler or the blocking work behind it.
 let perfLog = () => {};
+// v1.0.5: why a page file could not be served (charles:// path and an error code only), for
+// startup-errors.log when the first page load fails
+const pageLoadIssues = [];
+const noteIssue = (line) => {
+  pageLoadIssues.push(new Date().toISOString() + ' ' + line);
+  if (pageLoadIssues.length > 20) pageLoadIssues.splice(0, pageLoadIssues.length - 20);
+};
+// v1.0.5: the status the page's own index.html and renderer.js were answered with (charles:// handler)
+const firstPageFiles = {};
+// v1.0.5: true once the first page load finished; the crash reload (render-process-gone) waits for it
+let firstPageLoaded = false;
+/**
+ * v1.0.5: the first page load gets three tries (at once, after 1.5 s, after 4 s), each given 30 s. A
+ * single failed or never-answered load at Windows sign-in used to end Charles with "Charles başlatılamadı"
+ * (ERR_FAILED -2), or leave it running with an empty window that held the single-instance lock, so it
+ * could not be opened again either. Each failed try is written to startup-errors.log.
+ */
+async function loadFirstPage(load, { waits = [0, 1500, 4000], timeoutMs = 30000, log = () => {} } = {}) {
+  let last = null;
+  for (let i = 0; i < waits.length; i++) {
+    if (waits[i]) await new Promise((r) => setTimeout(r, waits[i]));
+    let timer = null;
+    try {
+      await Promise.race([
+        load(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Error('page load did not finish in ' + timeoutMs / 1000 + ' s')), timeoutMs);
+        }),
+      ]);
+      return i + 1;
+    } catch (e) {
+      last = e;
+      log('first page load, try ' + (i + 1) + ' of ' + waits.length + ': ' + String(e?.message || e).slice(0, 200));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw last;
+}
 function safeHandler(name, callback) {
   ipcMain.handle(name, async (event, ...args) => {
     if (
@@ -1447,8 +1643,6 @@ function watchStalls() {
     if (lag > 150) perfLog('main stalled', lag + 'ms');
   }, 500).unref?.();
 }
-// v0.8.5: folders the user did not want as a project, per chat (asked only once)
-const workspaceDeclined = {};
 function saveFolder() {
   fs.writeFileSync(prefsFile(), JSON.stringify({ cwd: chosenCwd }));
 }
@@ -1573,10 +1767,24 @@ else {
         } catch {
           return new Response('', { status: 400 });
         }
+        if (file.includes('\0')) return new Response('', { status: 400 });
         const relative = path.relative(path.join(root, 'dist'), file);
         if (relative.startsWith('..') || path.isAbsolute(relative))
           return new Response('', { status: 403 });
-        return net.fetch(pathToFileURL(file).toString());
+        // v1.0.5: read from disk, not through net.fetch('file://…'): at Windows sign-in that request could
+        // fail (ERR_FAILED -2, "Charles başlatılamadı") or never answer, and the page then never loaded
+        return require('./core/static-file.cjs')
+          .fileResponse(file, { onError: (code) => noteIssue('charles://' + url.pathname + ' ' + code) })
+          .then((response) => {
+            // the page's own two files: loadFirstPage() counts a load without both as failed (loadURL
+            // itself resolves for a 404 or 500 answer)
+            const name = url.pathname === '/' ? '/index.html' : url.pathname;
+            if (name === '/index.html' || name === '/renderer.js') {
+              firstPageFiles[name] = response.status;
+              if (response.status !== 200) noteIssue('charles://' + name + ' ' + response.status);
+            }
+            return response;
+          });
       });
       session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
         const allow =
@@ -1795,6 +2003,21 @@ else {
         fullscreen: () => fullscreenOther,
         fullscreenFront: () => fullscreenFront,
       });
+      // v1.0.5: logs/cards.log: card windows made, placed, hidden, × and clicks by card kind, the input
+      // watchdog (no card ids or content)
+      mailBubble.log = require('./core/log.cjs').createLog(app.getPath('userData'), 'cards');
+      // v1.0.5: the card input watchdog does not count the pointer over Charles' own windows that can lie
+      // above the cards (Charles outside the panel, the push-to-talk pill): those take the pointer there
+      mailBubble.covered = (p) =>
+        [petOut ? petWin : null, dictation?.win].some((w) => {
+          try {
+            if (!w || w.isDestroyed() || !w.isVisible()) return false;
+            const b = w.getBounds();
+            return p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+          } catch {
+            return false;
+          }
+        });
       // v0.8.8: WhatsApp in Charles starts with Charles once it was turned on
       if (!demo && whatsappLive().settings.enabled) setTimeout(() => void waLive.start().catch(() => {}), 4000);
       mailAlerts = new (require('./plugins/mail-alerts.cjs').MailAlerts)({
@@ -2009,6 +2232,8 @@ else {
         title: 'Charles · Kişisel',
         backgroundColor: '#00000000',
       });
+      // v1.0.5: `alwaysOnTop: true` alone means Electron's level "floating" (see applyTopmost)
+      islandWin.setAlwaysOnTop(true, ISLAND_LEVEL);
       view = new WebContentsView({
         webPreferences: {
           preload: path.join(__dirname, 'preload.cjs'),
@@ -2062,6 +2287,9 @@ else {
         micArmedUntil = 0;
         voice.stop();
         if (details?.reason === 'clean-exit' || win.isDestroyed()) return;
+        // v1.0.5: during the first load loadFirstPage() tries again itself (and writes it down); a crash
+        // there neither counts against the three reloads below nor shows the "closed unexpectedly" notice
+        if (!firstPageLoaded) return;
         const now = Date.now();
         pageDeaths = [...pageDeaths.filter((t) => now - t < 120000), now];
         if (pageDeaths.length > 3) return;
@@ -2247,6 +2475,9 @@ else {
       // v1.0.0 (perf2 P10): is this run in low-memory mode, and the restart its switch offers
       safeHandler('low-memory-active', () => !app.isHardwareAccelerationEnabled());
       safeHandler('app-restart', () => {
+        // v1.0.5: the new host goes through Charles.exe (it hands over at the top of this file), which
+        // starts the branded copy (Task Manager says "Charles")
+        delete process.env.CHARLES_HOST;
         app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--autostart') });
         setTimeout(() => {
           app.quit();
@@ -3640,6 +3871,12 @@ else {
       agent.providers.watchKitModels((id, change) => {
         if (win && !win.isDestroyed()) win.webContents.send('provider-models-changed', { id, ...change });
       });
+      // v1.0.9: forward live model-catalog updates from every provider (GPT, Claude, Antigravity,
+      // Cursor, Abacus AI, EVREN, GitHub Copilot) to the open renderer without losing selection.
+      const notifyModelsChanged = (id, change) => {
+        if (win && !win.isDestroyed()) win.webContents.send('provider-models-changed', { id, ...change });
+      };
+      agent.providers.onModelsChanged(notifyModelsChanged);
       // v0.8.7: Claude takes images up to 5 MB; larger photos are scaled down to JPEG first.
       agent.providers.shrinkImage = (file, max) => {
         let img = nativeImage.createFromPath(file);
@@ -3653,12 +3890,79 @@ else {
       };
       // v0.9.25: Claude and EVREN draw SVG; this turns a drawing into the PNG the chat shows
       agent.providers.renderSvg = require('./ai/svg-render.cjs').createSvgRenderer({ BrowserWindow, session: require('electron').session });
-      // v0.9.26: agy's own updater stays off (it opened a console); Charles updates it, hidden, once
-      // a day while it is idle. A preview window never touches the program files.
+      // v0.9.26 / v1.0.9: agy's own updater stays off (it opened a console); Charles updates
+      // bundled CLIs (Codex, Claude Code, Antigravity) hidden while idle, and checks every
+      // signed-in provider's model catalog on every startup and hourly while running.
       if (!demo) {
-        const agyUpdate = () => void agent.providers.updateAgy().catch(() => {});
-        setTimeout(agyUpdate, 10 * 60 * 1000).unref?.();
-        setInterval(agyUpdate, 6 * 3600 * 1000).unref?.();
+        const agyUpdate = () =>
+          void agent.providers
+            .updateAgy()
+            .then((r) => {
+              if (r?.ok && agent.providers.auth.gemini) return agent.providers.refreshGeminiModels();
+            })
+            .catch(() => {});
+        const cliUpdater = require('./ai/cli-updater.cjs');
+        const userDataDir = app.getPath('userData');
+        const checkAllModels = async ({ recycleCodex = false } = {}) => {
+          try {
+            await agent.providers.refreshAuth().catch(() => {});
+            await agent.providers.refreshAllModels().catch(() => {});
+            const codexReady = agent.readyAgent();
+            const codexKnownSignedOut = codexReady && codexReady.signedIn === false;
+            if (!codexKnownSignedOut) {
+              const codexIdle = !agent.hasBusyAgent();
+              const gpt = await agent
+                .refreshModels({ force: true, recycleIdle: recycleCodex && codexIdle })
+                .catch(() => null);
+              if (gpt?.changed) notifyModelsChanged('gpt', { added: gpt.added, removed: gpt.removed, notify: false });
+            }
+          } catch {}
+        };
+        const checkCliUpdates = async () => {
+          try {
+            const codexRes = await cliUpdater.checkAndUpdate('codex', {
+              root,
+              userData: userDataDir,
+              isBusy: () => agent.hasBusyAgent(),
+            });
+            if (codexRes?.updated) {
+              const codexReady = agent.readyAgent();
+              const codexKnownSignedOut = codexReady && codexReady.signedIn === false;
+              if (!codexKnownSignedOut) {
+                const gpt = await agent.refreshModels({ force: true, recycleIdle: true }).catch(() => null);
+                if (gpt?.changed || gpt?.list?.length) {
+                  notifyModelsChanged('gpt', { added: gpt?.added || [], removed: gpt?.removed || [], notify: false });
+                }
+              }
+            }
+          } catch {}
+          try {
+            const claudeRes = await cliUpdater.checkAndUpdate('claude', {
+              root,
+              userData: userDataDir,
+              isBusy: () => agent.providers.jobs.size > 0,
+            });
+            if (claudeRes?.updated && agent.providers.auth.claude) {
+              await agent.providers.refreshClaudeModels().catch(() => {});
+            }
+          } catch {}
+        };
+        const startupModelTimers = [
+          setTimeout(() => void checkAllModels(), 5000),
+          setTimeout(() => void checkCliUpdates(), 15000),
+          setTimeout(agyUpdate, 25000),
+        ];
+        const periodicModelTimers = [
+          setInterval(() => void checkAllModels({ recycleCodex: true }), 60 * 60 * 1000),
+          setInterval(() => void checkCliUpdates(), 6 * 3600 * 1000),
+          setInterval(agyUpdate, 6 * 3600 * 1000),
+        ];
+        for (const t of startupModelTimers) t.unref?.();
+        for (const t of periodicModelTimers) t.unref?.();
+        app.once('before-quit', () => {
+          for (const t of startupModelTimers) clearTimeout(t);
+          for (const t of periodicModelTimers) clearInterval(t);
+        });
       }
       safeHandler('providers-status', () => agent.providers.refreshAuth());
       safeHandler('providers-login', (id) => {
@@ -3982,48 +4286,17 @@ else {
         if (untrusted) mode = 'chat';
         // v1.0.0: outside content turns web search / research off for every connection
         const turnTask = require('./core/task-mode.cjs').untrustedTask(args.task || '', untrusted);
-        // v0.8.5: a folder named in a Gemini message becomes the project only after the user
-        // agrees; drive roots and system / Charles folders are never offered.
-        if (/^gemini:/.test(args.model || '') && !untrusted) {
-          const ew = require('./core/explicit-workspace.cjs');
-          const explicit = ew.explicitWorkspace(args.prompt);
-          const declined = (workspaceDeclined[agent.current.id] ||= new Set());
-          if (
-            explicit &&
-            explicit !== chosenCwd &&
-            !declined.has(explicit.toLowerCase()) &&
-            !ew.blockedWorkspace(explicit, { appRoot: root, userData: app.getPath('userData') })
-          ) {
-            const en = !!v2?.data?.language && v2.data.language !== 'tr';
-            dialogOpen = true;
-            let answer;
-            try {
-              answer = await dialog.showMessageBox(win.native, {
-                type: 'question',
-                buttons: en ? ['Work in this folder', 'Stay in chat'] : ['Bu klasörde çalış', 'Sohbette kal'],
-                defaultId: 1,
-                cancelId: 1,
-                noLink: true,
-                title: 'Charles',
-                message: en ? 'Use this folder as the project?' : 'Bu klasör proje olarak kullanılsın mı?',
-                detail:
-                  explicit +
-                  '\n\n' +
-                  (en
-                    ? 'Antigravity will work in this folder with your Access setting (Ask first: read only; Automatic / Full: it may edit files). Commands stay disabled.'
-                    : 'Antigravity bu klasörde Erişim ayarına göre çalışır (Onay iste: yalnızca okur; Otomatik / Tam: dosya düzenleyebilir). Komut çalıştırma kapalı kalır.'),
-              });
-            } finally {
-              dialogOpen = false;
-            }
-            if (answer.response === 0) {
-              chosenCwd = explicit;
-              mode = 'project';
-              saveFolder();
-              eventToUi({ type: 'workspace-selected', data: { cwd: explicit } });
-            } else declined.add(explicit.toLowerCase());
-          }
-        }
+        // v1.0.7: the folders the user named in this chat (this message and their earlier ones, their own
+        // words only) are open to every connection, as many as there are (provider-tools.cjs fileAccess).
+        // This replaces v0.8.5's Antigravity-only question that turned one named folder into the project,
+        // which refused a message naming two folders ("Bir seferde tek çalışma klasörü belirt"). Never in a turn
+        // with outside content (a mail could name a folder); drive roots and system / Charles folders never.
+        const folders = untrusted
+          ? []
+          : require('./core/explicit-workspace.cjs').namedFolders(
+              [String(args.displayPrompt ?? args.prompt), ...(agent.typedTexts?.(turnRoom) || [])],
+              { appRoot: root, userData: app.getPath('userData') },
+            );
         if (!['chat', 'project'].includes(mode)) throw new Error('Geçersiz çalışma modu.');
         if (mode === 'project' && !chosenCwd)
           throw new Error(
@@ -4098,6 +4371,7 @@ else {
             '\nResponse language: ' +
             ({ en: 'English', de: 'German', fr: 'French', es: 'Spanish', zh: 'Simplified Chinese' }[v2.data.language] || 'Turkish'),
           access: untrusted ? 'ask' : personal.data.access,
+          folders,
           hasDocument: !!args.hasDocument,
         });
         // v0.9.24: what did not fit in one message is said, not left out in silence
@@ -4117,6 +4391,7 @@ else {
         } catch {}
         if (scope === 'all')
           await session.defaultSession.clearStorageData({ storages: ['localstorage'] }).catch(() => {});
+        delete process.env.CHARLES_HOST; // v1.0.5: back through Charles.exe (see 'app-restart')
         app.relaunch({
           args: [
             ...process.argv.slice(1).filter((a) => a !== '--reset-local' && a !== '--autostart'),
@@ -4741,7 +5016,43 @@ else {
       screen.on('display-metrics-changed', position);
       screen.on('display-added', position);
       screen.on('display-removed', position);
-      await win.loadURL('charles://app/index.html');
+      {
+        const startupLog = (line) => {
+          try {
+            const issues = pageLoadIssues.splice(0).slice(-5);
+            fs.appendFileSync(
+              path.join(app.getPath('userData'), 'startup-errors.log'),
+              new Date().toISOString() + ' ' + line + (issues.length ? ' | ' + issues.join(' ; ') : '') + '\n',
+            );
+          } catch {}
+        };
+        // a page process that could not start or died during the first load is written down too; on the
+        // branded host Charles then starts again at once on the unchanged copy (fallbackToPlainHost)
+        const gone = (_e, details) => {
+          startupLog('page process ' + String(details?.reason || '?') + ' (exit ' + String(details?.exitCode ?? '?') + ') during the first load');
+          if (details?.reason !== 'clean-exit') fallbackToPlainHost(startupLog);
+        };
+        win.webContents.on('render-process-gone', gone);
+        // loadURL resolves also when index.html or renderer.js was answered with a 404 or 500 (a file
+        // held at sign-in longer than static-file.cjs waits): such a load is a failed try as well
+        // (the latest answer per file counts; a file a retry took from Chromium's cache keeps the 200 it
+        // had, and index.html that was never asked for at all counts as failed)
+        const loadPage = async () => {
+          await win.loadURL('charles://app/index.html');
+          const bad = ['/index.html', '/renderer.js'].filter(
+            (f) => (firstPageFiles[f] !== undefined && firstPageFiles[f] !== 200) || (f === '/index.html' && firstPageFiles[f] === undefined),
+          );
+          if (bad.length) throw Error('page files not served: ' + bad.map((f) => f + ' ' + (firstPageFiles[f] ?? 'no request')).join(', '));
+        };
+        try {
+          const tries = await loadFirstPage(loadPage, { log: startupLog });
+          // a load that worked only after a retry, or with a file that failed on the way, is written down too
+          if (tries > 1 || pageLoadIssues.length) startupLog('first page load succeeded on try ' + tries);
+        } finally {
+          firstPageLoaded = true;
+          win.webContents.off('render-process-gone', gone);
+        }
+      }
       win.setOpacity(1); // v0.7.0: opacity setting removed
       position();
       if (process.argv.includes('--autostart')) win.showInactive();
