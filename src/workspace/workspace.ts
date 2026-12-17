@@ -211,6 +211,107 @@ export function workspaceUI(d: WorkspaceDeps) {
   // the work queue (work.ts, v0.7.7) are gone: the steps list of each answer already says what runs.
   const review = reviewScreen({ api, notice: d.notice, host: () => chat });
   const reviewB = iconButton('diff', 'Değişiklikleri incele', () => void review.toggle());
+  // v1.1.2: subagents live in the right column alongside files and change review (never above #composer).
+  const subagentsPane = el('aside', 'ws-panel ws-subagents-pane');
+  subagentsPane.hidden = true;
+  subagentsPane.setAttribute('aria-label', 'Alt ajanlar');
+  const subagentsSplit = el('div', 'ws-panel-split');
+  subagentsSplit.setAttribute('role', 'separator');
+  subagentsSplit.setAttribute('aria-orientation', 'vertical');
+  const subagentsTotal = el('span', 'ws-subagents-total');
+  const subagentsClearB = el('button', 'ws-subagents-clear', 'Bitenleri temizle');
+  subagentsClearB.type = 'button';
+  subagentsClearB.hidden = true;
+  subagentsClearB.onclick = () => document.dispatchEvent(new CustomEvent('charles-subagents-clear'));
+  const subagentsCloseB = iconButton('x', 'Kapat', () => hideSubagentsPane(), 'ws-icon');
+  const subagentsBar = el(
+    'div',
+    'ws-subagents-bar',
+    el('strong', '', 'Alt ajanlar'),
+    subagentsTotal,
+    el('span', 'ws-subagents-bar-actions', subagentsClearB, subagentsCloseB),
+  );
+  const subagentsSlot = el('div', 'ws-subagents-slot');
+  subagentsSlot.id = 'subagents-panel';
+  const subagentsEmpty = el(
+    'p',
+    'ws-subagents-empty',
+    'Bu sohbette henüz alt ajan çalışmadı. Alt ajan atadığında görevler ve sonuçlar burada görünür.',
+  );
+  const subagentsBody = el('div', 'ws-subagents-body', subagentsSlot, subagentsEmpty);
+  subagentsPane.append(subagentsSplit, subagentsBar, subagentsBody);
+
+  let subagentsWidth = 380;
+  try {
+    subagentsWidth = Number(localStorage.getItem('charles-subagents-panel')) || 380;
+  } catch {}
+  const setSubagentsWidth = (w: number) => {
+    subagentsWidth = Math.max(300, Math.min(Math.round(window.innerWidth * 0.52), Math.round(w)));
+    chat.style.setProperty('--subagents-w', subagentsWidth + 'px');
+  };
+  let subagentsPinnedManual = false;
+  function syncSubagentsButton() {
+    const visible = !subagentsPane.hidden;
+    agentsB.classList.toggle('on', visible);
+    agentsB.setAttribute('aria-pressed', String(visible));
+  }
+  function showSubagentsPane(manual = false) {
+    if (manual) subagentsPinnedManual = true;
+    for (const other of chat.querySelectorAll<HTMLElement>(':scope > .ws-panel')) {
+      if (other !== subagentsPane) other.hidden = true;
+    }
+    subagentsPane.hidden = false;
+    chat.classList.add('with-panel');
+    syncSubagentsButton();
+  }
+  function hideSubagentsPane() {
+    subagentsPinnedManual = false;
+    subagentsPane.hidden = true;
+    if (![...chat.querySelectorAll<HTMLElement>(':scope > .ws-panel')].some((p) => !p.hidden)) {
+      chat.classList.remove('with-panel');
+    }
+    syncSubagentsButton();
+  }
+  function toggleSubagentsPane() {
+    if (subagentsPane.hidden) showSubagentsPane(true);
+    else hideSubagentsPane();
+  }
+  const agentsB = iconButton('agents', 'Alt ajan panelini aç veya kapat', () => toggleSubagentsPane(), 'ws-icon ws-agents-btn');
+  agentsB.setAttribute('aria-pressed', 'false');
+  subagentsSplit.onpointerdown = (e) => {
+    e.preventDefault();
+    subagentsSplit.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = subagentsWidth;
+    subagentsSplit.onpointermove = (m) => setSubagentsWidth(w0 + (x0 - m.clientX));
+    subagentsSplit.onpointerup = () => {
+      subagentsSplit.onpointermove = null;
+      subagentsSplit.onpointerup = null;
+      try {
+        localStorage.setItem('charles-subagents-panel', String(subagentsWidth));
+      } catch {}
+    };
+  };
+  new MutationObserver(() => syncSubagentsButton()).observe(subagentsPane, { attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('charles-subagents-state', (e) => {
+    const detail = (e as CustomEvent).detail || {};
+    const total = Number(detail.total) || 0;
+    const active = Number(detail.active) || 0;
+    const hasFinished = Boolean(detail.hasFinished);
+    subagentsTotal.textContent = total ? String(detail.summary || '') : '';
+    subagentsTotal.dataset.tone = detail.tone || '';
+    subagentsClearB.hidden = !hasFinished;
+    subagentsEmpty.hidden = total > 0;
+    agentsB.classList.toggle('has-active', active > 0);
+    agentsB.classList.toggle('has-tasks', total > 0);
+    agentsB.dataset.tone = total ? String(detail.tone || '') : '';
+    if (detail.autoOpen && on) {
+      if (view === 'home') showChat();
+      showSubagentsPane(false);
+    } else if (detail.roomChanged && total === 0 && !subagentsPane.hidden && !subagentsPinnedManual) {
+      hideSubagentsPane();
+    }
+  });
   // v1.0.0 (T12): "Sohbet | Proje" and "Yeni konuşma" sit in the chat's title row (moved in by apply)
   const modeSlot = el('div', 'ws-chat-modes');
   const chatHead = el(
@@ -220,10 +321,11 @@ export function workspaceUI(d: WorkspaceDeps) {
     el('i', 'ws-vsep'),
     el('div', 'ws-chat-heading', chatTitle, chatPath),
     modeSlot,
-    el('div', 'ws-chat-tools', findBox, findB, reviewB, panelB, moreB),
+    el('div', 'ws-chat-tools', findBox, findB, agentsB, reviewB, panelB, moreB),
   );
   const chatBody = el('div', 'ws-chat-body');
-  const chat = el('div', 'ws-view ws-chat-view', chatHead, chatBody, panelSide.element);
+  const chat = el('div', 'ws-view ws-chat-view', chatHead, chatBody, panelSide.element, subagentsPane);
+  setSubagentsWidth(subagentsWidth);
   chat.hidden = true;
   main.append(home, chat);
   const body = el('div', 'ws-body', side, main);
@@ -542,6 +644,7 @@ export function workspaceUI(d: WorkspaceDeps) {
     } else {
       dashboard.hide();
       sidebar.closeMenu();
+      hideSubagentsPane();
       clearFind();
       returnModes();
       keyTip();

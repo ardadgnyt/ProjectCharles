@@ -1,6 +1,6 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.1 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.2 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 
@@ -163,10 +163,13 @@ in a message and Antigravity up to 1000. With many pictures, each one is sent sm
 your AI account still apply. Cursor, Abacus AI and GitHub Copilot take up to 20 pictures in a
 message and EVREN up to 8.
 
-**Subagents.** When you ask Charles to delegate work using subagents, Charles plans bounded subtasks
-(up to 6 per run, max 3 concurrent, depth 1), runs them under the same workspace and permission
-limits as your chat, and displays live status, activity logs, results, and cancel controls in both
-the island and the app window before combining their findings into one final response.
+**Subagents.** OpenAI Codex (GPT), EVREN, Claude Code, Antigravity, Cursor (Chat mode), and GitHub
+Copilot have direct subagent tools (`list_subagent_providers` and `run_subagents`) so the main AI
+decides on its own — or on your instruction — when to launch bounded read-only subtasks (up to 6
+per call, max 3 concurrent, depth 1, with parallel and `dependsOn` staged execution) across your
+connected providers. Live status, logs, results, and cancel controls appear in the island and the
+right-side subagents column of the app window. **Abacus AI** does not support calling subagents as
+the main agent (when signed in, it can still run as a delegated subagent).
 
 **AI usage and quotas.** Antigravity usage refreshes automatically on startup, after Antigravity
 turns, and periodically while visible (every 5 minutes when shown, 10 minutes when hidden), showing

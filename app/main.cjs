@@ -1992,12 +1992,14 @@ else {
       agent = new Sessions(root, app.getPath('userData'));
       agent.freshStart();
       agent.on('event', eventToUi);
-      // v1.0.2 / v1.0.3: In-Charles Subagent Execution Engine
-      const { SubagentManager, parseSubagentPlan, formatSubagentSummary, shouldUseSubagents } = require('./ai/subagents.cjs');
+      // v1.0.2 / v1.0.3 / v1.1.2: In-Charles Subagent Execution Engine
+      const { SubagentManager } = require('./ai/subagents.cjs');
+      const { codexDynamicTools, executeSubagentTool } = require('./ai/subagent-tool.cjs');
       subagents = new SubagentManager({
         root,
         userData: app.getPath('userData'),
         providers: agent.providers,
+        getProviders: () => agent?.providers || null,
         onUpdate: (tasks, changed) => {
           if (win && !win.isDestroyed()) win.webContents.send('subagents-updated', { tasks, changed });
         },
@@ -3924,6 +3926,8 @@ else {
         root,
         app.getPath('userData'),
       );
+      // v1.1.2: SubagentManager is created before Providers, so wire the live providers instance now.
+      if (subagents) subagents.providers = agent.providers;
       // v0.9.27: the models of a GitHub Copilot plan are read again every hour (and when the tool
       // refuses a model); when they are not what they were, the model list is rebuilt
       agent.providers.watchKitModels((id, change) => {
@@ -4137,18 +4141,8 @@ else {
         return [...(await agent.models().catch(() => [])), ...extra];
       });
       // v1.0.4: a message's turn belongs to the chat it was sent in, from its first moment: that chat
-      // is held (never dropped as empty while the turn prepares, e.g. while attachments are read or
-      // its subagents run) and the turn finishes in it even when another chat is opened meanwhile.
-      // Tracks pre-turn work (subagent planning / execution) per room so Stop cancels it immediately.
-      const preTurnAborts = new Map();
-      const notifyRoomInterrupted = (roomId) => {
-        if (agent.active === roomId && win && !win.isDestroyed()) {
-          win.webContents.send('agent-event', {
-            type: 'agent',
-            data: { method: 'turn/completed', params: { turn: { id: 'subagent-cancelled', status: 'interrupted' } } },
-          });
-        }
-      };
+      // is held (never dropped as empty while the turn prepares, e.g. while attachments are read) and
+      // the turn finishes in it even when another chat is opened meanwhile.
       const heldTurn = async (fn) => {
         const turnRoom = agent.active;
         const release = agent.hold?.(turnRoom) || (() => {});
@@ -4470,89 +4464,51 @@ else {
           root,
           userData: app.getPath('userData'),
         });
-        // v1.0.2 / v1.0.3: real subagent delegation ONLY when the user explicitly requests
-        // delegating work to subagents (never on simple prompts, negations, or questions about subagents)
-        let finalPrompt = args.prompt;
-        let finalDisplayPrompt = args.displayPrompt;
-        const wantsSubagents =
-          !untrusted &&
-          !args.task &&
-          subagents &&
-          (shouldUseSubagents(args.prompt) ||
-            require('./ai/subagent-team.cjs').requestsTeam(typedText()));
-        if (wantsSubagents) {
-          const team = require('./ai/subagent-team.cjs');
-          await agent.providers?.refreshAuth?.().catch(() => {});
-          const named = team.namedProviders(typedText());
-          const hasSignedGpt = () =>
-            !!room.agent.signedIn ||
-            !!agent.readyAgent()?.signedIn ||
-            [...(agent.rooms?.values?.() || [])].some((r) => r.agent.signedIn);
-          if (named.includes('gpt') && !hasSignedGpt()) {
-            await room.agent.connect().catch(() => {});
-          }
-          const available = team.availableProviders({
-            auth: agent.providers?.auth || {},
-            gptSignedIn: hasSignedGpt(),
-          });
-          if (named.some((id) => !available.includes(id))) throw Error('Seçilen alt ajanlardan biri bağlı değil.');
-          if (available.length) {
-            const preAbort = new AbortController();
-            preTurnAborts.set(turnRoom, preAbort);
-            try {
-              const planPrompt = team.teamPrompt({ prompt: args.prompt, available, named });
-              const planText = await require('./ai/ask-once.cjs').askOnce({
-                root,
+        // v1.1.2: Subagents are real tools (`list_subagent_providers`, `run_subagents`) controlled by
+        // the main AI model itself (Codex dynamicTools, EVREN native function calling, and loopback
+        // HTTP MCP for Claude, Antigravity, Cursor, and GitHub Copilot; Abacus AI is intentionally
+        // excluded). No pre-turn regex/message scanner runs before the model decides.
+        const recentContext = Array.isArray(room.events) && room.events.length
+          ? require('./ai/sessions.cjs').contextText(room.events, { budget: 6000 })
+          : '';
+        const hasSignedGpt = () =>
+          !!room.agent.signedIn ||
+          !!agent.readyAgent()?.signedIn ||
+          [...(agent.rooms?.values?.() || [])].some((r) => r.agent.signedIn);
+        const subagentCtx =
+          !untrusted && !args.task && subagents
+            ? {
+                subagents,
                 providers: agent.providers,
-                prompt: planPrompt,
-                model: args.model || null,
-                cwd: mode === 'chat' ? chatDir : projectDir,
-                timeoutMs: 60000,
-                signal: preAbort.signal,
-              });
-              if (preAbort.signal.aborted) {
-                notifyRoomInterrupted(turnRoom);
-                return { interrupted: true };
+                parentId: turnRoom,
+                roomId: turnRoom,
+                mode,
+                access: personal.data.access,
+                workspaceDir: mode === 'chat' ? chatDir : projectDir,
+                folders,
+                attachments: inputs,
+                context: recentContext,
+                mainModel: args.model || null,
+                untrusted: false,
+                depth: 0,
+                isGptSignedIn: hasSignedGpt,
+                ensureGptConnected: () => {
+                  const idle = [...(agent.rooms?.values?.() || [])].find((r) => !r.agent.busy);
+                  return idle ? idle.agent.connect() : Promise.resolve();
+                },
+                gptModels: (agent.modelCache?.list || []).map((m) => m.id),
               }
-              const planned = team.assignProviders(parseSubagentPlan(planText), {
-                available, named, mainModel: args.model || null,
-                models: agent.providers.allModels().map(([id]) => id),
-              });
-              if (planned.length) {
-                const settled = await subagents.run({
-                  parentId: turnRoom,
-                  tasks: planned,
-                  model: args.model || null,
-                  workspaceDir: mode === 'chat' ? chatDir : projectDir,
-                  mode,
-                  access: personal.data.access,
-                });
-                if (preAbort.signal.aborted) {
-                  notifyRoomInterrupted(turnRoom);
-                  return { interrupted: true };
-                }
-                const summaryBlock = formatSubagentSummary(settled);
-                finalDisplayPrompt = finalDisplayPrompt ?? args.prompt;
-                finalPrompt =
-                  args.prompt +
-                  '\n\nCharles bu istek için gerçek alt ajan görevleri çalıştırdı. Aşağıdaki alt ajan bulgularını incele, doğrula ve kullanıcıya tek bir birleşik yanıt sun:\n' +
-                  summaryBlock;
-              }
-            } catch {
-              if (preAbort.signal.aborted) {
-                notifyRoomInterrupted(turnRoom);
-                return { interrupted: true };
-              }
-              // The parent can still answer if planning failed before any work was delegated.
-            } finally {
-              if (preTurnAborts.get(turnRoom) === preAbort) preTurnAborts.delete(turnRoom);
+            : null;
+        const subagentTools = subagentCtx
+          ? {
+              specs: codexDynamicTools(),
+              execute: (name, toolArgs, signal) => executeSubagentTool(name, toolArgs, { ...subagentCtx, signal }),
             }
-          }
-        }
+          : null;
         const turn = await agent.send({
           roomId: turnRoom,
-          prompt: finalPrompt,
-          displayPrompt: finalDisplayPrompt,
+          prompt: args.prompt,
+          displayPrompt: args.displayPrompt,
           task: turnTask.task,
           model: args.model,
           // v0.9.6: the effort panel's level ('' = Otomatik); each provider checks it again
@@ -4568,6 +4524,9 @@ else {
           access: untrusted ? 'ask' : personal.data.access,
           folders,
           hasDocument: !!args.hasDocument,
+          untrusted,
+          subagentTools,
+          subagentCtx,
         });
         // v0.9.24: what did not fit in one message is said, not left out in silence
         const shown = turnTask.dropped ? { ...turn, webOff: true } : turn;
@@ -4598,7 +4557,6 @@ else {
       });
       safeHandler('open-data-folder', () => shell.openPath(app.getPath('userData')));
       safeHandler('interrupt', () => {
-        preTurnAborts.get(agent.active)?.abort();
         subagents?.cancelParent(agent.active);
         return agent.interrupt();
       });
@@ -4613,6 +4571,12 @@ else {
         const parentId = String(opts.parentId || agent.active || 'default');
         const projectDir = agent.rooms.get(parentId)?.cwd;
         const mode = opts.mode === 'project' && projectDir ? 'project' : 'chat';
+        const runFolders = opts.untrusted === true
+          ? []
+          : require('./core/explicit-workspace.cjs').namedFolders(
+              agent.typedTexts?.(parentId) || [],
+              { appRoot: root, userData: app.getPath('userData') },
+            );
         const p = subagents.run({
           parentId,
           tasks,
@@ -4621,6 +4585,7 @@ else {
           workspaceDir: mode === 'project' ? projectDir : chatDir,
           mode,
           access: personal.data.access,
+          folders: runFolders,
           untrusted: opts.untrusted === true,
         });
         p.catch(() => {});

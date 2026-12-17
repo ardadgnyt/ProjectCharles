@@ -116,6 +116,43 @@ export function roleLabel(role?: string): string {
   return mapped || raw;
 }
 
+function tidyModelName(provKey: string, rawModel: string): string {
+  const fullId = provKey && !rawModel.includes(':') ? `${provKey}:${rawModel}` : rawModel;
+  // Prefer the exact human label from the live model picker when available.
+  if (typeof document !== 'undefined') {
+    const select = document.getElementById('model') as HTMLSelectElement | null;
+    const opt = select ? [...(select.options || [])].find((o) => o.value === fullId) : null;
+    if (opt && opt.dataset?.auto !== '1') {
+      const cleaned = (opt.text || '')
+        .replace(/^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|OpenAI)\s*·\s*/i, '')
+        .trim();
+      if (cleaned && !/^(otomatik|auto)$/i.test(cleaned)) return cleaned;
+    }
+  }
+  // Fallback: turn raw slugs like "gemini-4-neon-high", "claude-opus-5-5", "deepseek-v4.1-flash" into tidy labels.
+  let slug = rawModel.replace(/@.*$/, '');
+  if (provKey === 'gemini') slug = slug.replace(/^gemini[-_]/i, '');
+  if (provKey === 'claude') slug = slug.replace(/^claude[-_]/i, '');
+  const SPECIAL: Record<string, string> = {
+    gpt: 'GPT',
+    deepseek: 'DeepSeek',
+    glm: 'GLM',
+    qwen: 'Qwen',
+    oss: 'OSS',
+    xhigh: 'Extra High',
+  };
+  const words = slug
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((w) => {
+      const low = w.toLowerCase();
+      if (SPECIAL[low]) return SPECIAL[low];
+      if (/^v\d/i.test(w) || /^\d/.test(w)) return low;
+      return w[0].toUpperCase() + w.slice(1);
+    });
+  return words.join(' ').replace(/(\d) (\d)/g, '$1.$2');
+}
+
 export function formatProviderModel(provider?: string, model?: string): string {
   const rawProv = String(provider || '').trim();
   let rawModel = String(model || '').trim();
@@ -129,10 +166,22 @@ export function formatProviderModel(provider?: string, model?: string): string {
   const provDisplay = PROVIDER_NAMES[provKey] || rawProv;
   // v1.1.0: the connection's own default model says nothing more than the connection's name
   if (/^(gpt|auto)$/i.test(rawModel)) rawModel = '';
-  if (provDisplay && rawModel && provDisplay.toLowerCase() !== rawModel.toLowerCase()) {
-    return `${provDisplay} · ${rawModel}`;
+  const prettyModel = rawModel ? tidyModelName(provKey, rawModel) : '';
+  if (provDisplay && prettyModel && provDisplay.toLowerCase() !== prettyModel.toLowerCase()) {
+    return `${provDisplay} · ${prettyModel}`;
   }
-  return provDisplay || rawModel || '';
+  return provDisplay || prettyModel || '';
+}
+
+function previewSnippet(text?: string): string {
+  if (!text) return '';
+  return String(text)
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^[#>*\-\d.)\s]+/gm, '')
+    .replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
 }
 
 export function filterVisibleLogs(logs?: SubagentLog[]): SubagentLog[] {
@@ -212,6 +261,8 @@ const AGENT_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M4 18a5 5 0 0 1 10 0"/><circle cx="17.5" cy="9.5" r="2.2"/><path d="M15 18a4 4 0 0 1 6 0"/></svg>';
 const STOP_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
+const STOP_SQUARE_SVG =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none"/></svg>';
 
 export function createSubagentsView(api?: any) {
   let store: SubagentTask[] = [];
@@ -252,10 +303,14 @@ export function createSubagentsView(api?: any) {
     if (globalsBound || typeof document === 'undefined') return;
     globalsBound = true;
 
+    document.addEventListener('charles-subagents-clear', () => {
+      clearFinished();
+    });
+
     document.addEventListener(
       'pointerdown',
       (e: PointerEvent) => {
-        // v1.1.0: the app window's list is part of the page (not a drop-down): a click elsewhere leaves it
+        // v1.1.0 / v1.1.2: in the app window subagents sit in the right pane, never an overlay dropdown.
         if (listCollapsed || document.body.classList.contains('workspace')) return;
         const tNode = e.target as Node | null;
         if (!tNode) return;
@@ -275,6 +330,7 @@ export function createSubagentsView(api?: any) {
       'keydown',
       (e: KeyboardEvent) => {
         if (e.key !== 'Escape' || listCollapsed) return;
+        if (document.body.classList.contains('workspace')) return;
         if (document.querySelector('dialog[open]')) return;
         const host = activeHost();
         if (!host || host.hidden) return;
@@ -355,7 +411,7 @@ export function createSubagentsView(api?: any) {
     } catch {}
   }
 
-  function syncCard(card: HTMLElement, task: SubagentTask, _mode: 'island' | 'panel') {
+  function syncCard(card: HTMLElement, task: SubagentTask, mode: 'island' | 'panel') {
     const active = isActiveStatus(task.status);
     const expanded = expandedTasks.has(task.id);
     const cancelling = cancellingTasks.has(task.id);
@@ -366,7 +422,8 @@ export function createSubagentsView(api?: any) {
     card.classList.toggle('is-expanded', expanded);
 
     const roleEl = card.querySelector<HTMLElement>('.sa-role')!;
-    roleEl.textContent = roleLabel(task.role);
+    const roleText = roleLabel(task.role);
+    roleEl.textContent = roleText;
 
     const titleEl = card.querySelector<HTMLElement>('.sa-title')!;
     titleEl.textContent = task.title;
@@ -379,9 +436,13 @@ export function createSubagentsView(api?: any) {
     if (modelText) modelEl.setAttribute('data-tip', modelText);
     else modelEl.removeAttribute('data-tip');
 
+    const modelSep = card.querySelector<HTMLElement>('.sa-model-sep');
+    if (modelSep) modelSep.hidden = !(roleText && modelText);
+
     const badgeEl = card.querySelector<HTMLElement>('.sa-badge')!;
+    const currentStatusLabel = statusLabel(task.status);
     badgeEl.dataset.status = task.status;
-    badgeEl.textContent = statusLabel(task.status);
+    badgeEl.textContent = currentStatusLabel;
 
     const cancelBtn = card.querySelector<HTMLButtonElement>('.sa-cancel')!;
     cancelBtn.hidden = !active;
@@ -399,13 +460,21 @@ export function createSubagentsView(api?: any) {
     expandBtn.setAttribute('data-tip', expandTip);
 
     const actionEl = card.querySelector<HTMLElement>('.sa-last-action')!;
-    const actionText =
-      task.status === 'failed' && task.error
-        ? task.error
-        : task.lastAction ||
-          (task.status === 'completed' && task.result
-            ? task.result
-            : statusLabel(task.status));
+    let actionText = '';
+    if (task.status === 'failed' && task.error) {
+      actionText = task.error;
+    } else if (task.status === 'completed') {
+      const snippet = previewSnippet(task.result);
+      actionText = snippet || (mode === 'island' ? currentStatusLabel : '');
+    } else {
+      const rawAction = task.lastAction || '';
+      // Avoid repeating the exact same status label ("Tamamlandı" / "Sırada") twice on one card.
+      if (mode === 'panel' && rawAction.toLowerCase() === currentStatusLabel.toLowerCase()) {
+        actionText = '';
+      } else {
+        actionText = rawAction || (mode === 'island' ? currentStatusLabel : '');
+      }
+    }
     actionEl.textContent = actionText;
     actionEl.hidden = !actionText;
     actionEl.classList.toggle('is-error', task.status === 'failed' && Boolean(task.error));
@@ -481,11 +550,8 @@ export function createSubagentsView(api?: any) {
     const cancelBtn = makeEl('button', 'sa-cancel');
     cancelBtn.type = 'button';
     const cancelIcon = makeEl('span', 'sa-cancel-icon');
-    cancelIcon.innerHTML = STOP_SVG;
+    cancelIcon.innerHTML = mode === 'panel' ? STOP_SQUARE_SVG : STOP_SVG;
     cancelBtn.append(cancelIcon);
-    if (mode === 'panel') {
-      cancelBtn.append(makeEl('span', 'sa-cancel-label', 'İptal et'));
-    }
     cancelBtn.onclick = (e) => {
       e.stopPropagation();
       const id = card.dataset.taskId || '';
@@ -507,14 +573,33 @@ export function createSubagentsView(api?: any) {
       toggleExpand();
     };
 
-    top.append(statusIcon, roleEl, titleEl, modelEl, badgeEl, cancelBtn, expandBtn);
+    const actionEl = makeEl('div', 'sa-last-action');
+    actionEl.setAttribute('translate', 'no');
+
+    if (mode === 'panel') {
+      // Rigid 3-column × 3-row CSS Grid for the app window's right column:
+      // Row 1: [status dot/spinner] [title] [stop + expand]
+      // Row 2: [ ] [role · provider · model spanning to right edge]
+      // Row 3: [ ] [live activity ... right-aligned status spanning to right edge]
+      const meta = makeEl('div', 'sa-panel-meta');
+      const modelSep = makeEl('span', 'sa-meta-sep sa-model-sep', '·');
+      modelSep.setAttribute('aria-hidden', 'true');
+      meta.append(roleEl, modelSep, modelEl);
+
+      const foot = makeEl('div', 'sa-panel-foot');
+      foot.append(actionEl, badgeEl);
+
+      const actionsCol = makeEl('div', 'sa-panel-actions');
+      actionsCol.append(cancelBtn, expandBtn);
+
+      top.append(statusIcon, titleEl, actionsCol, meta, foot);
+    } else {
+      top.append(statusIcon, roleEl, titleEl, modelEl, badgeEl, cancelBtn, expandBtn);
+    }
     top.onclick = (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
       toggleExpand();
     };
-
-    const actionEl = makeEl('div', 'sa-last-action');
-    actionEl.setAttribute('translate', 'no');
 
     const drawer = makeEl('div', 'sa-drawer');
     drawer.hidden = true;
@@ -534,7 +619,8 @@ export function createSubagentsView(api?: any) {
     const emptyNote = makeEl('small', 'sa-drawer-empty', 'Henüz işlem kaydı yok.');
     drawer.append(drawerModel, logsBox, resBox, errBox, emptyNote);
 
-    card.append(top, actionEl, drawer);
+    if (mode === 'panel') card.append(top, drawer);
+    else card.append(top, actionEl, drawer);
     syncCard(card, task, mode);
     return card;
   }
@@ -580,6 +666,35 @@ export function createSubagentsView(api?: any) {
     return root;
   }
 
+  function emitWorkspaceState({ autoOpen = false, roomChanged = false } = {}) {
+    if (typeof document === 'undefined' || typeof document.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+    const tasks = visibleTasks();
+    let active = 0;
+    let failed = 0;
+    let completed = 0;
+    for (const t of tasks) {
+      if (isActiveStatus(t.status)) active++;
+      else if (t.status === 'failed') failed++;
+      else if (t.status === 'completed') completed++;
+    }
+    const sum = tasks.length ? summaryText(tasks) : { text: '', tone: 'done' as const };
+    document.dispatchEvent(
+      new CustomEvent('charles-subagents-state', {
+        detail: {
+          total: tasks.length,
+          active,
+          failed,
+          completed,
+          hasFinished: tasks.some((t) => !isActiveStatus(t.status)),
+          summary: sum.text,
+          tone: sum.tone,
+          autoOpen,
+          roomChanged,
+        },
+      }),
+    );
+  }
+
   function renderHost(host: HTMLElement | null, mode: 'island' | 'panel') {
     if (!host) return;
     if (mode === 'island') ensureIslandTopPlacement(host);
@@ -591,7 +706,9 @@ export function createSubagentsView(api?: any) {
       return;
     }
     host.hidden = false;
-    const collapsed = listCollapsed;
+    // v1.1.2: inside the right-side column of the app window, cards stay expanded while the pane is open.
+    const inRightPane = mode === 'panel' && Boolean(host.closest?.('.ws-subagents-pane'));
+    const collapsed = inRightPane ? false : listCollapsed;
     host.classList.toggle('is-collapsed', collapsed);
 
     const sum = summaryText(tasks);
@@ -641,9 +758,10 @@ export function createSubagentsView(api?: any) {
     });
   }
 
-  function renderAll() {
+  function renderAll(meta?: { autoOpen?: boolean; roomChanged?: boolean }) {
     renderHost(islandHost, 'island');
     renderHost(panelHost, 'panel');
+    emitWorkspaceState(meta);
   }
 
   function update(input: any) {
@@ -683,11 +801,12 @@ export function createSubagentsView(api?: any) {
     for (const id of [...expandedTasks]) if (!known.has(id)) expandedTasks.delete(id);
     for (const id of [...cancellingTasks]) if (!known.has(id)) cancellingTasks.delete(id);
     for (const id of [...seenWorking]) if (!known.has(id)) seenWorking.delete(id);
-    // v1.1.0: in the app window the list opens by itself when this chat's subagents start working
+    // v1.1.0 / v1.1.2: in the app window the right-side subagents pane opens when this chat's subagents start working
     const working = visibleTasks().filter((t) => isActiveStatus(t.status));
-    if (working.some((t) => !seenWorking.has(t.id)) && document.body?.classList.contains('workspace')) listCollapsed = false;
+    const startedNew = working.some((t) => !seenWorking.has(t.id));
+    if (startedNew && document.body?.classList.contains('workspace')) listCollapsed = false;
     for (const t of working) seenWorking.add(t.id);
-    renderAll();
+    renderAll({ autoOpen: startedNew });
   }
 
   /** a complete list from the main process ('subagents-updated') */
@@ -721,7 +840,7 @@ export function createSubagentsView(api?: any) {
     currentRoomId = String(roomId || '').trim();
     currentRoomNew = Boolean(info?.newThisRun);
     listCollapsed = true;
-    renderAll();
+    renderAll({ roomChanged: true });
     if (currentRoomId && typeof api?.subagentsList === 'function') {
       const room = currentRoomId;
       const asked = liveSeq;

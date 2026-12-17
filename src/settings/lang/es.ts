@@ -2388,4 +2388,7 @@ export const spanish: Record<string, string> = {
   "This chat was exported by a newer Charles. Update Charles first.": "Este chat se exportó con una versión más reciente de Charles. Actualiza Charles primero.",
   "This file is too large for a chat.": "Este archivo es demasiado grande para un chat.",
   "Chat exported: {a}": "Chat exportado: {a}",
+  // v1.1.2 right-side subagents column
+  "Open or close the subagents panel": "Abrir o cerrar el panel de subagentes",
+  "No subagents have run in this chat yet. Assigned tasks and results appear here.": "Aún no se ha ejecutado ningún subagente en este chat. Las tareas asignadas y los resultados aparecerán aquí.",
 };

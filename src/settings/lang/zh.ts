@@ -2388,4 +2388,7 @@ export const chinese: Record<string, string> = {
   "This chat was exported by a newer Charles. Update Charles first.": "此对话由更新版本的 Charles 导出。请先更新 Charles。",
   "This file is too large for a chat.": "此文件对一个对话来说太大。",
   "Chat exported: {a}": "对话已导出：{a}",
+  // v1.1.2 right-side subagents column
+  "Open or close the subagents panel": "打开或关闭子代理面板",
+  "No subagents have run in this chat yet. Assigned tasks and results appear here.": "此对话中尚未运行子代理。分配的任务和结果会显示在这里。",
 };

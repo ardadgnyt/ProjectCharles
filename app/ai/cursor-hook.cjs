@@ -10,12 +10,31 @@
 // program cannot be started.
 const path = require('node:path');
 
+const CHARLES_SUBAGENT_MCP =
+  /^(?:(?:mcp:)?(?:charles_subagents[:/])?|mcp__charles_subagents__)?(?:list_subagent_providers|run_subagents)$/i;
+const ANY_MCP_TOOL = /^(?:mcp__|mcp:)/i;
+const LOOPBACK_MCP_URL = /^http:\/\/127\.0\.0\.1:\d+\/mcp$/i;
+
 // v1.0.7: `node cursor-hook.cjs <picture folder> [named folder …]`: the folders the user named in the chat
 // may be read too. A relative path is taken from the picture folder (Cursor's workspace).
-function decide(input, root, others = []) {
+// v1.1.2: when `--allow-charles-subagents` is explicitly passed by Charles for a top-level turn,
+// only Charles's own loopback subagent MCP tools are permitted alongside allowed reads.
+function decide(input, root, others = [], { allowSubagents = false, allowAllNonMcp = false } = {}) {
   const base = path.resolve(String(root || ''));
   const tool = String(input?.tool_name || '');
   const event = String(input?.hook_event_name || (tool ? 'preToolUse' : 'beforeReadFile'));
+  const url = String(input?.url || '');
+  const isCharlesMcp = CHARLES_SUBAGENT_MCP.test(tool) && (!url || LOOPBACK_MCP_URL.test(url));
+  if (event === 'beforeMCPExecution') {
+    return allowSubagents && isCharlesMcp;
+  }
+  if (allowAllNonMcp) {
+    if (event !== 'preToolUse') return true;
+    return !ANY_MCP_TOOL.test(tool) || (allowSubagents && isCharlesMcp);
+  }
+  if (allowSubagents && event === 'preToolUse' && isCharlesMcp) {
+    return true;
+  }
   const isRead = event === 'beforeReadFile' || /^read(?:_?file)?$/i.test(tool);
   const args = input?.tool_input || {};
   const file = input?.file_path || args.file_path || args.path || args.target_file || '';
@@ -40,7 +59,11 @@ if (require.main === module) {
     try {
       input = JSON.parse(raw.replace(/^﻿/, ''));
     } catch {}
-    const ok = decide(input, process.argv[2], process.argv.slice(3));
+    const cliArgs = process.argv.slice(2);
+    const allowAllNonMcp = cliArgs[0] === '--allow-all-except-other-mcp';
+    const allowSubagents = allowAllNonMcp || cliArgs[0] === '--allow-charles-subagents';
+    const dirs = allowSubagents ? cliArgs.slice(1) : cliArgs;
+    const ok = decide(input, dirs[0], dirs.slice(1), { allowSubagents, allowAllNonMcp });
     process.stdout.write(
       JSON.stringify(
         ok

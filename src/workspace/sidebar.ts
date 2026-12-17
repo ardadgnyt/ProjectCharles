@@ -57,6 +57,7 @@ export function workspaceSidebar(d: SidebarDeps) {
   const searchBox = el('label', 'ws-search', icon('search'));
   const search = el('input');
   search.type = 'search';
+  search.maxLength = 200;
   search.placeholder = 'Sohbetlerde ara';
   search.setAttribute('aria-label', 'Sohbetlerde ara');
   searchBox.append(search);
@@ -495,7 +496,9 @@ export function workspaceSidebar(d: SidebarDeps) {
     wrap.append(row);
     if (isOpen) {
       const kids = el('div', 'ws-kids');
-      for (const sub of state.folders.filter((x) => x.parentId === f.id)) kids.append(folderRow(sub, depth + 1));
+      // Search already lists each matching folder, including nested folders.
+      if (!search.value.trim())
+        for (const sub of state.folders.filter((x) => x.parentId === f.id)) kids.append(folderRow(sub, depth + 1));
       const rooms = visibleRooms().filter((r) => r.folderId === f.id);
       for (const r of rooms) kids.append(chatRow(r, depth + 1));
       if (!kids.children.length) kids.append(el('p', 'ws-empty', 'Boş klasör. Bir sohbeti buraya sürükle.'));
@@ -515,21 +518,21 @@ export function workspaceSidebar(d: SidebarDeps) {
 
   function runSearch() {
     window.clearTimeout(searchTimer);
+    // Invalidate pending replies immediately, even when the field is cleared.
+    const n = ++searchSeq;
     const q = search.value.trim();
-    if (!q) {
-      hits = null;
-      paint();
-      return;
-    }
+    hits = null;
+    paint();
+    if (!q) return;
     searchTimer = window.setTimeout(async () => {
-      const n = ++searchSeq;
       try {
         const ids = await api.historySearch(q);
-        if (n === searchSeq) hits = new Set(ids);
-      } catch {
-        hits = new Set();
+        if (n !== searchSeq) return;
+        hits = new Set(ids);
+        paint();
+      } catch (e) {
+        if (n === searchSeq) d.notice((e as Error).message);
       }
-      if (n === searchSeq) paint();
     }, 160);
   }
 
@@ -543,11 +546,12 @@ export function workspaceSidebar(d: SidebarDeps) {
   function paint() {
     tree.replaceChildren();
     const q = search.value.trim();
+    const matches = visibleRooms();
     const shownProjects = state.projects.filter(
       (p) =>
         !q ||
         p.name.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')) ||
-        visibleRooms().some((r) => r.projectId === p.id),
+        matches.some((r) => r.projectId === p.id),
     );
     const prh = el('div', 'ws-section');
     const ptoggle = el('button', 'ws-section-toggle', el('span', '', 'Projeler'));
@@ -569,7 +573,7 @@ export function workspaceSidebar(d: SidebarDeps) {
     // Projects (chat folders)
     const projects = el('div', 'ws-projects');
     const folders = state.folders.filter((f) =>
-      q ? visibleRooms().some((r) => r.folderId === f.id) || f.name.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')) : !f.parentId,
+      q ? matches.some((r) => r.folderId === f.id) || f.name.toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')) : !f.parentId,
     );
     const ph = el('div', 'ws-section');
     const toggle = el('button', 'ws-section-toggle', el('span', '', 'Klasörler'));
@@ -587,18 +591,21 @@ export function workspaceSidebar(d: SidebarDeps) {
       tree.append(projects);
     }
     // Chats without a folder ("Son sohbetler"), pinned ones first
-    const loose = visibleRooms().filter((r) => (!r.folderId && !r.projectId) || q);
+    // A match already shown in its group should not appear again under search results.
+    const shownFolders = new Set(projectsOpen ? folders.map((f) => f.id) : []);
+    const shownIds = new Set(projListOpen ? shownProjects.map((p) => p.id) : []);
+    const loose = matches.filter((r) => q
+      ? !(r.folderId && shownFolders.has(r.folderId)) && !(r.projectId && shownIds.has(r.projectId))
+      : !r.folderId && !r.projectId);
+
     if (loose.length) {
       tree.append(el('div', 'ws-section ws-recent', el('span', 'ws-section-title', q ? 'Bulunan sohbetler' : 'Son sohbetler')));
       for (const r of loose) tree.append(chatRow(r));
     }
-    if (!loose.length && q) tree.append(el('p', 'ws-empty', 'Aramaya uyan sohbet yok.'));
+    if (!matches.length && q) tree.append(el('p', 'ws-empty', 'Aramaya uyan sohbet yok.'));
   }
 
-  search.oninput = () => {
-    paint();
-    runSearch();
-  };
+  search.oninput = runSearch;
   api.onFoldersChanged?.(() => void run(refresh));
   document.addEventListener('charles-rooms', () => void run(refresh));
 

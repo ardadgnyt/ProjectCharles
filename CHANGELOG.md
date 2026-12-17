@@ -4,9 +4,27 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.2 Stable — December 17, 2026
+
+**Subagents**
+- Replaced pre-turn message scanning with real agent-controlled subagent tools (`list_subagent_providers` and `run_subagents`). The main AI decides on its own — or when you instruct it — whether to delegate, which connected providers and concrete models to call, and whether tasks run in parallel or in stages (`dependsOn`) before reviewing the findings and writing the final reply.
+- Supported as main agent for calling subagents: **OpenAI Codex (GPT)**, **EVREN**, **Claude Code**, **Antigravity**, **Cursor** (Chat mode), and **GitHub Copilot**. **Abacus AI does not support calling subagents as the main agent** (if signed in, it can still run as a delegated subagent).
+- Fixed a startup wiring bug that caused non-Codex subagents (EVREN, Antigravity, Claude, Cursor, GitHub Copilot, Abacus AI) to fail immediately with "Sağlayıcı yöneticisi hazır değil."
+- Subagents now receive read-only access to folders named in the chat, along with recent chat context and attachments, so they can inspect project files directly.
+- EVREN's file reader now extracts text natively from Word (`.docx`), PowerPoint (`.pptx` / `.ppt`), and PDF (`.pdf`) documents inside open folders.
+- Dependent subagent tasks (`dependsOn`) wait until upstream subagents finish and automatically receive their findings before starting, while independent tasks run in parallel.
+- Subagent summaries returned to the main model include each task's provider and concrete model, and untrusted turns or nested subagents cannot spawn further subagents.
+
+**App window**
+- Moved the subagents view from above the message box to a clean, minimal right-side column (alongside Files and Change review), with a toolbar toggle button, resize handle, auto-open when subagents start running, clean human model names, and a structured task list without pill clutter.
+- Aligned step summaries (`İşlem adımları` and single-step lines) flush-left with assistant replies in the app window, and included the target folder path on Claude file-search steps.
+- Balanced button spacing, icon sizing, and vertical alignment across the app window's composer bar (effort picker, microphone, live voice, stop, and send buttons).
+- Fixed primary action buttons on in-chat suggestion cards (such as low-quota model switch prompts) appearing white-on-white inside the app window.
+
 ## v1.1.1 Stable - December 17, 2026
 
 **App window**
+- The sidebar search field fills the space beside Import. Results match chat titles and messages without repeating grouped chats.
 - Conversations and the message box expand together. The controls stay at the edges.
 - Your messages show the date and time above the bubble and Copy and Edit below it. Copy keeps the original formatting.
 - Provider and model names wrap without clipping. Slime is larger, with Charles and the current version underneath.

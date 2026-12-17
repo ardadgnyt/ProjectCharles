@@ -55,6 +55,9 @@ class Agent extends EventEmitter {
     // v0.9.25: commands that are running now (item id → start time), for Stop
     this.running = new Map();
     this.stopCommands = require('./command-stop.cjs').stopCommands;
+    this.hasSubagentTools = false;
+    this.subagentTools = null;
+    this.dynamicAbort = null;
   }
   publish(type, data) {
     this.emit('event', { type, data });
@@ -86,6 +89,9 @@ class Agent extends EventEmitter {
             name: 'charles_personal',
             title: 'Charles Personal',
             version: '2.2.4',
+          },
+          capabilities: {
+            experimentalApi: true,
           },
         });
         this.rpc.send({ method: 'initialized', params: {} });
@@ -194,6 +200,7 @@ class Agent extends EventEmitter {
     access = 'ask',
     task = '',
     effort = '',
+    subagentTools = null,
   }) {
     this.requireReady();
     const selectedTask = require('../core/task-mode.cjs').taskMode(task);
@@ -228,17 +235,20 @@ class Agent extends EventEmitter {
         if (!(this.effortsByModel?.get(model) || []).includes(level))
           throw new Error('Bu model için geçerli bir efor seçimi değil.');
       }
+      const wantsSubagentTools = Boolean(subagentTools?.specs?.length && typeof subagentTools?.execute === 'function');
       if (
         !this.threadId ||
         this.cwd !== cwd ||
         this.mode !== mode ||
         this.access !== access ||
-        this.task !== task
+        this.task !== task ||
+        this.hasSubagentTools !== wantsSubagentTools
       ) {
         const r = await this.rpc.request(
           'thread/start',
           {
-            ...threadParams(cwd, model, mode, access),
+            ...threadParams(cwd, model, mode, access, { subagentTools: wantsSubagentTools }),
+            ...(wantsSubagentTools ? { dynamicTools: subagentTools.specs } : {}),
             ...(selectedTask.config ? { config: selectedTask.config } : {}),
           },
           60000,
@@ -249,9 +259,13 @@ class Agent extends EventEmitter {
         this.mode = mode;
         this.access = access;
         this.task = task;
+        this.hasSubagentTools = wantsSubagentTools;
         this.items.clear();
         this.publish('thread', { id: this.threadId, cwd });
       }
+      this.subagentTools = wantsSubagentTools ? subagentTools : null;
+      this.dynamicAbort?.abort?.();
+      this.dynamicAbort = wantsSubagentTools ? new AbortController() : null;
       this.model = model;
       const r = await this.rpc.request(
         'turn/start',
@@ -310,6 +324,7 @@ class Agent extends EventEmitter {
   }
   async interrupt() {
     this.requireReady();
+    this.dynamicAbort?.abort?.();
     if (!this.turnId) {
       if (this.busy) {
         this.rpc.stop();
@@ -371,6 +386,8 @@ class Agent extends EventEmitter {
     if (msg.method === 'turn/completed') {
       this.busy = false;
       this.turnId = null;
+      this.subagentTools = null;
+      this.dynamicAbort = null;
       for (const id of this.requests.keys()) this.publish('resolved', { id });
       this.requests.clear();
     }
@@ -403,6 +420,58 @@ class Agent extends EventEmitter {
         id: msg.id,
         error: { code: -32602, message: 'Thread mismatch' },
       });
+      return;
+    }
+    if (msg.method === 'item/tool/call') {
+      if (!this.subagentTools || typeof this.subagentTools.execute !== 'function') {
+        this.rpc.send({
+          id: msg.id,
+          result: { contentItems: [{ type: 'inputText', text: 'Alt ajan aracı bu turda etkin değil.' }], success: false },
+        });
+        return;
+      }
+      const toolName = String(msg.params?.tool || '');
+      const callId = String(msg.params?.callId || msg.id || 'dyn');
+      const label =
+        toolName === 'run_subagents'
+          ? 'Alt ajanlar çalıştırılıyor'
+          : toolName === 'list_subagent_providers'
+            ? 'Bağlı alt ajanlar kontrol ediliyor'
+            : toolName;
+      this.publish('agent', {
+        method: 'item/started',
+        params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: 'subagents', status: 'inProgress', command: label } },
+      });
+      const rpcRef = this.rpc;
+      const signal = this.dynamicAbort?.signal || null;
+      void Promise.resolve(this.subagentTools.execute(toolName, msg.params?.arguments || {}, signal))
+        .then((res) => {
+          const ok = Boolean(res?.ok);
+          const text = String(res?.text || (ok ? 'Tamamlandı.' : 'Alt ajan aracı başarısız oldu.'));
+          this.publish('agent', {
+            method: 'item/completed',
+            params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: 'subagents', status: ok ? 'completed' : 'failed', command: label } },
+          });
+          if (this.rpc === rpcRef && rpcRef) {
+            rpcRef.send({
+              id: msg.id,
+              result: { contentItems: [{ type: 'inputText', text }], success: ok },
+            });
+          }
+        })
+        .catch((e) => {
+          const text = `Alt ajan aracı hatası: ${e?.message || e}`;
+          this.publish('agent', {
+            method: 'item/completed',
+            params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: 'subagents', status: 'failed', command: label } },
+          });
+          if (this.rpc === rpcRef && rpcRef) {
+            rpcRef.send({
+              id: msg.id,
+              result: { contentItems: [{ type: 'inputText', text }], success: false },
+            });
+          }
+        });
       return;
     }
     if (APPROVALS.has(msg.method) || QUESTIONS.has(msg.method)) {
@@ -443,6 +512,10 @@ class Agent extends EventEmitter {
     this.publish('resolved', { id });
   }
   stop() {
+    this.dynamicAbort?.abort?.();
+    this.dynamicAbort = null;
+    this.subagentTools = null;
+    this.hasSubagentTools = false;
     const rpc = this.rpc;
     this.rpc = null;
     this.ready = false;

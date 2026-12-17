@@ -739,12 +739,14 @@ class Sessions extends EventEmitter {
       r.agent.providerModel = external;
     }
     if (args.hasDocument) r.documentContext = true;
+    const wantSubagentTools = Boolean(args.subagentTools && Array.isArray(args.subagentTools.specs) && args.subagentTools.specs.length);
     const changing =
       r.agent.threadId &&
       (r.agent.cwd !== args.cwd ||
         r.agent.mode !== args.mode ||
         r.agent.access !== (args.access || 'ask') ||
-        r.agent.task !== (args.task || ''));
+        r.agent.task !== (args.task || '') ||
+        Boolean(r.agent.hasSubagentTools) !== wantSubagentTools);
     // Abacus AI takes the message on its command line (at most ~28 000 characters)
     // v0.9.27: GitHub Copilot takes the message on the command line too
     const abacus = /^(abacus|copilot):/.test(args.model || '');

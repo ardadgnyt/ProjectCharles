@@ -100,6 +100,8 @@ export const ICONS: Record<string, string> = {
   // v1.1.0: a chat out to a file (export) and back in (import)
   upload: 'M12 15V4M7 9l5-5 5 5M5 20h14',
   searchFile: 'M6 3.5h8l4 4v5M14 3.5v4h4M6 3.5v17h6M17 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19 19.5l1.8 1.8',
+  // v1.1.2: subagents right-side column toggle
+  agents: 'M9 8m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M4 18a5 5 0 0 1 10 0M17.5 9.5m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M15 18a4 4 0 0 1 6 0',
 };
 
 export function icon(name: string, cls = ''): SVGSVGElement {

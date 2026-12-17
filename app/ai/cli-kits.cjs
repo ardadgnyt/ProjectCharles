@@ -228,7 +228,7 @@ const copilot = {
     delete out.COPILOT_ALLOW_ALL; // never the mode that approves everything
     return out;
   },
-  plan({ model, prompt, mode, access, projectDir, workspace, imageDir = null, effort = '', folders = [] }) {
+  plan({ model, prompt, mode, access, projectDir, workspace, imageDir = null, effort = '', folders = [], subagentMcpFile = null }) {
     const tools = mode === 'project' && !!projectDir;
     checkPrompt(prompt, 'GitHub Copilot');
     // v1.0.7: the same reach as every connection (provider-tools.cjs fileAccess)
@@ -245,6 +245,9 @@ const copilot = {
     const cli = reach.everywhere
       ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-tools', '--allow-all-paths', '--deny-tool=url']
       : ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--deny-tool=shell', '--deny-tool=url'];
+    if (subagentMcpFile) {
+      cli.push('--additional-mcp-config=@' + subagentMcpFile, '--disable-builtin-mcps', '--allow-tool=charles_subagents');
+    }
     // v1.0.7: the folders named in the chat (--add-dir again for each)
     const named = reach.everywhere ? [] : reach.dirs.filter((d) => !same(d, cwd));
     for (const d of named) cli.push('--add-dir=' + d);
@@ -267,7 +270,7 @@ const copilot = {
         cli.push('--reasoning-effort=' + effort);
       }
     }
-    const working = tools || reach.everywhere || reach.dirs.length > 0;
+    const working = tools || reach.everywhere || reach.dirs.length > 0 || !!subagentMcpFile;
     return { cli, cwd, tools, reach, timeoutMs: working ? 20 * 60 * 1000 : 300000 };
   },
   answer: (stdout, stderr, code) => textAnswer('GitHub Copilot', stdout, stderr, code),

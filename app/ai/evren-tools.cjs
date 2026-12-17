@@ -33,7 +33,7 @@ const TOOLS = {
   list_dir: spec('list_dir', 'List the files and folders in a folder.', { path: PATH, recursive: { type: 'boolean', description: 'Also list subfolders (3 levels at most).' } }, ['path']),
   read_file: spec(
     'read_file',
-    'Read a text file. Long files are returned in parts: use offset (first line, 1-based) and limit (number of lines).',
+    'Read a text, Word (.docx), PowerPoint (.pptx/.ppt), or PDF (.pdf) file. Long files are returned in parts: use offset (first line, 1-based) and limit (number of lines).',
     { path: PATH, offset: { type: 'integer' }, limit: { type: 'integer' } },
     ['path'],
   ),
@@ -47,12 +47,17 @@ const TOOLS = {
   ),
 };
 
-/** The tools one message gets for its reach; [] when it may reach nothing. */
-function toolSpecs(reach) {
-  if (!reach || (!reach.everywhere && !(reach.dirs || []).length)) return [];
-  const list = [TOOLS.list_dir, TOOLS.read_file, TOOLS.find_files];
-  if (reach.everywhere || reach.write) list.push(TOOLS.write_file);
-  if (reach.everywhere && reach.commands) list.push(TOOLS.run_command);
+/** The tools one message gets for its reach; [] when it may reach nothing and has no subagent tools. */
+function toolSpecs(reach, { subagents = false } = {}) {
+  const list = [];
+  if (reach && (reach.everywhere || (reach.dirs || []).length)) {
+    list.push(TOOLS.list_dir, TOOLS.read_file, TOOLS.find_files);
+    if (reach.everywhere || reach.write) list.push(TOOLS.write_file);
+    if (reach.everywhere && reach.commands) list.push(TOOLS.run_command);
+  }
+  if (subagents) {
+    list.push(...require('./subagent-tool.cjs').openaiFunctionTools());
+  }
   return list;
 }
 
@@ -124,14 +129,47 @@ function listDir(dir, recursive, io) {
   return (out.length ? out.join('\n') : '(boş klasör)') + (out.length >= MAX_LIST ? `\n… (ilk ${MAX_LIST} öğe)` : '');
 }
 
-function readFile(file, offset, limit, io) {
+async function readFile(file, offset, limit, io) {
   const stat = io.statSync(file);
   if (stat.isDirectory()) throw Error('Bu bir klasör; list_dir kullan.');
   if (stat.size > 50 * 1024 * 1024) throw Error('Dosya çok büyük (' + size(stat.size) + ').');
-  const buf = io.readFileSync(file);
-  if (buf.subarray(0, 8000).includes(0))
-    return `Bu bir ikili dosya (${size(stat.size)}); metin olarak okunamaz. Gerekirse komutla dönüştür (Tam erişim).`;
-  const lines = new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/, '').split(/\r?\n/);
+  const ext = path.extname(file).toLowerCase();
+  let text = null;
+  if (ext === '.docx') {
+    const buf = io.readFileSync(file);
+    try {
+      text = require('../files/docx.cjs').docxText(new Uint8Array(buf.buffer, buf.byteOffset, buf.length));
+    } catch (e) {
+      return `Bu bir ikili dosya (${size(stat.size)}); Word belgesi olarak okunamadı (${e?.message || 'geçersiz dosya'}).`;
+    }
+  } else if (ext === '.pptx' || ext === '.ppt') {
+    const buf = io.readFileSync(file);
+    try {
+      const { deckText } = require('../files/slides.cjs');
+      const ole = buf.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+      const zip = buf[0] === 0x50 && buf[1] === 0x4b;
+      let deck;
+      if (zip) deck = require('../files/pptx-read.cjs').readPptx(new Uint8Array(buf.buffer, buf.byteOffset, buf.length));
+      else if (ole) deck = require('../files/ppt-read.cjs').readPpt(buf);
+      else throw Error('Geçerli bir PowerPoint sunumu değil.');
+      deck.name = path.basename(file);
+      text = deckText(deck);
+    } catch (e) {
+      return `Bu bir ikili dosya (${size(stat.size)}); PowerPoint sunumu olarak okunamadı (${e?.message || 'geçersiz dosya'}).`;
+    }
+  } else if (ext === '.pdf') {
+    try {
+      text = await require('../files/attachment-text.cjs').pdfText(file);
+    } catch (e) {
+      return `Bu bir ikili dosya (${size(stat.size)}); PDF belgesi olarak okunamadı (${e?.message || 'geçersiz dosya'}).`;
+    }
+  } else {
+    const buf = io.readFileSync(file);
+    if (buf.subarray(0, 8000).includes(0))
+      return `Bu bir ikili dosya (${size(stat.size)}); metin olarak okunamaz. Gerekirse komutla dönüştür (Tam erişim).`;
+    text = new TextDecoder('utf-8').decode(buf);
+  }
+  const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/);
   const from = Math.max(1, Number.isInteger(offset) ? offset : 1);
   const count = Math.max(1, Math.min(5000, Number.isInteger(limit) ? limit : 2000));
   const part = lines.slice(from - 1, from - 1 + count).join('\n');
@@ -209,12 +247,19 @@ function runCommand(command, cwd, { signal, spawnFn = spawn, timeoutMs = COMMAND
 function itemFor(name, args) {
   if (name === 'run_command') return { type: 'commandExecution', command: String(args.command || '').slice(0, 500) };
   if (name === 'write_file') return { type: 'fileChange', changes: [{ path: String(args.path || '') }] };
+  if (name === 'run_subagents' || name === 'list_subagent_providers') {
+    return {
+      type: 'mcpToolCall',
+      tool: 'subagents',
+      command: name === 'run_subagents' ? 'Alt ajanlar çalıştırılıyor' : 'Bağlı alt ajanlar kontrol ediliyor',
+    };
+  }
   return { type: 'mcpToolCall', tool: 'read_file', command: String(args.path || name).slice(0, 300) };
 }
 
 /** Runs one call. → the text the model gets (a refusal or an error is text too, never thrown). */
 async function runTool(name, rawArgs, ctx) {
-  const { reach, cwd, io = fs, signal, spawnFn } = ctx;
+  const { reach, cwd, io = fs, signal, spawnFn, subagentTool = null } = ctx;
   let args = {};
   try {
     args = typeof rawArgs === 'string' ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs || {};
@@ -222,11 +267,14 @@ async function runTool(name, rawArgs, ctx) {
     return { ok: false, text: 'Hata: araç argümanları geçerli JSON değil.' };
   }
   if (!args || typeof args !== 'object') args = {};
-  const offered = toolSpecs(reach).some((t) => t.function.name === name);
+  const offered = toolSpecs(reach, { subagents: typeof subagentTool === 'function' }).some((t) => t.function.name === name);
   if (!offered) return { ok: false, text: `Hata: "${name}" aracı bu sohbette yok.` };
+  if (name === 'list_subagent_providers' || name === 'run_subagents') {
+    return await subagentTool(name, args, { signal });
+  }
   try {
     if (name === 'list_dir') return { ok: true, text: listDir(allowedPath(args.path, reach, { cwd, io }), args.recursive === true, io) };
-    if (name === 'read_file') return { ok: true, text: readFile(allowedPath(args.path, reach, { cwd, io }), args.offset, args.limit, io) };
+    if (name === 'read_file') return { ok: true, text: await readFile(allowedPath(args.path, reach, { cwd, io }), args.offset, args.limit, io) };
     if (name === 'find_files') return { ok: true, text: findFiles(allowedPath(args.path, reach, { cwd, io }), args.pattern, io) };
     if (name === 'write_file') {
       const file = allowedPath(args.path, reach, { cwd, write: true, io });
@@ -260,8 +308,8 @@ async function runTool(name, rawArgs, ctx) {
  * the answer's text as it streams (a step after a tool call starts on a new paragraph); onItem(method,
  * item) the activity items. → the whole answer text.
  */
-async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem, io = fs, spawnFn = spawn, maxSteps = MAX_STEPS }) {
-  const tools = toolSpecs(reach);
+async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem, io = fs, spawnFn = spawn, maxSteps = MAX_STEPS, subagentTool = null }) {
+  const tools = toolSpecs(reach, { subagents: typeof subagentTool === 'function' });
   const messages = [{ role: 'user', content: ready.content }];
   let answer = '';
   let n = 0;
@@ -300,7 +348,7 @@ async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem,
       } catch {}
       const itemId = `evren-tool-${++n}`;
       onItem?.('item/started', { id: itemId, status: 'inProgress', ...itemFor(c.name, parsed) });
-      const result = await runTool(c.name, c.arguments, { reach, cwd, io, signal, spawnFn });
+      const result = await runTool(c.name, c.arguments, { reach, cwd, io, signal, spawnFn, subagentTool });
       onItem?.('item/completed', { id: itemId, status: result.ok ? 'completed' : 'failed', ...itemFor(c.name, parsed) });
       messages.push({ role: 'tool', tool_call_id: c.id, content: result.text });
     }

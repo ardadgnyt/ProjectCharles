@@ -402,63 +402,128 @@ body.workspace #workspace .ws-chat-body #send:not(:disabled) {
   color: var(--ws-accent-ink) !important;
 }
 
-/* ── Subagents: a plain list right above the message box (chat/subagents-view.ts) ──────────────── */
+/* ── Subagents: right-side column in the app window (workspace/workspace.ts + chat/subagents-view.ts) ── */
+body.workspace #workspace .ws-chat-view.with-panel:has(> .ws-subagents-pane:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) min(var(--subagents-w, 380px), 46%);
+}
+body.workspace #workspace .ws-agents-btn {
+  position: relative;
+}
+body.workspace #workspace .ws-agents-btn.has-active::after,
+body.workspace #workspace .ws-agents-btn.has-tasks[data-tone='error']::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--sb-accent);
+  pointer-events: none;
+}
+body.workspace #workspace .ws-agents-btn.has-tasks[data-tone='error']::after {
+  background: var(--danger);
+}
+body.workspace #workspace .ws-subagents-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+body.workspace #workspace .ws-subagents-pane[hidden] {
+  display: none !important;
+}
+body.workspace #workspace .ws-subagents-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 10px 0 16px;
+  border-bottom: 1px solid var(--ws-line);
+  font-size: var(--fs-a2);
+}
+body.workspace #workspace .ws-subagents-bar > strong {
+  color: var(--ws-text);
+  font-size: var(--fs-a3);
+  font-weight: var(--fw-strong);
+  letter-spacing: -0.01em;
+}
+body.workspace #workspace .ws-subagents-total {
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+body.workspace #workspace .ws-subagents-total[data-tone='error'] {
+  color: var(--danger);
+}
+body.workspace #workspace .ws-subagents-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+body.workspace #workspace .ws-subagents-clear {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  font-weight: var(--fw-regular);
+  cursor: pointer;
+  white-space: nowrap;
+}
+body.workspace #workspace .ws-subagents-clear:hover {
+  background: var(--pn-hover);
+  color: var(--ws-text);
+}
+body.workspace #workspace .ws-subagents-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+body.workspace #workspace .ws-subagents-empty {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--ws-muted);
+  font-size: var(--fs-a2);
+  line-height: 1.55;
+}
+body.workspace #workspace .ws-subagents-empty[hidden] {
+  display: none;
+}
 body.workspace #workspace #subagents-panel {
   position: static;
-  order: 0;
-  flex: none;
-  width: auto;
+  width: 100%;
   max-width: 100%;
-  margin: 0 0 6px;
+  margin: 0;
 }
 body.workspace #workspace #subagents-panel:has(> .sa-view[hidden]) {
   display: none !important;
 }
-body.workspace #workspace .sa-panel {
+body.workspace #workspace .ws-subagents-pane .sa-panel {
   min-height: 0;
   margin: 0;
-  padding: 4px 6px;
-  border: 1px solid var(--ws-line);
-  border-radius: var(--r-md);
-  background: transparent;
-}
-body.workspace #workspace .sa-panel .sa-head-toggle {
-  font-weight: var(--fw-regular);
-}
-body.workspace #workspace .sa-panel .sa-head-icon {
-  color: var(--ws-muted);
-}
-body.workspace #workspace .sa-panel .sa-head-title {
-  font-size: var(--fs-a2);
-  font-weight: var(--fw-strong);
-}
-body.workspace #workspace .sa-panel .sa-count {
   padding: 0;
   border: 0;
-  background: none;
-  color: var(--ws-muted);
-  font-size: var(--fs-a1);
-  font-weight: var(--fw-regular);
+  border-radius: 0;
+  background: transparent;
 }
-body.workspace #workspace .sa-panel .sa-dot {
-  box-shadow: none;
+body.workspace #workspace .ws-subagents-pane .sa-panel-head {
+  display: none;
 }
-body.workspace #workspace .sa-panel .sa-view[data-tone='active'] .sa-dot,
-body.workspace #workspace .sa-panel[data-tone='active'] .sa-dot {
-  background: var(--sb-accent);
-  box-shadow: none;
-}
-body.workspace #workspace .sa-panel .sa-clear-btn {
-  border: 0;
-  border-radius: var(--r-sm);
-  font-size: var(--fs-a1);
-}
-body.workspace #workspace .sa-panel .sa-panel-list {
+body.workspace #workspace .ws-subagents-pane .sa-panel .sa-panel-list {
   position: static;
+  display: flex;
+  flex-direction: column;
   gap: 0;
-  max-height: min(24vh, 240px);
-  overflow-y: auto;
-  margin-top: 2px;
+  max-height: none;
+  overflow: visible;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -466,84 +531,286 @@ body.workspace #workspace .sa-panel .sa-panel-list {
   box-shadow: none;
 }
 body.workspace #workspace .sa-card-panel {
+  display: flex;
+  flex-direction: column;
   gap: 0;
-  padding: 5px 4px;
+  padding: 13px 14px 13px 16px;
   border: 0;
-  border-top: 1px solid var(--ws-line);
+  border-bottom: 1px solid var(--ws-line);
   border-radius: 0;
-  background: none;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+body.workspace #workspace .sa-card-panel:hover {
+  background: var(--cream-04);
+}
+body.workspace #workspace .sa-card-panel.is-expanded {
+  background: var(--cream-02);
 }
 body.workspace #workspace .sa-card-panel.is-active,
 body.workspace #workspace .sa-card-panel[data-status='failed'] {
   border-color: var(--ws-line);
 }
+/* Rigid 3-column × 3-row task row: row 1 [dot | title | actions], rows 2–3 span to the right edge */
 body.workspace #workspace .sa-card-panel .sa-card-top {
-  flex-wrap: nowrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 10px;
+  row-gap: 3px;
+  cursor: pointer;
 }
-body.workspace #workspace .sa-card-panel .sa-role {
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--ws-muted);
-  font-size: var(--fs-a1);
-  font-weight: var(--fw-regular);
+body.workspace #workspace .sa-card-panel .sa-status-icon {
+  grid-column: 1;
+  grid-row: 1;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  justify-self: center;
+  border-radius: var(--r-pill);
+}
+body.workspace #workspace .sa-card-panel[data-status='running'] .sa-status-icon {
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-width: 1.5px;
+  border-color: var(--ws-line-2);
+  border-top-color: var(--ws-text);
+  background: transparent;
+}
+body.workspace #workspace .sa-card-panel[data-status='queued'] .sa-status-icon,
+body.workspace #workspace .sa-card-panel[data-status='created'] .sa-status-icon {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+  border: 1.5px solid var(--ws-muted);
+}
+body.workspace #workspace .sa-card-panel[data-status='completed'] .sa-status-icon {
+  background: var(--ok);
+}
+body.workspace #workspace .sa-card-panel[data-status='failed'] .sa-status-icon {
+  background: var(--danger);
+}
+body.workspace #workspace .sa-card-panel[data-status='cancelled'] .sa-status-icon {
+  background: var(--ws-muted);
+  opacity: 0.55;
 }
 body.workspace #workspace .sa-card-panel .sa-title {
-  flex: 1 1 auto;
-  overflow: hidden;
+  grid-column: 2;
+  grid-row: 1;
+  flex: none;
+  color: var(--ws-text);
   font-size: var(--fs-a2);
   font-weight: var(--fw-regular);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
+body.workspace #workspace .sa-card-panel .sa-panel-meta {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  line-height: 1.4;
+}
+body.workspace #workspace .sa-card-panel .sa-panel-foot {
+  grid-column: 2 / -1;
+  grid-row: 3;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 2px;
+}
+body.workspace #workspace .sa-card-panel .sa-meta-sep {
+  flex: none;
+  color: var(--ws-muted);
+  opacity: 0.45;
+  user-select: none;
+}
+body.workspace #workspace .sa-card-panel .sa-meta-sep[hidden],
+body.workspace #workspace .sa-card-panel .sa-model-pill[hidden] {
+  display: none;
+}
+body.workspace #workspace .sa-card-panel .sa-role,
 body.workspace #workspace .sa-card-panel .sa-model-pill,
 body.workspace #workspace .sa-card-panel .sa-badge {
+  min-width: 0;
+  max-width: 100%;
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: none;
+  background: transparent;
   color: var(--ws-muted);
   font-size: var(--fs-a1);
   font-weight: var(--fw-regular);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.workspace #workspace .sa-card-panel .sa-role {
+  flex: 0 1 auto;
+  color: var(--ws-body);
+}
+body.workspace #workspace .sa-card-panel .sa-model-pill {
+  flex: 1 1 auto;
+}
+body.workspace #workspace .sa-card-panel .sa-badge {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-a1);
+}
+body.workspace #workspace .sa-card-panel .sa-badge[data-status='running'] {
+  color: var(--ws-body);
+}
+body.workspace #workspace .sa-card-panel .sa-badge[data-status='completed'] {
+  color: var(--ok);
 }
 body.workspace #workspace .sa-card-panel .sa-badge[data-status='failed'] {
   color: var(--danger);
 }
 body.workspace #workspace .sa-card-panel .sa-last-action {
-  padding-left: 18px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-top: 0;
+  padding-left: 0;
   color: var(--ws-muted);
   font-size: var(--fs-a1);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-body.workspace #workspace .sa-card-panel .sa-cancel {
-  padding: 0 6px;
+body.workspace #workspace .sa-card-panel .sa-last-action[hidden] {
+  display: none;
+}
+body.workspace #workspace .sa-card-panel .sa-last-action.is-error {
+  color: var(--danger);
+}
+body.workspace #workspace .sa-card-panel .sa-panel-actions {
+  grid-column: 3;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: -3px;
+  margin-right: -4px;
+  flex: none;
+}
+body.workspace #workspace .sa-card-panel .sa-cancel,
+body.workspace #workspace .sa-card-panel .sa-expand-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
   border: 0;
-  background: none;
+  border-radius: var(--r-sm);
+  background: transparent;
   color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  cursor: pointer;
 }
-body.workspace #workspace .sa-card-panel .sa-cancel:hover {
+body.workspace #workspace .sa-card-panel .sa-cancel[hidden] {
+  display: none;
+}
+body.workspace #workspace .sa-card-panel .sa-cancel:hover:not(:disabled) {
+  background: var(--pn-hover);
+  color: var(--danger);
+}
+body.workspace #workspace .sa-card-panel .sa-expand-btn:hover {
+  background: var(--pn-hover);
   color: var(--ws-text);
 }
+body.workspace #workspace .sa-card-panel .sa-cancel-icon svg {
+  width: 12px;
+  height: 12px;
+}
+body.workspace #workspace .sa-card-panel .sa-expand-btn svg {
+  width: 14px;
+  height: 14px;
+}
+/* Details drawer aligns neatly to the 24px text rail (14px icon + 10px gap). */
 body.workspace #workspace .sa-card-panel .sa-drawer {
-  margin: 4px 0 2px 18px;
-  padding: 6px 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0 24px;
+  padding: 10px 0 2px;
   border: 0;
-  border-top: 1px dashed var(--ws-line);
-  background: none;
+  border-top: 1px solid var(--ws-line);
+  border-radius: 0;
+  background: transparent;
 }
-body.workspace #workspace .sa-card-panel .sa-status-icon {
-  width: 8px;
-  height: 8px;
+body.workspace #workspace .sa-card-panel .sa-drawer[hidden] {
+  display: none;
 }
-body.workspace #workspace .sa-card-panel[data-status='completed'] .sa-status-icon {
-  background: var(--ws-muted);
+body.workspace #workspace .sa-card-panel .sa-drawer-model {
+  display: none;
 }
-body.workspace #workspace .sa-card-panel[data-status='running'] .sa-status-icon {
-  width: 10px;
-  height: 10px;
-  border-color: var(--sb-line-strong);
-  border-top-color: var(--sb-accent);
+body.workspace #workspace .sa-card-panel .sa-logs {
+  gap: 4px;
+  max-height: 160px;
+  font-family: inherit;
+  font-size: var(--fs-a1);
+}
+body.workspace #workspace .sa-card-panel .sa-log-row {
+  gap: 8px;
+  line-height: 1.45;
+}
+body.workspace #workspace .sa-card-panel .sa-log-time {
+  color: var(--ws-muted);
+  opacity: 0.72;
+  font-family: var(--pn-code);
+  font-size: var(--fs-a1);
+}
+body.workspace #workspace .sa-card-panel .sa-log-text {
+  color: var(--ws-body);
+}
+body.workspace #workspace .sa-card-panel .sa-section-label {
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  font-weight: var(--fw-strong);
+  letter-spacing: normal;
+  text-transform: none;
+}
+body.workspace #workspace .sa-card-panel .sa-result-text {
+  padding: 10px 12px;
+  max-height: 240px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--r-sm);
+  background: var(--pn-main);
+  color: var(--ws-body);
+  font-family: inherit;
+  font-size: var(--fs-a1);
+  line-height: 1.55;
+}
+body.workspace #workspace .sa-card-panel .sa-error-text {
+  padding: 8px 10px;
+  max-height: 180px;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  border-radius: var(--r-sm);
+  background: var(--pn-remove);
+  color: var(--danger-soft);
+  font-family: inherit;
+  font-size: var(--fs-a1);
+  line-height: 1.5;
+}
+/* Primary proposal & message-edit buttons inside #workspace keep dark ink on light accent fill. */
+body.workspace #workspace .proposal-actions button.primary,
+body.workspace #workspace .message-edit-actions button.primary {
+  background: var(--ws-accent);
+  color: var(--ws-accent-ink);
 }
 
 /* ── Right column: files / code / terminal, and the change review ───────────────────────────── */
@@ -813,6 +1080,10 @@ body.workspace #workspace .ws-search {
   background: var(--pn-raised) !important;
   color: var(--ws-muted) !important;
 }
+body.workspace #workspace .ws-search:focus-within {
+  border-color: var(--sb-line-strong) !important;
+}
+body.workspace #workspace .ws-search svg { flex: none; }
 body.workspace #workspace .ws-search input::placeholder { color: var(--ws-muted); }
 body.workspace #workspace .ws-section { padding: 8px 8px 4px; }
 body.workspace #workspace :is(.ws-section-title, .ws-section-toggle) {
@@ -902,6 +1173,24 @@ body.workspace #workspace #feed :is(.math-display, .steps, .step, .steer-badge) 
   background: none;
   box-shadow: none;
 }
+body.workspace #workspace #feed .steps {
+  margin: 6px 0 4px;
+  margin-left: 0;
+}
+body.workspace #workspace #feed .steps-head {
+  padding: 4px 0;
+}
+body.workspace #workspace #feed .steps-body {
+  margin: 2px 0 4px 6px;
+  padding: 0 0 0 12px;
+}
+body.workspace #workspace #feed .steps.single > .steps-body {
+  margin: 0;
+  padding: 0;
+}
+body.workspace #workspace #feed .steps.single .step-line {
+  padding: 4px 0;
+}
 body.workspace #workspace #feed :is(.steps-head, .step-line, .steer-badge) {
   font-size: var(--fs-a1);
   font-weight: var(--fw-regular);
@@ -923,13 +1212,16 @@ body.workspace #workspace .ws-chat-body #composer {
 }
 body.workspace #workspace .ws-chat-body #composer-bar {
   display: grid !important;
-  grid-template-columns: 32px minmax(0, 1fr) auto repeat(4, auto);
+  grid-template-columns: 32px minmax(0, 1fr) auto auto auto auto;
   align-items: center !important;
   gap: 4px !important;
   padding: 0 !important;
   border: 0 !important;
   background: none !important;
   box-shadow: none !important;
+}
+body.workspace #workspace .ws-chat-body #composer-bar:has(#stop:not([hidden])) {
+  grid-template-columns: 32px minmax(0, 1fr) auto auto auto auto auto;
 }
 /* Override island multiline grid-column pins (03-chat.css) and legacy 42 px heights (06-settings.css, 07-workspace.css). */
 body.workspace #workspace .ws-chat-body #composer-bar > :not(#prompt):not(#prompt-rich) {
@@ -952,6 +1244,7 @@ body.workspace #workspace #composer-bar :is(.model-picker, .effort-picker) {
   height: 32px !important;
 }
 body.workspace #workspace #composer-bar .model-picker { justify-self: start; max-width: 100%; }
+body.workspace #workspace #composer-bar .effort-picker > svg { right: 2px; }
 body.workspace #workspace #composer-bar :is(#model-button, #effort-button) {
   max-width: 100%;
   height: 32px;
@@ -963,14 +1256,32 @@ body.workspace #workspace #composer-bar :is(#model-button, #effort-button) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+body.workspace #workspace #composer-bar #effort-button {
+  padding: 0 20px 0 8px !important;
+}
 body.workspace #workspace #composer-bar > button {
   width: 32px !important;
   height: 32px !important;
   min-width: 0 !important;
   min-height: 0 !important;
+  margin: 0 !important;
   border-radius: var(--r-sm) !important;
   padding: 0 !important;
   box-shadow: none !important;
+}
+body.workspace #workspace #composer-bar > :is(#voice-mic, #voice-call) {
+  width: 28px !important;
+}
+body.workspace #workspace #composer-bar #voice-call {
+  margin-right: 6px !important;
+}
+body.workspace #workspace #composer-bar #voice-call svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+body.workspace #workspace #composer-bar #stop {
+  margin-right: 2px !important;
 }
 body.workspace #workspace #composer-bar :is(#composer-plus, #voice-call, #voice-mic):not(:hover):not([aria-pressed='true']) {
   background: none !important;
@@ -980,7 +1291,7 @@ body.workspace #composer .steer-icon { color: var(--ws-muted); }
 body.workspace #composer .steer-item:is(:hover,:focus-within) .steer-icon { color: var(--ws-text); }
 body.workspace #workspace .sa-card-panel :is(.sa-role, .sa-model-pill, .sa-badge) {
   min-width: 0;
-  max-width: 26%;
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1065,7 +1376,8 @@ body.workspace #workspace .ws-home .ws-card-head .ws-link {
   border: 0 !important;
 }
 body.workspace #workspace .ws-home .ws-card-head h2 { min-width: 0; overflow-wrap: anywhere; }
-body.workspace #workspace .ws-chats :is(.ws-new, .ws-search) { flex: 0 0 32px; }
+/* Size the two sidebar rows vertically. The search field expands horizontally inside its row. */
+body.workspace #workspace .ws-chats > :is(.ws-new, .ws-search-row) { flex: 0 0 32px; }
 body.workspace #workspace .ws-tree { min-height: 0; overflow-y: auto; }
 body.workspace #workspace .ws-dash .ws-card-head { gap: 8px; margin-bottom: 8px; }
 body.workspace #workspace .ws-card-head h2,
@@ -1158,7 +1470,8 @@ body.workspace :is(#workspace, #settings-panel) button:active:not(:disabled) { f
   body.workspace #workspace :is(.ws-back span, .ws-chat-path) { display: none; }
 }
 @media (max-width: 1020px) {
-  body.workspace #workspace .ws-chat-view.with-panel {
+  body.workspace #workspace .ws-chat-view.with-panel,
+  body.workspace #workspace .ws-chat-view.with-panel:has(> .ws-subagents-pane:not([hidden])) {
     position: relative;
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1174,9 +1487,6 @@ body.workspace :is(#workspace, #settings-panel) button:active:not(:disabled) { f
 @container pn-chat (max-width: 520px) {
   body.workspace #workspace #composer-bar .effort-picker { max-width: 96px; }
   body.workspace #workspace #composer-bar .effort-prefix { display: none; }
-  body.workspace #workspace .sa-card-panel .sa-card-top { flex-wrap: wrap; gap: 4px; }
-  body.workspace #workspace .sa-card-panel .sa-title { flex-basis: 55%; }
-  body.workspace #workspace .sa-card-panel .sa-model-pill { max-width: 55%; }
 }
 @media (max-width: 680px) {
   body.workspace #workspace .ws-home { padding: 16px; row-gap: 12px; }
@@ -1207,7 +1517,6 @@ body.workspace :is(#workspace, #settings-panel) button:active:not(:disabled) { f
   body.workspace #workspace .ws-chat-body #composer { margin-bottom: 8px !important; }
   body.workspace #workspace #composer :is(#prompt, #prompt-rich) { max-height: 60px !important; }
   body.workspace #workspace #steer-queue { max-height: 56px; }
-  body.workspace #workspace .sa-panel .sa-panel-list { max-height: 52px; }
   body.workspace #workspace .ws-chat-body > .content { overflow-y: auto; }
 }
 

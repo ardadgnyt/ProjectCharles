@@ -12,6 +12,9 @@ const drawing = require('./provider-drawing.cjs');
 const { Evren } = require('./evren.cjs');
 // v0.9.27: GitHub Copilot through its own command line tool (cli-kits.cjs)
 const { KITS } = require('./cli-kits.cjs');
+// v1.1.2: Agent-controlled subagent tools (native HTTP function calls for EVREN + loopback MCP for CLIs)
+const { SubagentMcpServer } = require('./subagent-mcp.cjs');
+const { SUBAGENT_TOOL_INSTRUCTION, executeSubagentTool } = require('./subagent-tool.cjs');
 const KIT_IDS = Object.keys(KITS);
 // v0.8.0: every provider Charles can sign in to besides GPT
 // v0.9.6: EVREN - an OpenAI-compatible HTTP API reached with the user's own API key.
@@ -314,6 +317,9 @@ class Providers {
     );
     const agyConfig = path.join(this.dir, 'gemini/.gemini/antigravity-cli');
     fs.mkdirSync(agyConfig, { recursive: true });
+    const agyMcpConfig = path.join(this.dir, 'gemini/.gemini/config');
+    fs.mkdirSync(agyMcpConfig, { recursive: true });
+    fs.writeFileSync(path.join(agyMcpConfig, 'mcp_config.json'), JSON.stringify({ mcpServers: {} }));
     fs.writeFileSync(
       path.join(agyConfig, 'settings.json'),
       JSON.stringify({
@@ -350,6 +356,8 @@ class Providers {
       }),
     );
     this.jobs = new Map();
+    this.subagentMcp = new SubagentMcpServer();
+    this.geminiMainConfig = null;
     // Claude quota is read with the CLI's own claude.ai session; the CLI renews it if needed.
     this.claudeUsage = new ClaudeUsage(path.join(this.dir, 'claude'), {
       refreshSession: () => this.renewClaude(),
@@ -1534,8 +1542,57 @@ class Providers {
     // It lives where picture folders do, so the same cleanup removes it.
     const folders = Array.isArray(args.folders) ? args.folders : [];
     const reachNow = require('./provider-tools.cjs').fileAccess({ mode: args.mode, access: args.access, projectDir: args.mode === 'project' ? args.cwd : null, folders });
+    // v1.1.2: real agent-controlled subagent tools for top-level trusted turns (never for subagent
+    // child turns, untrusted content, task-specific runs, or Abacus AI).
+    const allowSubagentTools =
+      args.background !== true &&
+      !args.untrusted &&
+      !task &&
+      Boolean(args.subagentCtx) &&
+      !isAbacus;
+    let mcpTurn = null;
+    let mcpConfigFile = null;
+    const turnAbort = allowSubagentTools && !isHttp ? new AbortController() : null;
+    const cleanupSubagentMcp = () => {
+      try {
+        turnAbort?.abort?.();
+      } catch {}
+      try {
+        mcpTurn?.dispose?.();
+      } catch {}
+      mcpTurn = null;
+      if (mcpConfigFile) {
+        try {
+          fs.rmSync(mcpConfigFile, { force: true });
+        } catch {}
+        mcpConfigFile = null;
+      }
+    };
+    const wantCliMcp = allowSubagentTools && !isHttp && (provider !== 'cursor' || args.mode !== 'project');
+    if (wantCliMcp) {
+      try {
+        mcpTurn = await this.subagentMcp.registerTurn({ ...args.subagentCtx, signal: turnAbort.signal });
+      } catch {
+        mcpTurn = null;
+      }
+      if (mcpTurn && agent.busy) {
+        cleanupSubagentMcp();
+        imagesKit.removeStaged(staged?.dir);
+        throw Error('Önce etkin yanıtı durdur.');
+      }
+      if (mcpTurn && (provider === 'claude' || provider === 'copilot')) {
+        const mcpDir = path.join(workspace, '.charles-mcp');
+        fs.mkdirSync(mcpDir, { recursive: true });
+        mcpConfigFile = path.join(mcpDir, `${provider}-${id}.json`);
+        const serverEntry =
+          provider === 'copilot'
+            ? { type: 'http', url: mcpTurn.url, headers: { Authorization: `Bearer ${mcpTurn.token}` }, tools: ['*'] }
+            : { type: 'http', url: mcpTurn.url, headers: { Authorization: `Bearer ${mcpTurn.token}` } };
+        fs.writeFileSync(mcpConfigFile, JSON.stringify({ mcpServers: { [mcpTurn.serverName]: serverEntry } }));
+      }
+    }
     let ownDir = null;
-    if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length)) {
+    if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length || Boolean(mcpTurn))) {
       ownDir = path.join(workspace, '.charles-images', id);
       fs.mkdirSync(ownDir, { recursive: true });
     }
@@ -1552,6 +1609,10 @@ class Providers {
       images: images.length > 0,
       imageDir: staged?.dir || null,
       task,
+      // v1.1.2: per-turn loopback subagent MCP server for Claude, Antigravity, Cursor, and Copilot
+      claudeMcpFile: provider === 'claude' ? mcpConfigFile : null,
+      subagentMcp: Boolean(mcpTurn),
+      subagentMcpFile: provider === 'copilot' ? mcpConfigFile : null,
       // v1.0.7: folders the user named in this chat (main.cjs; none in a turn with outside content)
       folders,
       ownDir,
@@ -1561,36 +1622,90 @@ class Providers {
     // plan only carries the same fields the answer flow below reads.
     // v1.0.8: EVREN works with files and commands through Charles' own tools (evren-tools.cjs), with the
     // same reach as every other connection
-    let plan = isHttp
-      ? { cli: [], cwd: args.mode === 'project' && args.cwd ? args.cwd : workspace, timeoutMs: 600000, tools: args.mode === 'project' && !!args.cwd, reach: reachNow }
-      : isAbacus
-        ? abacus.abacusPlan({ ...planArgs, prompt: '.' })
-        : kit
-          ? kit.plan({ ...planArgs, prompt: '.' }, this.kitContext())
-          : launchPlan(planArgs);
-    if (plan.geminiSettings)
-      fs.writeFileSync(
-        path.join(this.dir, 'gemini/.gemini/antigravity-cli/settings.json'),
-        JSON.stringify(plan.geminiSettings),
-      );
+    let plan;
+    try {
+      plan = isHttp
+        ? { cli: [], cwd: args.mode === 'project' && args.cwd ? args.cwd : workspace, timeoutMs: 600000, tools: args.mode === 'project' && !!args.cwd, reach: reachNow }
+        : isAbacus
+          ? abacus.abacusPlan({ ...planArgs, prompt: '.' })
+          : kit
+            ? kit.plan({ ...planArgs, prompt: '.' }, this.kitContext())
+            : launchPlan(planArgs);
+    } catch (e) {
+      cleanupSubagentMcp();
+      imagesKit.removeStaged(staged?.dir);
+      imagesKit.removeStaged(ownDir);
+      throw e;
+    }
+    const agySettingsPath = path.join(this.dir, 'gemini/.gemini/antigravity-cli/settings.json');
+    const agyMcpDir = path.join(this.dir, 'gemini/.gemini/config');
+    const agyMcpPath = path.join(agyMcpDir, 'mcp_config.json');
+    if (plan.geminiSettings) {
+      const agyMcpPayload = mcpTurn
+        ? {
+            mcpServers: {
+              [mcpTurn.serverName]: {
+                disabled: false,
+                url: mcpTurn.url,
+                headers: { Authorization: `Bearer ${mcpTurn.token}` },
+              },
+            },
+          }
+        : { mcpServers: {} };
+      fs.writeFileSync(agySettingsPath, JSON.stringify(plan.geminiSettings));
+      fs.mkdirSync(agyMcpDir, { recursive: true });
+      fs.writeFileSync(agyMcpPath, JSON.stringify(agyMcpPayload));
+      if (args.background !== true && mcpTurn) {
+        this.geminiMainConfig = { id, settings: plan.geminiSettings, mcp: agyMcpPayload };
+      }
+    }
     // v0.9.25: Cursor reads the pictures in their own folder, guarded by Charles' hook. Without the
     // hook files Cursor would let every read through, so the message stops instead.
     // v1.0.8: with "Tam erişim" the own folder's settings deny nothing but MCP and need no hook.
     if (plan.cursorFolder && plan.cursorOpen) {
       fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
-      fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(require('./provider-tools.cjs').cursorOpenConfig().cli));
+      const defaultCli = require('./provider-tools.cjs').cursorOpenConfig().cli;
+      const cursorNode = path.join(this.root, 'tools/cursor/node.exe');
+      const cursorHook = path.join(__dirname, 'cursor-hook.cjs');
+      const openConf = plan.cursorSubagentMcp
+        ? require('./provider-tools.cjs').cursorOpenConfig({
+            allowSubagents: true,
+            node: fs.existsSync(cursorNode) ? cursorNode : '',
+            hook: fs.existsSync(cursorHook) ? cursorHook : '',
+          })
+        : null;
+      fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(openConf ? openConf.cli : defaultCli));
+      if (openConf?.hooks) {
+        fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/hooks.json'), JSON.stringify(openConf.hooks));
+      }
     } else if (plan.cursorFolder) {
       const node = path.join(this.root, 'tools/cursor/node.exe');
       const hook = path.join(__dirname, 'cursor-hook.cjs');
       if (!fs.existsSync(node) || !fs.existsSync(hook)) {
+        cleanupSubagentMcp();
         imagesKit.removeStaged(staged?.dir);
         imagesKit.removeStaged(ownDir);
         throw Error('Cursor görselleri güvenle açamıyor: kurulum dosyaları eksik. Kurulumu onar ya da başka bir model seç.');
       }
-      const conf = require('./provider-tools.cjs').cursorPictureConfig(plan.cursorFolder, node, hook, plan.cursorReadable || []);
+      const conf = require('./provider-tools.cjs').cursorPictureConfig(plan.cursorFolder, node, hook, plan.cursorReadable || [], {
+        allowSubagents: Boolean(plan.cursorSubagentMcp),
+      });
       fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(conf.cli));
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/hooks.json'), JSON.stringify(conf.hooks));
+    }
+    if (plan.cursorFolder && plan.cursorSubagentMcp && mcpTurn) {
+      fs.writeFileSync(
+        path.join(plan.cursorFolder, '.cursor/mcp.json'),
+        JSON.stringify({
+          mcpServers: {
+            [mcpTurn.serverName]: {
+              url: mcpTurn.url,
+              headers: { Authorization: `Bearer ${mcpTurn.token}` },
+            },
+          },
+        }),
+      );
     }
     agent.busy = true;
     const emit = (method, params) => agent.publish('agent', { method, params });
@@ -1651,8 +1766,14 @@ class Providers {
     // v1.0.8: EVREN too (its tools are Charles' own, evren-tools.cjs)
     const reach = plan.reach || null;
     const accessHeader = require('./provider-tools.cjs').accessPrompt(reach, { project: plan.tools ? plan.cwd : null, access: args.access });
+    const subagentToolsActive = isHttp
+      ? allowSubagentTools
+      : provider === 'cursor'
+        ? Boolean(plan.cursorSubagentMcp && mcpTurn)
+        : Boolean(mcpTurn);
     const prompt =
       accessHeader +
+      (!isHttp && subagentToolsActive ? SUBAGENT_TOOL_INSTRUCTION + '\n' : '') +
       // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
       (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
       (provider === 'gemini'
@@ -1676,6 +1797,9 @@ class Providers {
       try {
         plan = isAbacus ? abacus.abacusPlan({ ...planArgs, prompt, imageDir: staged?.dir || null }) : kit.plan({ ...planArgs, prompt, imageDir: staged?.dir || null }, this.kitContext());
       } catch (e) {
+        cleanupSubagentMcp();
+        imagesKit.removeStaged(staged?.dir);
+        imagesKit.removeStaged(ownDir);
         agent.busy = false;
         if (reading) emit('item/completed', { item: readItem('failed') });
         if (plan.tools)
@@ -1745,10 +1869,17 @@ class Providers {
       const plain = (text) => this.evren.chat({ model, prompt: text, effort, images: evrenImages, signal: controller.signal, onDelta });
       // v1.0.8: with a reach, Charles' own tool loop (evren-tools.cjs). A server that refuses the tools
       // field gets the message without them, told that it has no tools.
+      // v1.1.2: also expose subagent tools (`list_subagent_providers`, `run_subagents`) on top-level trusted turns.
       const evrenTools = require('./evren-tools.cjs');
-      const answering = evrenTools.toolSpecs(plan.reach).length
+      const subagentTool = allowSubagentTools
+        ? (name, rawArgs, { signal }) => executeSubagentTool(name, rawArgs, { ...args.subagentCtx, signal })
+        : null;
+      const evrenPrompt = subagentTool
+        ? accessHeader + SUBAGENT_TOOL_INSTRUCTION + '\n' + prompt.slice(accessHeader.length)
+        : prompt;
+      const answering = (subagentTool || evrenTools.toolSpecs(plan.reach).length)
         ? Promise.resolve()
-            .then(() => this.evren.prepare({ model, prompt, effort, images: evrenImages }))
+            .then(() => this.evren.prepare({ model, prompt: evrenPrompt, effort, images: evrenImages }))
             .then((ready) =>
               evrenTools.runWithTools({
                 evren: this.evren,
@@ -1758,6 +1889,7 @@ class Providers {
                 signal: controller.signal,
                 onDelta,
                 onItem: (method, item) => emit(method, { item }),
+                subagentTool,
               }),
             )
             .catch((e) => {
@@ -1789,6 +1921,7 @@ class Providers {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    child.charlesAbort = turnAbort;
     this.jobs.set(agent, child);
     let stdout = '',
       stderr = '',
@@ -1803,6 +1936,20 @@ class Providers {
       if (finished) return;
       finished = true;
       clearTimeout(timeout);
+      cleanupSubagentMcp();
+      if (provider === 'gemini') {
+        if (args.background !== true && this.geminiMainConfig?.id === id) {
+          this.geminiMainConfig = null;
+          try {
+            fs.writeFileSync(agyMcpPath, JSON.stringify({ mcpServers: {} }));
+          } catch {}
+        } else if (args.background === true && this.geminiMainConfig) {
+          try {
+            fs.writeFileSync(agySettingsPath, JSON.stringify(this.geminiMainConfig.settings));
+            fs.writeFileSync(agyMcpPath, JSON.stringify(this.geminiMainConfig.mcp));
+          } catch {}
+        }
+      }
       imagesKit.removeStaged(staged?.dir);
       imagesKit.removeStaged(ownDir);
       this.jobs.delete(agent);
@@ -2037,14 +2184,23 @@ class Providers {
     const child = this.jobs.get(agent);
     if (!child) return false;
     child.cancelled = true;
+    try {
+      child.charlesAbort?.abort?.();
+    } catch {}
     child.kill();
     return true;
   }
   stop() {
     for (const child of this.jobs.values()) {
       child.cancelled = true;
+      try {
+        child.charlesAbort?.abort?.();
+      } catch {}
       child.kill();
     }
+    try {
+      this.subagentMcp?.close?.();
+    } catch {}
   }
 }
 module.exports = {

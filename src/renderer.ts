@@ -1531,16 +1531,16 @@ const subagentsTracker = createSubagentsView(api);
     if (composerEl?.parentElement) composerEl.parentElement.insertBefore(islandSlot, composerEl);
   }
   subagentsTracker.mountIsland(islandSlot);
-  // v1.1.0: in the app window the subagents are a plain list right above the message box (as in
-  // Claude Code), no longer a strip over the chat (the strip went with the work queue)
+  // v1.1.2: in the app window subagents live in the right-side column (.ws-subagents-pane > #subagents-panel),
+  // never above #composer. workspaceUI creates that slot right before this block runs.
   const mountWorkspaceSubagents = () => {
-    const composerEl = document.getElementById('composer');
-    if (composerEl?.parentElement && !document.getElementById('subagents-panel')) {
-      const panelSlot = document.createElement('div');
-      panelSlot.id = 'subagents-panel';
-      composerEl.parentElement.insertBefore(panelSlot, composerEl);
-      subagentsTracker.mountPanel(panelSlot);
+    const rightSlot = document.querySelector<HTMLElement>('.ws-subagents-pane #subagents-panel');
+    if (rightSlot) {
+      subagentsTracker.mountPanel(rightSlot);
+      return;
     }
+    const existing = document.getElementById('subagents-panel');
+    if (existing) subagentsTracker.mountPanel(existing);
   };
   mountWorkspaceSubagents();
   setTimeout(mountWorkspaceSubagents, 300);

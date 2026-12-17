@@ -126,9 +126,10 @@ export function sidePanel(d: SidePanelDeps) {
     return tabs.find((t) => t.id === active) || null;
   }
   function show() {
-    // v1.1.0: the change review column (review.ts) takes the same place; one at a time
-    const review = panel.parentElement?.querySelector<HTMLElement>(':scope > .ws-review-pane');
-    if (review) review.hidden = true;
+    // v1.1.0 / v1.1.2: review, subagents, and files share the right column; one open at a time.
+    for (const other of panel.parentElement?.querySelectorAll<HTMLElement>(':scope > .ws-panel') || []) {
+      if (other !== panel) other.hidden = true;
+    }
     panel.hidden = false;
     panel.closest('.ws-chat-view')?.classList.add('with-panel');
   }

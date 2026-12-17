@@ -1,0 +1,249 @@
+'use strict';
+// v1.1.2: Internal loopback-only Streamable HTTP MCP server for Charles's subagent tools.
+//
+// Lets CLI providers (Claude Code, Antigravity/agy, Cursor, GitHub Copilot) call
+// `list_subagent_providers` and `run_subagents` directly mid-turn without spawning any extra
+// MCP subprocesses or visible console windows. Every turn gets a fresh 256-bit Bearer token
+// bound on the server side to that turn's roomId, folders, mode, and AbortSignal.
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { MCP_SERVER_NAME, mcpTools, executeSubagentTool } = require('./subagent-tool.cjs');
+
+const MAX_BODY_BYTES = 256 * 1024;
+const PROTOCOL_VERSION = '2025-03-26';
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ba.length !== bb.length || ba.length === 0) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+class SubagentMcpServer {
+  constructor({ version = '1.1.2' } = {}) {
+    this.version = version;
+    this.server = null;
+    this.port = 0;
+    this.starting = null;
+    this.turns = new Map(); // token -> { ctx, sessionId, createdAt }
+  }
+
+  async ensureStarted() {
+    if (this.server && this.port) return this.port;
+    if (this.starting) return this.starting;
+    this.starting = new Promise((resolve, reject) => {
+      const srv = http.createServer((req, res) => {
+        void this.handleRequest(req, res);
+      });
+      srv.on('error', (err) => {
+        this.starting = null;
+        reject(err);
+      });
+      srv.listen(0, '127.0.0.1', () => {
+        const addr = srv.address();
+        this.server = srv;
+        this.port = typeof addr === 'object' && addr ? addr.port : 0;
+        this.starting = null;
+        resolve(this.port);
+      });
+    });
+    return this.starting;
+  }
+
+  /** Registers an isolated per-turn capability token bound to `ctx`. */
+  async registerTurn(ctx) {
+    const port = await this.ensureStarted();
+    const token = crypto.randomBytes(32).toString('hex');
+    const sessionId = crypto.randomUUID();
+    this.turns.set(token, { ctx, sessionId, createdAt: Date.now() });
+    return {
+      serverName: MCP_SERVER_NAME,
+      url: `http://127.0.0.1:${port}/mcp`,
+      token,
+      dispose: () => {
+        this.turns.delete(token);
+      },
+    };
+  }
+
+  findTurn(authHeader) {
+    const m = /^Bearer\s+([a-f0-9]{64})$/i.exec(String(authHeader || '').trim());
+    if (!m) return null;
+    const candidate = m[1];
+    for (const [tok, entry] of this.turns.entries()) {
+      if (safeEqual(candidate, tok)) return entry;
+    }
+    return null;
+  }
+
+  sendJson(res, status, payload, extraHeaders = {}) {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
+    });
+    res.end(body);
+  }
+
+  async handleRequest(req, res) {
+    const pathname = String(req.url || '').split('?')[0];
+    if (pathname !== '/mcp') {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    const turn = this.findTurn(req.headers.authorization);
+    if (!turn) {
+      res.writeHead(401, { 'WWW-Authenticate': 'Bearer' });
+      res.end('Unauthorized');
+      return;
+    }
+    if (req.method === 'DELETE') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST, DELETE' });
+      res.end('Method Not Allowed');
+      return;
+    }
+
+    let raw = '';
+    let size = 0;
+    try {
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_BODY_BYTES) {
+          res.writeHead(413);
+          res.end('Payload Too Large');
+          return;
+        }
+        raw += chunk.toString('utf8');
+      }
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
+
+    let msg;
+    try {
+      msg = JSON.parse(raw || '{}');
+    } catch {
+      this.sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+      return;
+    }
+
+    const headers = { 'Mcp-Session-Id': turn.sessionId };
+    const handleOne = async (item) => {
+      if (!item || typeof item !== 'object') {
+        return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+      }
+      // Notifications (no `id`) receive no response object.
+      if (item.id === undefined || item.id === null) return null;
+      const method = String(item.method || '');
+
+      if (method === 'initialize') {
+        const requested = typeof item.params?.protocolVersion === 'string' ? item.params.protocolVersion : PROTOCOL_VERSION;
+        return {
+          jsonrpc: '2.0',
+          id: item.id,
+          result: {
+            protocolVersion: requested || PROTOCOL_VERSION,
+            capabilities: { tools: {} },
+            serverInfo: { name: MCP_SERVER_NAME, version: this.version },
+          },
+        };
+      }
+
+      if (method === 'ping') {
+        return { jsonrpc: '2.0', id: item.id, result: {} };
+      }
+
+      if (method === 'tools/list') {
+        return { jsonrpc: '2.0', id: item.id, result: { tools: mcpTools() } };
+      }
+
+      if (method === 'resources/list') {
+        return { jsonrpc: '2.0', id: item.id, result: { resources: [] } };
+      }
+
+      if (method === 'resources/templates/list') {
+        return { jsonrpc: '2.0', id: item.id, result: { resourceTemplates: [] } };
+      }
+
+      if (method === 'prompts/list') {
+        return { jsonrpc: '2.0', id: item.id, result: { prompts: [] } };
+      }
+
+      if (method === 'tools/call') {
+        const name = String(item.params?.name || '');
+        const args = item.params?.arguments || {};
+        try {
+          const result = await executeSubagentTool(name, args, turn.ctx);
+          return {
+            jsonrpc: '2.0',
+            id: item.id,
+            result: {
+              content: [{ type: 'text', text: result.text }],
+              isError: !result.ok,
+            },
+          };
+        } catch (e) {
+          return {
+            jsonrpc: '2.0',
+            id: item.id,
+            result: {
+              content: [{ type: 'text', text: `Alt ajan aracı hatası: ${e?.message || e}` }],
+              isError: true,
+            },
+          };
+        }
+      }
+
+      return {
+        jsonrpc: '2.0',
+        id: item.id,
+        error: { code: -32601, message: `Method not found: ${method}` },
+      };
+    };
+
+    if (Array.isArray(msg)) {
+      const results = [];
+      for (const item of msg) {
+        const out = await handleOne(item);
+        if (out !== null) results.push(out);
+      }
+      if (!results.length) {
+        res.writeHead(202, headers);
+        res.end();
+        return;
+      }
+      this.sendJson(res, 200, results, headers);
+      return;
+    }
+
+    const single = await handleOne(msg);
+    if (single === null) {
+      res.writeHead(202, headers);
+      res.end();
+      return;
+    }
+    this.sendJson(res, 200, single, headers);
+  }
+
+  close() {
+    this.turns.clear();
+    if (this.server) {
+      try {
+        this.server.close();
+      } catch {}
+      this.server = null;
+      this.port = 0;
+    }
+  }
+}
+
+module.exports = { SubagentMcpServer };

@@ -130,8 +130,9 @@ const AGY_ACTIONS = ['read_file', 'write_file', 'command', 'unsandboxed', 'mcp',
 function agyRule(action, dir) {
   return `${action}(${String(dir).replace(/\\/g, '/').replace(/\/+$/, '')}/**)`;
 }
-function geminiSettings(access, tools, { imageDir = null, projectDir = null, web = false, folders = [], everywhere = false } = {}) {
-  // v1.0.7: "Tam erişim": every file and commands, like Codex (no MCP, no URL execution)
+function geminiSettings(access, tools, { imageDir = null, projectDir = null, web = false, folders = [], everywhere = false, subagentMcp = false } = {}) {
+  // v1.0.7: "Tam erişim": every file and commands, like Codex (no external MCP, no URL execution).
+  // v1.1.2: when subagentMcp is active, Charles's isolated Gemini profile contains ONLY charles_subagents in mcp_config.json.
   if (everywhere)
     return {
       toolPermission: 'request-review',
@@ -139,11 +140,12 @@ function geminiSettings(access, tools, { imageDir = null, projectDir = null, web
       useG1Credits: false,
       enableTelemetry: false,
       permissions: {
-        allow: ['read_file(*)', 'write_file(*)', 'command(*)', 'unsandboxed(*)', 'read_url(*)'],
-        deny: ['mcp(*)', 'execute_url(*)'],
+        allow: ['read_file(*)', 'write_file(*)', 'command(*)', 'unsandboxed(*)', 'read_url(*)', ...(subagentMcp ? ['mcp(charles_subagents/*)'] : [])],
+        deny: [...(subagentMcp ? [] : ['mcp(*)']), 'execute_url(*)'],
       },
     };
   const allow = [];
+  if (subagentMcp) allow.push('mcp(charles_subagents/*)');
   if (imageDir) allow.push(agyRule('read_file', imageDir));
   if (web && !(tools && projectDir)) allow.push('read_url(*)');
   if (tools && projectDir) {
@@ -181,7 +183,12 @@ const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // give Claude its WebSearch and WebFetch tools (nothing else: no shell, no files) and let agy open
 // the pages it found.
 const WEB_TASKS = ['web', 'research'];
-function launchPlan({ provider, model, mode, access, projectDir, workspace, images = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null }) {
+const CLAUDE_SUBAGENT_MCP_TOOLS = [
+  'mcp__charles_subagents__list_subagent_providers',
+  'mcp__charles_subagents__run_subagents',
+];
+
+function launchPlan({ provider, model, mode, access, projectDir, workspace, images = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false }) {
   const web = WEB_TASKS.includes(task);
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
@@ -190,7 +197,7 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, imag
   const reach = fileAccess({ mode, access: level, projectDir: tools ? projectDir : null, folders });
   const named = reach.dirs.filter((d) => !samePath(d, cwd));
   const working = tools || reach.everywhere || reach.dirs.length > 0;
-  const timeoutMs = working ? 20 * 60 * 1000 : 180000;
+  const timeoutMs = working || subagentMcp || claudeMcpFile ? 20 * 60 * 1000 : 180000;
   if (provider === 'claude') {
     const cli = ['-p', '--model', model, '--output-format', 'stream-json', '--verbose'];
     const picked = String(effort || '').trim();
@@ -198,19 +205,33 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, imag
       if (!CLAUDE_EFFORTS.includes(picked)) throw Error('Bu model için geçerli bir efor seçimi değil.');
       cli.push('--effort', picked);
     }
+    const mcpAllow = claudeMcpFile ? CLAUDE_SUBAGENT_MCP_TOOLS : [];
     if (reach.everywhere) {
       // v1.0.7: "Tam erişim": every file and the command tools, like Codex
-      const list = [...EDIT_TOOLS, ...SHELL_TOOLS].join(',');
-      cli.push('--tools', list, '--allowedTools', list, '--permission-mode', 'acceptEdits');
+      const builtin = [...EDIT_TOOLS, ...SHELL_TOOLS].join(',');
+      cli.push('--tools', builtin, '--allowedTools', [...EDIT_TOOLS, ...SHELL_TOOLS, ...mcpAllow].join(','), '--permission-mode', 'acceptEdits');
     } else if (reach.dirs.length) {
       // v1.0.7: only these folders (--restricted keeps the file tools in them and loads no project
       // settings); in a chat files only, read; in a project as before (read, or read and edit)
-      const list = (reach.write ? EDIT_TOOLS : tools ? READ_TOOLS : [...FILE_READ_TOOLS, ...(web ? ['WebSearch', 'WebFetch'] : [])]).join(',');
-      cli.push('--tools', list, '--allowedTools', list, '--permission-mode', reach.write ? 'acceptEdits' : 'dontAsk', '--restricted');
+      const builtinList = reach.write ? EDIT_TOOLS : tools ? READ_TOOLS : [...FILE_READ_TOOLS, ...(web ? ['WebSearch', 'WebFetch'] : [])];
+      cli.push('--tools', builtinList.join(','), '--allowedTools', [...builtinList, ...mcpAllow].join(','), '--permission-mode', reach.write ? 'acceptEdits' : 'dontAsk', '--restricted');
       for (const d of named) cli.push('--add-dir', d);
-    } else if (web) cli.push('--tools', 'WebSearch,WebFetch', '--allowedTools', 'WebSearch,WebFetch');
-    else cli.push('--tools', '');
-    cli.push('--disallowedTools', 'mcp__*', '--no-session-persistence', '--safe-mode');
+    } else if (web) {
+      cli.push('--tools', 'WebSearch,WebFetch', '--allowedTools', ['WebSearch', 'WebFetch', ...mcpAllow].join(','));
+    } else if (mcpAllow.length) {
+      cli.push('--tools', '', '--allowedTools', mcpAllow.join(','), '--permission-mode', 'dontAsk');
+    } else {
+      cli.push('--tools', '');
+    }
+    if (claudeMcpFile) {
+      // --strict-mcp-config loads ONLY Charles's per-turn loopback subagent MCP config;
+      // --setting-sources "" and --disable-slash-commands isolate customizations without
+      // --safe-mode (which disables all MCP servers including --mcp-config).
+      cli.push('--mcp-config', claudeMcpFile, '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands');
+    } else {
+      cli.push('--disallowedTools', 'mcp__*', '--safe-mode');
+    }
+    cli.push('--no-session-persistence');
     if (images) cli.push('--input-format', 'stream-json');
     return { cli, cwd, timeoutMs, tools, reach };
   }
@@ -233,28 +254,20 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, imag
     return {
       cli,
       cwd,
-      timeoutMs: working ? timeoutMs : 360000,
+      timeoutMs: working || subagentMcp ? timeoutMs : 360000,
       tools,
       reach,
-      geminiSettings: geminiSettings(level, tools, { imageDir, projectDir: tools ? cwd : null, web, folders: named, everywhere: reach.everywhere }),
+      geminiSettings: geminiSettings(level, tools, { imageDir, projectDir: tools ? cwd : null, web, folders: named, everywhere: reach.everywhere, subagentMcp }),
     };
   }
   // cursor
-  // --trust: print mode stops at Cursor's "Workspace Trust Required" prompt otherwise and
-  // never answers (v0.7.0 fix). It trusts only this folder: Charles' own empty workspace in
-  // chat mode, or the project folder the user picked. It is not --force / --yolo.
-  // v0.9.25: a chat message with pictures runs in the pictures' own folder, whose .cursor settings
-  // (cursorFolder below) let the Read tool open those pictures and nothing else.
-  // v1.0.8: a chat that may reach files runs in a folder of its own (`ownDir`, made by providers.cjs, or
-  // the pictures' folder). Charles' chat workspace denies Shell, Read and Write in its .cursor/cli.json,
-  // and Cursor never lifts a deny, not even with --force: with "Tam erişim" Cursor (Grok 4.7 in the
-  // owner's test) was refused every read, write and command, and named folders could not be read.
   const ownFolder = tools ? null : imageDir || ownDir || null;
-  const own = !!ownFolder && (reach.everywhere || reach.dirs.length > 0 || !!imageDir);
+  const own = !!ownFolder && (reach.everywhere || reach.dirs.length > 0 || !!imageDir || subagentMcp);
   const where = own ? ownFolder : cwd;
   const cli = ['-p', '--output-format', 'json', '--trust', '--workspace', where];
   // v0.7.3: Composer / Grok; "auto" leaves the choice to Cursor
   if (model && model !== 'auto' && /^[a-z0-9][a-z0-9._-]*$/.test(model)) cli.push('--model', model);
+  if (own && subagentMcp) cli.push('--approve-mcps');
   // v1.0.7: the folders named in the chat are workspace roots too (Cursor takes --add-dir again for each);
   // v1.0.8: also with "Tam erişim", so Cursor's own file tools write there too
   const roots = reach.everywhere ? cleanFolders(folders).filter((d) => !samePath(d, where)) : named.filter((d) => !samePath(d, where));
@@ -264,8 +277,8 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, imag
   else if (!tools) cli.push('--mode', 'ask');
   else if (level === 'ask') cli.push('--mode', 'plan');
   else cli.push('--sandbox', 'enabled');
-  // the own folder's settings: with "Tam erişim" nothing denied but MCP (cursorOpenConfig); otherwise
-  // the hook lets the Read tool open the pictures and the named folders, nothing else
+  // the own folder's settings: with "Tam erişim" nothing denied but external MCP (cursorOpenConfig); otherwise
+  // the hook lets Read open the pictures/named folders and optionally Charles's subagent MCP tools, nothing else
   return {
     cli,
     cwd: where,
@@ -275,25 +288,60 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, imag
     cursorFolder: own ? ownFolder : null,
     cursorOpen: own && reach.everywhere,
     cursorReadable: own && !reach.everywhere ? named : [],
+    cursorSubagentMcp: own && subagentMcp,
   };
 }
 
-/** v1.0.8: the .cursor settings of a "Tam erişim" chat's own folder: nothing denied but MCP, no hook. */
-function cursorOpenConfig() {
-  return { cli: { permissions: { allow: [], deny: ['Mcp(*:*)'] } } };
+/** v1.0.8: the .cursor settings of a "Tam erişim" chat's own folder: nothing denied but external MCP, no hook. */
+function cursorOpenConfig({ allowSubagents = false, node = '', hook = '' } = {}) {
+  if (!allowSubagents) {
+    return { cli: { permissions: { allow: [], deny: ['Mcp(*:*)'] } } };
+  }
+  const hooks =
+    node && hook
+      ? {
+          version: 1,
+          hooks: {
+            preToolUse: [{ command: [node, hook, '--allow-all-except-other-mcp'].map((a) => `"${a}"`).join(' ') }],
+            beforeMCPExecution: [{ command: [node, hook, '--allow-all-except-other-mcp'].map((a) => `"${a}"`).join(' ') }],
+          },
+        }
+      : null;
+  return {
+    cli: {
+      permissions: {
+        allow: ['Mcp(charles_subagents:*)'],
+        deny: [],
+      },
+    },
+    ...(hooks ? { hooks } : {}),
+  };
 }
 
 /**
- * v0.9.25: the .cursor settings of a picture folder: Read is not denied in cli.json (a deny would
+ * v0.9.25: the .cursor settings of a picture/isolated folder: Read is not denied in cli.json (a deny would
  * win over everything), the hook allows it inside the folder only and refuses every other tool.
  * `node` and `hook` are the shipped tools/cursor/node.exe and app/ai/cursor-hook.cjs.
  */
-function cursorPictureConfig(folder, node, hook, readable = []) {
+function cursorPictureConfig(folder, node, hook, readable = [], { allowSubagents = false } = {}) {
   // v1.0.7: the folders named in the chat may be read too (each one more argument of the hook)
-  const command = [node, hook, folder, ...cleanFolders(readable)].map((a) => `"${a}"`).join(' ');
+  const hookArgs = allowSubagents ? ['--allow-charles-subagents', folder, ...cleanFolders(readable)] : [folder, ...cleanFolders(readable)];
+  const command = [node, hook, ...hookArgs].map((a) => `"${a}"`).join(' ');
   return {
-    cli: { permissions: { allow: [], deny: ['Shell(*)', 'Write(**)', 'WebFetch(*)', 'Mcp(*:*)'] } },
-    hooks: { version: 1, hooks: { preToolUse: [{ command }], beforeReadFile: [{ command }] } },
+    cli: {
+      permissions: {
+        allow: allowSubagents ? ['Mcp(charles_subagents:*)'] : [],
+        deny: allowSubagents ? ['Shell(*)', 'Write(**)', 'WebFetch(*)'] : ['Shell(*)', 'Write(**)', 'WebFetch(*)', 'Mcp(*:*)'],
+      },
+    },
+    hooks: {
+      version: 1,
+      hooks: {
+        preToolUse: [{ command }],
+        beforeReadFile: [{ command }],
+        ...(allowSubagents ? { beforeMCPExecution: [{ command }] } : {}),
+      },
+    },
   };
 }
 
@@ -317,11 +365,21 @@ function claudeItems(event) {
         };
       else if (/^(WebSearch|WebFetch)$/.test(name))
         item = { type: 'webSearch', query: String(input.query || input.url || '') };
+      else if (/^mcp__charles_subagents__/.test(name))
+        item = {
+          type: 'mcpToolCall',
+          tool: 'subagents',
+          command: name.endsWith('run_subagents') ? 'Alt ajanlar çalıştırılıyor' : 'Bağlı alt ajanlar kontrol ediliyor',
+        };
       else
         item = {
           type: 'mcpToolCall',
           tool: /^(Read|Glob|Grep)$/.test(name) ? 'read_file' : name,
-          command: String(input.file_path || input.pattern || input.path || name).slice(0, 300),
+          command: String(
+            input.file_path ||
+              [input.path, input.pattern].filter(Boolean).join(' · ') ||
+              name,
+          ).slice(0, 300),
         };
       out.push({ method: 'item/started', item: { id: part.id, status: 'inProgress', ...item } });
     }

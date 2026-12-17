@@ -32,6 +32,9 @@ export const english110: Record<string, string> = {
   "Dosya boş.": "The file is empty.",
   "Bu sohbet Charles’ın daha yeni bir sürümüyle dışarı aktarılmış. Önce Charles’ı güncelle.": "This chat was exported by a newer Charles. Update Charles first.",
   "Bu dosya bir sohbet için çok büyük.": "This file is too large for a chat.",
+  // v1.1.2 right-side subagents column (workspace/workspace.ts)
+  "Alt ajan panelini aç veya kapat": "Open or close the subagents panel",
+  "Bu sohbette henüz alt ajan çalışmadı. Alt ajan atadığında görevler ve sonuçlar burada görünür.": "No subagents have run in this chat yet. Assigned tasks and results appear here.",
 };
 
 export const patterns110: [RegExp, (...m: string[]) => string][] = [
