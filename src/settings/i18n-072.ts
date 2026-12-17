@@ -69,8 +69,6 @@ export const english072: Record<string, string> = {
   'Silindi.': 'Deleted.',
   // smart home
   Sahne: 'Scene',
-  'Işıkları, prizleri ve sahneleri buradan kontrol etmek için Home Assistant’ı bağla.':
-    'Connect Home Assistant to control lights, plugs and scenes from here.',
   'Gösterilecek cihaz yok. Düzenle ile cihaz ekleyebilirsin.': 'No devices to show. Use Edit to add devices.',
   'Akıllı evi düzenle': 'Edit smart home',
   'Cihaz yerleşimi': 'Device layout',

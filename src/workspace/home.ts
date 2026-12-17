@@ -188,7 +188,7 @@ export function homeCard(d: HomeDeps) {
       const b = el('button', '', 'Eklentiler’den bağla');
       b.type = 'button';
       b.onclick = () => d.openSettings('connections');
-      grid.replaceChildren(el('p', 'ws-empty', 'Işıkları, prizleri ve sahneleri buradan kontrol etmek için Home Assistant’ı bağla.'), b);
+      grid.replaceChildren(el('p', 'ws-empty', 'Home Assistant bağlı değil.'), b);
       count.textContent = '';
       return;
     }

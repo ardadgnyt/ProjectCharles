@@ -1,0 +1,1193 @@
+/* 10-panel · v1.1.0: the app window (panel mode, body.workspace) in plain greys, black and white, the
+   way the Codex and Claude apps look. Loaded last, so it overrides the older layers of 07-workspace.css
+   without rewriting them. The island keeps its own colours and the palette chosen in Settings. */
+
+/* ── from 60-v110.css ── */
+/* ── Formulas in the message box (island and app window; chat/prompt-math.ts) ──────────────────── */
+#composer.math-draft #prompt {
+  display: none !important;
+}
+#composer #prompt-rich[hidden] {
+  display: none !important;
+}
+#composer #prompt-rich {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 36px;
+  max-height: min(160px, 26vh);
+  margin: 0;
+  padding: 8px 5px;
+  overflow-y: auto;
+  color: inherit;
+  font-size: var(--fs-i4);
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  cursor: text;
+  scrollbar-width: thin;
+}
+body.workspace #workspace #composer #prompt-rich {
+  min-height: 42px;
+  padding: 10px 6px;
+  font-size: var(--fs-a4);
+  line-height: 22px;
+}
+#prompt-rich .prompt-formula {
+  display: inline-block;
+  max-width: 100%;
+  overflow: auto;
+  line-height: inherit;
+  margin: 0 1px;
+  padding: 0 3px;
+  border-radius: var(--r-sm);
+  vertical-align: middle;
+  cursor: default;
+}
+#prompt-rich .prompt-formula:hover {
+  background: var(--sb-line);
+}
+
+/* ── Queued messages above the message box (island and app window; chat/steer.ts) ──────────────── */
+#composer #steer-queue {
+  display: grid;
+  gap: 0;
+  max-height: min(144px, 20vh);
+  overflow: auto;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--sb-line);
+}
+#composer #steer-queue[hidden] {
+  display: none;
+}
+#composer .steer-head {
+  padding: 0 6px 2px;
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+}
+#composer .steer-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 2px 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  animation: none;
+}
+#composer .steer-item:hover {
+  background: var(--sb-line);
+}
+#composer .steer-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sb-text);
+  font-size: var(--fs-i4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+#composer .steer-files {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+}
+#composer .steer-files svg {
+  width: 13px;
+  height: 13px;
+}
+#composer .steer-now {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--sb-text);
+  font-size: var(--fs-i3);
+  font-weight: var(--fw-regular);
+  cursor: pointer;
+}
+#composer .steer-now:hover:not(:disabled) {
+  background: var(--sb-line);
+}
+#composer .steer-now:disabled {
+  opacity: 0.5;
+}
+#composer .steer-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+#composer .steer-icon svg {
+  width: 14px;
+  height: 14px;
+}
+#composer .steer-icon:hover {
+  background: var(--sb-line);
+  color: var(--sb-text);
+}
+
+
+
+/* ── Frame: a flat sidebar on the left, the page on the right, no floating cards ─────────────── */
+/* Windows covers the right end of this strip, so a bottom border would stop mid-line. */
+body.workspace #workspace .ws-titlebar {
+  background: var(--pn-sidebar);
+  border-bottom: 0;
+  padding-left: 12px;
+}
+body.workspace #workspace .ws-title-left {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+body.workspace #workspace .ws-title-left .ws-icon {
+  width: 28px;
+  height: 28px;
+}
+body.workspace #workspace .ws-body {
+  grid-template-columns: 252px minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+}
+body.workspace #workspace.no-side .ws-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.workspace #workspace .ws-side {
+  gap: 0;
+  padding: 4px 4px 8px;
+  background: var(--pn-sidebar);
+  border-right: 1px solid var(--ws-line);
+}
+body.workspace #workspace .ws-settings {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 8px 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ws-body);
+  font-size: var(--fs-a2);
+  font-weight: var(--fw-regular);
+  cursor: pointer;
+}
+body.workspace #workspace :is(.ws-settings, .ws-island) svg {
+  width: 16px;
+  height: 16px;
+}
+body.workspace #workspace .ws-settings:hover {
+  background: var(--pn-hover);
+  color: var(--ws-text);
+}
+body.workspace #workspace .ws-card,
+body.workspace #workspace .ws-side .ws-card {
+  border-radius: var(--r-md);
+  background: var(--pn-raised);
+  box-shadow: none;
+}
+body.workspace #workspace .ws-side .ws-card {
+  border: 0;
+  background: transparent;
+}
+/* Reserve the canvas footprint even at 150% scaling. Only the tree scrolls. */
+body.workspace #workspace .ws-profile {
+  order: -1;
+  flex: 0 0 104px;
+  margin-bottom: 8px;
+  padding: 0;
+  overflow: clip;
+  justify-content: center;
+}
+body.workspace #workspace .ws-pet-slot {
+  width: 112px;
+  height: 96px;
+  grid-template: 96px / 112px;
+}
+body.workspace #workspace .ws-main {
+  padding: 0;
+  background: var(--pn-main);
+}
+body.workspace #workspace .ws-home {
+  padding: 16px;
+}
+body.workspace #workspace .ws-island {
+  height: 28px;
+  padding-inline: 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--ws-line-2) !important;
+  background: transparent !important;
+  color: var(--ws-body) !important;
+  font-weight: var(--fw-regular) !important;
+}
+body.workspace #workspace .ws-island:hover {
+  background: var(--pn-hover) !important;
+  color: var(--ws-text) !important;
+}
+body.workspace #workspace .ws-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--ws-muted);
+}
+body.workspace #workspace .ws-icon svg {
+  width: 17px;
+  height: 17px;
+}
+body.workspace #workspace .ws-icon:hover:not(:disabled),
+body.workspace #workspace .ws-icon.on {
+  background: var(--pn-hover);
+  color: var(--ws-text);
+}
+
+/* ── Chat: one quiet title row, the chat, the message box ────────────────────────────────────── */
+body.workspace #workspace .ws-chat-view {
+  border: 0;
+  border-radius: 0;
+  background: var(--pn-main);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+body.workspace #workspace .ws-chat-view > .ws-chat-body {
+  grid-row: 2;
+}
+body.workspace #workspace .ws-chat-view > .ws-panel {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+body.workspace #workspace .ws-chat-head {
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--ws-line);
+}
+body.workspace #workspace .ws-back {
+  height: 32px;
+  padding: 0 8px 0 4px !important;
+  color: var(--ws-muted) !important;
+  font-weight: var(--fw-regular);
+}
+body.workspace #workspace .ws-back:hover {
+  background: var(--pn-hover) !important;
+  color: var(--ws-text) !important;
+}
+body.workspace #workspace :is(.ws-vsep, .ws-sep) {
+  display: none;
+}
+body.workspace #workspace .ws-chat-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+body.workspace #workspace .ws-chat-title {
+  font-size: var(--fs-a3);
+  font-weight: var(--fw-strong);
+  letter-spacing: 0;
+}
+body.workspace #workspace .ws-chat-path {
+  font-size: var(--fs-a1);
+}
+
+/* the user's message: a plain grey bubble */
+body.workspace #feed .message.user {
+  border: 0 !important;
+  border-radius: var(--r-md) !important;
+  background: var(--ch-bubble) !important;
+  color: var(--ws-text) !important;
+}
+body.workspace #feed .message.user.steer {
+  border-left: 2px solid var(--ws-muted) !important;
+}
+/* an answer: no avatar, no name; above it one muted line: provider · model · date and time */
+body.workspace #feed .message.agent:not(.progress-message) {
+  padding: 24px 0 6px 0 !important;
+  background: none !important;
+}
+body.workspace #feed .message.agent:not(.progress-message)::before {
+  content: none !important;
+  display: none !important;
+}
+body.workspace #feed .message.agent[data-ws-meta]:not([data-ws-meta='']):not(.progress-message)::after {
+  left: 0;
+  top: 2px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  line-height: 18px;
+  white-space: nowrap;
+}
+body.workspace #feed .message.agent:not(.progress-message):not([data-ws-meta]),
+body.workspace #feed .message.agent[data-ws-meta='']:not(.progress-message) {
+  padding-top: 6px !important;
+}
+body.workspace #feed .message.ws-hit {
+  outline: 1px dashed var(--ws-line-2);
+}
+body.workspace #feed .message.ws-hit-now {
+  outline: 1px solid var(--ws-muted);
+}
+
+/* the message box */
+body.workspace #workspace .ws-chat-body #composer {
+  border: 1px solid var(--ws-line-2) !important;
+  background: var(--pn-raised) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+body.workspace #workspace .ws-chat-body #composer:focus-within {
+  border-color: var(--sb-line-strong) !important;
+}
+body.workspace #workspace .ws-chat-body #send:not(:disabled) {
+  background: var(--sb-accent) !important;
+  color: var(--ws-accent-ink) !important;
+}
+
+/* ── Subagents: a plain list right above the message box (chat/subagents-view.ts) ──────────────── */
+body.workspace #workspace #subagents-panel {
+  position: static;
+  order: 0;
+  flex: none;
+  width: auto;
+  max-width: 100%;
+  margin: 0 0 6px;
+}
+body.workspace #workspace #subagents-panel:has(> .sa-view[hidden]) {
+  display: none !important;
+}
+body.workspace #workspace .sa-panel {
+  min-height: 0;
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--r-md);
+  background: transparent;
+}
+body.workspace #workspace .sa-panel .sa-head-toggle {
+  font-weight: var(--fw-regular);
+}
+body.workspace #workspace .sa-panel .sa-head-icon {
+  color: var(--ws-muted);
+}
+body.workspace #workspace .sa-panel .sa-head-title {
+  font-size: var(--fs-a2);
+  font-weight: var(--fw-strong);
+}
+body.workspace #workspace .sa-panel .sa-count {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  font-weight: var(--fw-regular);
+}
+body.workspace #workspace .sa-panel .sa-dot {
+  box-shadow: none;
+}
+body.workspace #workspace .sa-panel .sa-view[data-tone='active'] .sa-dot,
+body.workspace #workspace .sa-panel[data-tone='active'] .sa-dot {
+  background: var(--sb-accent);
+  box-shadow: none;
+}
+body.workspace #workspace .sa-panel .sa-clear-btn {
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-a1);
+}
+body.workspace #workspace .sa-panel .sa-panel-list {
+  position: static;
+  gap: 0;
+  max-height: min(24vh, 240px);
+  overflow-y: auto;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+body.workspace #workspace .sa-card-panel {
+  gap: 0;
+  padding: 5px 4px;
+  border: 0;
+  border-top: 1px solid var(--ws-line);
+  border-radius: 0;
+  background: none;
+}
+body.workspace #workspace .sa-card-panel.is-active,
+body.workspace #workspace .sa-card-panel[data-status='failed'] {
+  border-color: var(--ws-line);
+}
+body.workspace #workspace .sa-card-panel .sa-card-top {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+body.workspace #workspace .sa-card-panel .sa-role {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  font-weight: var(--fw-regular);
+}
+body.workspace #workspace .sa-card-panel .sa-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  font-size: var(--fs-a2);
+  font-weight: var(--fw-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.workspace #workspace .sa-card-panel .sa-model-pill,
+body.workspace #workspace .sa-card-panel .sa-badge {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  font-weight: var(--fw-regular);
+  white-space: nowrap;
+}
+body.workspace #workspace .sa-card-panel .sa-badge[data-status='failed'] {
+  color: var(--danger);
+}
+body.workspace #workspace .sa-card-panel .sa-last-action {
+  padding-left: 18px;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+}
+body.workspace #workspace .sa-card-panel .sa-cancel {
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--ws-muted);
+}
+body.workspace #workspace .sa-card-panel .sa-cancel:hover {
+  color: var(--ws-text);
+}
+body.workspace #workspace .sa-card-panel .sa-drawer {
+  margin: 4px 0 2px 18px;
+  padding: 6px 0 2px;
+  border: 0;
+  border-top: 1px dashed var(--ws-line);
+  background: none;
+}
+body.workspace #workspace .sa-card-panel .sa-status-icon {
+  width: 8px;
+  height: 8px;
+}
+body.workspace #workspace .sa-card-panel[data-status='completed'] .sa-status-icon {
+  background: var(--ws-muted);
+}
+body.workspace #workspace .sa-card-panel[data-status='running'] .sa-status-icon {
+  width: 10px;
+  height: 10px;
+  border-color: var(--sb-line-strong);
+  border-top-color: var(--sb-accent);
+}
+
+/* ── Right column: files / code / terminal, and the change review ───────────────────────────── */
+body.workspace #workspace .ws-panel {
+  background: var(--pn-sidebar);
+  border-left: 1px solid var(--ws-line);
+}
+body.workspace #workspace .ws-review-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+body.workspace #workspace .ws-review-pane[hidden] {
+  display: none !important;
+}
+body.workspace .ws-review-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--ws-line);
+  font-size: var(--fs-a3);
+}
+body.workspace .ws-review-total {
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+}
+body.workspace .ws-review-bar-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+body.workspace .ws-review-files {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+body.workspace .ws-review-empty {
+  margin: 0;
+  padding: 18px 16px;
+  color: var(--ws-muted);
+  font-size: var(--fs-a2);
+}
+body.workspace .ws-review-file {
+  border-bottom: 1px solid var(--ws-line);
+}
+body.workspace .ws-review-file.undone .ws-review-name {
+  color: var(--ws-muted);
+  text-decoration: line-through;
+}
+body.workspace #workspace .ws-review-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, max-content) minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--ws-text) !important;
+  font: inherit;
+  font-size: var(--fs-a2);
+  text-align: left;
+  cursor: pointer;
+}
+body.workspace #workspace .ws-review-row:hover {
+  background: var(--pn-hover) !important;
+}
+body.workspace .ws-review-chev {
+  width: 14px;
+  height: 14px;
+  color: var(--ws-muted);
+}
+body.workspace .ws-review-name {
+  font-family: var(--pn-code);
+  white-space: nowrap;
+}
+body.workspace .ws-review-path {
+  overflow: hidden;
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.workspace .ws-review-tag {
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+}
+body.workspace .ws-review-counts {
+  font-family: var(--pn-code);
+  font-size: var(--fs-a1);
+  white-space: nowrap;
+}
+body.workspace .ws-review-counts .add {
+  color: var(--pn-add);
+  font-weight: var(--fw-regular);
+}
+body.workspace .ws-review-counts .del {
+  color: var(--pn-del);
+  font-weight: var(--fw-regular);
+}
+body.workspace .ws-review-time {
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+}
+body.workspace .ws-review-body {
+  border-top: 1px solid var(--ws-line);
+  background: var(--pn-main);
+}
+body.workspace .ws-review-body[hidden] {
+  display: none;
+}
+body.workspace .ws-review-body .ws-diff {
+  overflow-x: auto;
+  font-family: var(--pn-code);
+  font-size: var(--fs-a1);
+  line-height: 19px;
+}
+body.workspace .ws-review-body .ws-diff-line {
+  width: max-content;
+  min-width: 100%;
+  display: grid;
+  grid-template-columns: 40px 40px 16px auto;
+  white-space: pre;
+}
+body.workspace .ws-review-body .ws-diff-line.add {
+  background: var(--pn-insert);
+}
+body.workspace .ws-review-body .ws-diff-line.del {
+  background: var(--pn-remove);
+}
+body.workspace .ws-review-body .ws-diff-n {
+  padding-right: 8px;
+  color: var(--ws-muted);
+  text-align: right;
+  user-select: none;
+}
+body.workspace .ws-review-body .ws-diff-sign {
+  color: var(--ws-muted);
+  user-select: none;
+}
+body.workspace .ws-review-body .ws-diff-skip {
+  padding: 2px 12px;
+  background: var(--sb-line);
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+}
+body.workspace .ws-review-body .ws-paras {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  font-size: var(--fs-a2);
+}
+body.workspace .ws-review-body .ws-para {
+  padding: 8px 10px;
+  border-left: 2px solid var(--ws-line-2);
+}
+body.workspace .ws-review-body .ws-para.add {
+  border-left-color: var(--pn-add);
+}
+body.workspace .ws-review-body .ws-para.del {
+  border-left-color: var(--pn-del);
+}
+body.workspace .ws-review-body .ws-para small {
+  color: var(--ws-muted);
+}
+body.workspace .ws-review-body .ws-para p {
+  margin: 2px 0 0;
+}
+body.workspace .ws-review-body .ws-para ins {
+  background: var(--pn-insert);
+  text-decoration: none;
+}
+body.workspace .ws-review-body .ws-para del {
+  background: var(--pn-remove);
+}
+body.workspace .ws-review-body .ws-review-images {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px;
+}
+body.workspace .ws-review-body .ws-review-image {
+  margin: 0;
+}
+body.workspace .ws-review-body .ws-review-image img {
+  max-width: 100%;
+  border-radius: var(--r-sm);
+}
+body.workspace .ws-review-body .ws-review-image figcaption,
+body.workspace .ws-review-body .ws-review-noimg {
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+}
+body.workspace .ws-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px 8px;
+}
+body.workspace #workspace .ws-review-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px !important;
+  border: 1px solid var(--ws-line-2) !important;
+  border-radius: var(--r-sm) !important;
+  background: transparent !important;
+  color: var(--ws-body) !important;
+  font-size: var(--fs-a1);
+  cursor: pointer;
+}
+body.workspace #workspace .ws-review-undo svg {
+  width: 14px;
+  height: 14px;
+}
+body.workspace #workspace .ws-review-undo:hover {
+  background: var(--pn-hover) !important;
+}
+body.workspace #workspace .ws-review-undo.confirm {
+  border-color: var(--danger) !important;
+  color: var(--danger) !important;
+}
+body.workspace .ws-review-noundo {
+  color: var(--ws-muted);
+  font-size: var(--fs-a1);
+}
+
+/* The title bar and navigation share one edge. Keep the native caption overlay clear. */
+body.workspace #workspace {
+  background: var(--pn-main);
+  color: var(--ws-text);
+  color-scheme: dark;
+}
+body.workspace #workspace :is(.ws-title-actions, .ws-chat-tools, .ws-chat-modes) {
+  gap: 4px;
+  align-items: center;
+}
+body.workspace #workspace .ws-pet-slot #pet {
+  transform: scale(.8);
+  transform-origin: center;
+}
+body.workspace #workspace .ws-chats {
+  min-height: 0;
+  padding: 0 8px;
+  gap: 8px;
+}
+body.workspace #workspace .ws-chats > .ws-card-head { display: none; }
+body.workspace #workspace :is(.ws-new, .ws-search) {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 8px !important;
+  height: 32px;
+  border: 1px solid transparent !important;
+  border-radius: var(--r-sm) !important;
+  background: transparent !important;
+  color: var(--ws-text) !important;
+  font-size: var(--fs-a2) !important;
+  box-shadow: none !important;
+}
+body.workspace #workspace .ws-search {
+  background: var(--pn-raised) !important;
+  color: var(--ws-muted) !important;
+}
+body.workspace #workspace .ws-search input::placeholder { color: var(--ws-muted); }
+body.workspace #workspace .ws-section { padding: 8px 8px 4px; }
+body.workspace #workspace :is(.ws-section-title, .ws-section-toggle) {
+  color: var(--ws-muted) !important;
+  font-size: var(--fs-a1) !important;
+  text-transform: none;
+  letter-spacing: normal;
+}
+body.workspace #workspace .ws-row {
+  border-radius: var(--r-sm);
+  margin: 0;
+  padding-left: min(32%, calc(var(--depth, 0) * 16px));
+}
+body.workspace #workspace .ws-row-main {
+  height: 32px;
+  gap: 8px;
+  color: var(--ws-body) !important;
+  font-size: var(--fs-a2) !important;
+  font-weight: var(--fw-regular);
+}
+body.workspace #workspace .ws-row-main > svg { width: 16px; height: 16px; color: var(--ws-muted); }
+body.workspace #workspace :is(.ws-row:hover, .ws-row.on, .ws-new:hover, .ws-tab:hover) {
+  box-shadow: none;
+  background: var(--pn-hover) !important;
+}
+body.workspace #workspace .ws-row.on .ws-row-main { color: var(--ws-text) !important; }
+body.workspace #workspace .ws-chat-heading { gap: 8px; overflow: hidden; }
+body.workspace #workspace .ws-chat-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.workspace #workspace .ws-chat-path { max-width: 40%; color: var(--ws-muted); }
+body.workspace #workspace .ws-chat-modes .mode-seg {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+body.workspace #workspace .ws-chat-modes .mode-seg-btn {
+  height: 28px;
+  padding: 0 8px !important;
+  font-weight: var(--fw-regular);
+}
+body.workspace #workspace .ws-chat-modes .mode-seg-btn.on {
+  color: var(--ws-text) !important;
+  background: var(--pn-hover) !important;
+  box-shadow: none !important;
+}
+
+/* Keep prose, tables and source code on the same reading axis. */
+body.workspace #workspace .ws-chat-body #feed {
+  padding: 16px max(16px, calc((100% - 760px) / 2)) !important;
+  gap: 16px;
+}
+body.workspace #workspace #feed .message.agent[data-ws-meta]::after {
+  max-width: 100%;
+  /* the first letter's own overhang is not cut by the clip below */
+  padding-left: 1px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+}
+body.workspace #workspace #feed .message.agent {
+  color: var(--ws-text);
+  font-size: var(--fs-a3);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+body.workspace #workspace #feed :is(h1,h2,h3) {
+  font-size: var(--fs-a4);
+  font-weight: var(--fw-strong);
+  letter-spacing: normal;
+}
+body.workspace #workspace #feed :is(pre, table, .math-display) {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 12px;
+  box-shadow: none;
+}
+body.workspace #workspace #feed pre {
+  padding: 12px 16px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--r-sm);
+  background: var(--pn-sidebar);
+}
+body.workspace #workspace #feed code {
+  font-family: var(--pn-code);
+  font-size: var(--fs-a2);
+  color: var(--ws-text);
+}
+body.workspace #workspace #feed :is(th, td) {
+  padding: 8px 12px;
+  border-color: var(--ws-line-2);
+  font-size: var(--fs-a2);
+}
+body.workspace #workspace #feed th { background: var(--pn-raised); }
+body.workspace #workspace #feed :is(.math-display, .steps, .step, .steer-badge) {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+body.workspace #workspace #feed :is(.steps-head, .step-line, .steer-badge) {
+  font-size: var(--fs-a1);
+  font-weight: var(--fw-regular);
+  color: var(--ws-muted);
+  letter-spacing: normal;
+  text-transform: none;
+  animation: none;
+}
+body.workspace #workspace #feed .step-detail { border-left: 1px solid var(--ws-line-2); }
+
+/* The composer owns the border, including when changing between plain text and MathML. */
+body.workspace #workspace .ws-chat-body #composer {
+  box-sizing: border-box;
+  width: calc(100% - 32px) !important;
+  max-width: 792px;
+  margin: 0 auto 16px !important;
+  padding: 8px !important;
+  border-radius: var(--r-md) !important;
+}
+body.workspace #workspace .ws-chat-body #composer-bar {
+  display: grid !important;
+  grid-template-columns: 32px minmax(0, 1fr) auto repeat(4, auto);
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+/* Override island multiline grid-column pins (03-chat.css) and legacy 42 px heights (06-settings.css, 07-workspace.css). */
+body.workspace #workspace .ws-chat-body #composer-bar > :not(#prompt):not(#prompt-rich) {
+  grid-row: 2;
+  grid-column: auto;
+  align-self: center !important;
+}
+body.workspace #workspace #composer-bar :is(#prompt, #prompt-rich) {
+  grid-area: 1 / 1 / 2 / -1;
+  box-sizing: border-box;
+  width: 100% !important;
+  min-height: 36px !important;
+  padding: 8px !important;
+  font-size: var(--fs-a3) !important;
+  line-height: 20px !important;
+  color: var(--ws-text);
+  background: transparent !important;
+}
+body.workspace #workspace #composer-bar :is(.model-picker, .effort-picker) {
+  height: 32px !important;
+}
+body.workspace #workspace #composer-bar .model-picker { justify-self: start; max-width: 100%; }
+body.workspace #workspace #composer-bar :is(#model-button, #effort-button) {
+  max-width: 100%;
+  height: 32px;
+  border-radius: var(--r-sm) !important;
+  font-size: var(--fs-a2) !important;
+  font-weight: var(--fw-regular) !important;
+  color: var(--ws-body) !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.workspace #workspace #composer-bar > button {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  border-radius: var(--r-sm) !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+body.workspace #workspace #composer-bar :is(#composer-plus, #voice-call, #voice-mic):not(:hover):not([aria-pressed='true']) {
+  background: none !important;
+  color: var(--ws-body) !important;
+}
+body.workspace #composer .steer-icon { color: var(--ws-muted); }
+body.workspace #composer .steer-item:is(:hover,:focus-within) .steer-icon { color: var(--ws-text); }
+body.workspace #workspace .sa-card-panel :is(.sa-role, .sa-model-pill, .sa-badge) {
+  min-width: 0;
+  max-width: 26%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+body.workspace #workspace .sa-panel .sa-dot { animation: none; }
+body.workspace #workspace :is(.sa-drawer, .sa-last-action) { overflow-wrap: anywhere; }
+
+/* File names shrink before the counters. A wide diff scrolls inside its own file. */
+body.workspace #workspace .ws-panel { container: files / inline-size; }
+body.workspace #workspace :is(.ws-panel-head, .ws-panel-bar) {
+  min-width: 0;
+  gap: 4px;
+  padding: 4px 8px;
+  border-color: var(--ws-line);
+  background: transparent;
+}
+body.workspace #workspace .ws-tab {
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ws-muted);
+  font-size: var(--fs-a2);
+}
+body.workspace #workspace .ws-tab.on { background: var(--pn-raised); color: var(--ws-text); }
+body.workspace .ws-review-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+body.workspace .ws-review-body .ws-diff-line code {
+  padding: 0 12px 0 0;
+  font: inherit;
+  color: var(--ws-text);
+  background: none;
+  tab-size: 4;
+}
+body.workspace .ws-review-body .ws-diff-line.add .ws-diff-sign { color: var(--pn-add); }
+body.workspace .ws-review-body .ws-diff-line.del .ws-diff-sign { color: var(--pn-del); }
+body.workspace .ws-review-body .ws-para { overflow-wrap: anywhere; }
+@container files (max-width: 420px) {
+  body.workspace #workspace .ws-review-row { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
+  body.workspace .ws-review-row :is(.ws-review-time,.ws-review-path) { display: none; }
+}
+
+/* Home and settings keep a single outline around each group. */
+body.workspace #workspace .ws-home {
+  padding: 16px;
+  margin: 0;
+  align-content: start;
+  grid-auto-rows: max-content;
+  gap: 16px;
+  scrollbar-gutter: auto;
+}
+body.workspace #workspace .ws-col { gap: 16px; }
+body.workspace #workspace .ws-dash {
+  padding: 16px;
+  border: 1px solid var(--ws-line);
+  border-radius: var(--r-md);
+  background: var(--pn-raised);
+}
+body.workspace #workspace .ws-home .ws-ask-card {
+  padding: 12px;
+  border: 1px solid var(--ws-line);
+  background: var(--pn-raised);
+}
+body.workspace #workspace .ws-ask { gap: 8px; }
+body.workspace #workspace .ws-ask input { min-width: 0; }
+body.workspace #workspace .ws-ask input::placeholder { color: var(--ws-muted); }
+body.workspace #workspace .ws-ask .ws-model { max-width: 200px; }
+body.workspace #workspace .ws-home .ws-art { background: var(--pn-hover); }
+body.workspace #workspace .ws-home .ws-day-cell.other {
+  opacity: 1;
+  color: var(--ws-muted) !important;
+}
+body.workspace #workspace .ws-home .ws-card-icon { color: var(--ws-body); }
+body.workspace #workspace .ws-home .ws-usage-col.off { opacity: 1; color: var(--ws-muted); }
+body.workspace #workspace .ws-home .ws-usage-note { color: var(--ws-muted); }
+body.workspace #workspace .ws-home .ws-card-head .ws-link {
+  flex: none;
+  width: auto;
+  padding: 0 4px !important;
+  margin: 0;
+  height: 32px;
+  border: 0 !important;
+}
+body.workspace #workspace .ws-home .ws-card-head h2 { min-width: 0; overflow-wrap: anywhere; }
+body.workspace #workspace .ws-chats :is(.ws-new, .ws-search) { flex: 0 0 32px; }
+body.workspace #workspace .ws-tree { min-height: 0; overflow-y: auto; }
+body.workspace #workspace .ws-dash .ws-card-head { gap: 8px; margin-bottom: 8px; }
+body.workspace #workspace .ws-card-head h2,
+body.workspace #settings-panel[open] :is(.settings-heading h2,.setting-section h3) {
+  color: var(--sb-text);
+  font-size: var(--fs-a3) !important;
+  font-weight: var(--fw-strong);
+  letter-spacing: normal;
+  text-transform: none;
+}
+body.workspace #workspace .ws-home :is(.ws-card-icon,.ws-chip,.ws-badge,.ws-ht-icon,.ws-pill-state) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+  color: var(--ws-muted);
+}
+body.workspace #workspace .ws-home :is(.ws-ht,.ws-usage-col,.ws-ask,.ws-home-top) {
+  border-color: var(--ws-line);
+  border-radius: var(--r-sm);
+  box-shadow: none;
+  background-image: none;
+}
+body.workspace #settings-panel[open] {
+  grid-template-columns: 204px minmax(0, 1fr);
+  grid-template-rows: 48px minmax(0, 1fr);
+  border-radius: var(--r-md) !important;
+  background: var(--pn-main) !important;
+  box-shadow: none !important;
+  color: var(--sb-text);
+}
+body.workspace #settings-panel::backdrop { backdrop-filter: none; }
+body.workspace #settings-panel[open] #settings-categories {
+  background: var(--pn-sidebar) !important;
+  padding: 8px !important;
+}
+body.workspace #settings-panel[open] #settings-categories button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px !important;
+  border-radius: var(--r-sm) !important;
+  font-size: var(--fs-a2) !important;
+  box-shadow: none !important;
+  color: var(--sb-muted) !important;
+  background: transparent !important;
+}
+body.workspace #settings-panel[open] #settings-categories button:is(:hover,[aria-pressed='true']) {
+  background: var(--pn-hover) !important;
+  color: var(--sb-text) !important;
+}
+body.workspace #settings-panel[open] .settings-body { padding: 0 20px 16px !important; min-width: 0; }
+body.workspace #settings-panel[open] .settings-page { gap: 0; min-width: 0; }
+body.workspace #settings-panel[open] .setting-section {
+  min-width: 0;
+  padding: 16px 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--sb-line) !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  overflow-wrap: anywhere;
+}
+body.workspace #settings-panel[open] .hint { color: var(--sb-muted); font-size: var(--fs-a1); }
+body.workspace :is(#workspace, #settings-panel) :is(button, [tabindex]):focus:not(:focus-visible) { outline: none; }
+body.workspace.keyboard-nav :is(#workspace, #settings-panel) :is(button, input, select, textarea, [tabindex], [contenteditable]):focus-visible {
+  outline: 2px solid var(--sb-accent) !important;
+  outline-offset: -2px;
+}
+body.workspace:not(.keyboard-nav) #workspace :is(.ws-ask input, #prompt, #prompt-rich):focus {
+  outline: none !important;
+}
+body.workspace #workspace .ws-home .ws-ask-card:focus-within { border-color: var(--cream-25); }
+body.workspace :is(#workspace, #settings-panel) button:active:not(:disabled) { filter: brightness(1.15); }
+
+/* A snapped window can fit either rail over the page, but cannot fit three columns. */
+@media (max-width: 1080px) {
+  body.workspace #workspace .ws-home { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
+}
+@media (max-width: 900px) {
+  body.workspace #workspace .ws-body { position: relative; grid-template-columns: minmax(0, 1fr); }
+  body.workspace #workspace.side-shown .ws-side {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 252px;
+    z-index: 12;
+  }
+}
+@container ws-chat (max-width: 720px) {
+  body.workspace #workspace .ws-chat-head { gap: 4px; padding-inline: 8px; }
+  body.workspace #workspace :is(.ws-back span, .ws-chat-path) { display: none; }
+}
+@media (max-width: 1020px) {
+  body.workspace #workspace .ws-chat-view.with-panel {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.workspace #workspace .ws-chat-view.with-panel > .ws-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    grid-area: auto;
+    width: min(100%, 480px);
+    z-index: 10;
+  }
+  body.workspace #workspace .ws-panel-split { display: none; }
+}
+@container pn-chat (max-width: 520px) {
+  body.workspace #workspace #composer-bar .effort-picker { max-width: 96px; }
+  body.workspace #workspace #composer-bar .effort-prefix { display: none; }
+  body.workspace #workspace .sa-card-panel .sa-card-top { flex-wrap: wrap; gap: 4px; }
+  body.workspace #workspace .sa-card-panel .sa-title { flex-basis: 55%; }
+  body.workspace #workspace .sa-card-panel .sa-model-pill { max-width: 55%; }
+}
+@media (max-width: 680px) {
+  body.workspace #workspace .ws-home { padding: 16px; row-gap: 12px; }
+  body.workspace #workspace .ws-home .ws-ask { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(3, auto); }
+  body.workspace #workspace .ws-home .ws-ask input { grid-area: 1 / 1 / 2 / -1; }
+  body.workspace #workspace .ws-home .ws-ask .ws-model { justify-self: start; max-width: 100%; }
+  body.workspace #settings-panel[open] {
+    width: calc(100vw - 16px) !important;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 44px 44px minmax(0, 1fr);
+  }
+  body.workspace #settings-panel[open] #settings-categories {
+    flex-direction: row !important;
+    overflow: auto hidden !important;
+    padding: 4px 8px !important;
+  }
+  body.workspace #settings-panel[open] #settings-categories button { flex: none; width: auto !important; }
+  body.workspace #settings-panel[open] .settings-body { padding-inline: 12px !important; }
+  body.workspace #workspace .ws-chat-head:has(.ws-find:not([hidden])) :is(.ws-chat-heading, .ws-chat-modes) { display: none; }
+  body.workspace #workspace .ws-chat-tools:has(.ws-find:not([hidden])) { flex: 1; }
+  body.workspace #workspace .ws-find { width: auto; flex: 1; min-width: 0; }
+}
+@media (max-height: 540px) {
+  body.workspace #workspace .ws-profile { flex-basis: 72px; margin-bottom: 4px; }
+  body.workspace #workspace .ws-pet-slot #pet { transform: scale(.55); }
+  body.workspace #workspace .ws-chat-head { min-height: 40px; }
+  body.workspace #workspace .ws-chat-body #composer { margin-bottom: 8px !important; }
+  body.workspace #workspace #composer :is(#prompt, #prompt-rich) { max-height: 60px !important; }
+  body.workspace #workspace #steer-queue { max-height: 56px; }
+  body.workspace #workspace .sa-panel .sa-panel-list { max-height: 52px; }
+  body.workspace #workspace .ws-chat-body > .content { overflow-y: auto; }
+}
+
+/* v1.1.0: "Sohbeti içeri aktar" beside the chat search of the side column */
+body.workspace .ws-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+body.workspace .ws-search-row > .ws-search {
+  flex: 1;
+  min-width: 0;
+}
+body.workspace .ws-search-row > .ws-import {
+  flex: none;
+}

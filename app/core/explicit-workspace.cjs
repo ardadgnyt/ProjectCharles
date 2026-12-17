@@ -34,7 +34,7 @@ const norm = (p) => path.win32.resolve(String(p || '')).replace(/[\\/]+$/, '').t
  * Windows, Program Files, ProgramData, the profile / AppData roots or Charles' own folders
  * (blockedWorkspace). A folder inside another named one is left out. Paths written as file:/// links count.
  */
-function namedFolders(texts, { io = fs, env = process.env, appRoot = '', userData = '', max = 12 } = {}) {
+function namedFolders(texts, { io = fs, env = process.env, appRoot = '', userData = '', max = 12, filesGiveFolder = true } = {}) {
   const found = [];
   const add = (dir) => {
     if (blockedWorkspace(dir, { env, appRoot, userData })) return;
@@ -45,6 +45,10 @@ function namedFolders(texts, { io = fs, env = process.env, appRoot = '', userDat
   const folderOf = (candidate) => {
     try {
       const stat = io.statSync(candidate);
+      // v1.1.0: `filesGiveFolder: false` (the project folder of Project mode without a chosen folder):
+      // only a path written as a folder counts, never the folder a named file happens to be in (a
+      // "Desktop\not.txt" in an earlier message would otherwise make the Desktop the project)
+      if (stat.isFile() && !filesGiveFolder) return null;
       const dir = stat.isDirectory() ? candidate : stat.isFile() ? path.win32.dirname(candidate) : null;
       return dir ? io.realpathSync(dir) : null;
     } catch {

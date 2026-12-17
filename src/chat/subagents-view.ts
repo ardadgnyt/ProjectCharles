@@ -127,6 +127,8 @@ export function formatProviderModel(provider?: string, model?: string): string {
     rawModel = rawModel.slice(rawModel.indexOf(':') + 1);
   }
   const provDisplay = PROVIDER_NAMES[provKey] || rawProv;
+  // v1.1.0: the connection's own default model says nothing more than the connection's name
+  if (/^(gpt|auto)$/i.test(rawModel)) rawModel = '';
   if (provDisplay && rawModel && provDisplay.toLowerCase() !== rawModel.toLowerCase()) {
     return `${provDisplay} · ${rawModel}`;
   }
@@ -221,6 +223,7 @@ export function createSubagentsView(api?: any) {
   let listCollapsed = true;
   const expandedTasks = new Set<string>();
   const cancellingTasks = new Set<string>();
+  const seenWorking = new Set<string>();
 
   let islandHost: HTMLElement | null = null;
   let panelHost: HTMLElement | null = null;
@@ -252,7 +255,8 @@ export function createSubagentsView(api?: any) {
     document.addEventListener(
       'pointerdown',
       (e: PointerEvent) => {
-        if (listCollapsed) return;
+        // v1.1.0: the app window's list is part of the page (not a drop-down): a click elsewhere leaves it
+        if (listCollapsed || document.body.classList.contains('workspace')) return;
         const tNode = e.target as Node | null;
         if (!tNode) return;
         if (
@@ -678,6 +682,11 @@ export function createSubagentsView(api?: any) {
     // v1.0.4: no state is kept for tasks that are gone (cleared, or dropped from the store)
     for (const id of [...expandedTasks]) if (!known.has(id)) expandedTasks.delete(id);
     for (const id of [...cancellingTasks]) if (!known.has(id)) cancellingTasks.delete(id);
+    for (const id of [...seenWorking]) if (!known.has(id)) seenWorking.delete(id);
+    // v1.1.0: in the app window the list opens by itself when this chat's subagents start working
+    const working = visibleTasks().filter((t) => isActiveStatus(t.status));
+    if (working.some((t) => !seenWorking.has(t.id)) && document.body?.classList.contains('workspace')) listCollapsed = false;
+    for (const t of working) seenWorking.add(t.id);
     renderAll();
   }
 

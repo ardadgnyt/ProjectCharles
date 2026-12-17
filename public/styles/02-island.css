@@ -1000,7 +1000,7 @@ body.v10 #notch #pet {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #c9c6c1;
+  color: #c6c6c6;
   cursor: pointer;
 }
 #notch .notch-ctl:hover {
@@ -1145,7 +1145,7 @@ body.v10[data-view='chat']:not(.desktop-pet) .chat-nav {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #b9b6b0;
+  color: #b6b6b6;
   cursor: pointer;
   z-index: 2;
 }

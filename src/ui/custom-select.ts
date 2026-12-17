@@ -614,7 +614,6 @@ const TARGET_SETTINGS_SELECT_IDS = [
   'language',
   'access-mode',
   'look-island',
-  'look-palette'
 ] as const;
 
 export function enhanceSettingsSelects(): void {

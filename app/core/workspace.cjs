@@ -2,8 +2,8 @@
 // a normal app window (like the Codex and Claude desktop apps) and back. This file only does
 // the geometry; app/main.cjs switches the window's behaviour.
 
-// v0.7.4: smaller minimum so a window snapped to half (or a quarter) of a 1920 px screen fits
-const MIN = { width: 760, height: 480 };
+// v1.1.0: matches appWin's 480x360 minimum in main.cjs so narrow Snap zones restore cleanly
+const MIN = { width: 480, height: 360 };
 const DEFAULT = { width: 1480, height: 940 };
 
 const finite = (n) => typeof n === 'number' && Number.isFinite(n);

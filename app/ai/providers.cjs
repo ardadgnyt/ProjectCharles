@@ -480,7 +480,8 @@ class Providers {
     try {
       last = JSON.parse(fs.readFileSync(stateFile, 'utf8')) || {};
     } catch {}
-    if (!force && Number(last.at) > 0 && now - Number(last.at) < 24 * 3600 * 1000) return { skipped: 'recent' };
+    const cooldownMs = last.ok === false ? 10 * 60 * 1000 : 24 * 3600 * 1000;
+    if (!force && Number(last.at) > 0 && now - Number(last.at) < cooldownMs) return { skipped: 'recent' };
     if (this.agyUpdating) return { skipped: 'running' };
     if (this.jobs && this.jobs.size) return { skipped: 'busy' };
     const spec = this.spec('gemini');
@@ -1726,8 +1727,8 @@ class Providers {
         emit('turn/completed', {
           turn: {
             id,
-            status: error ? (job.cancelled ? 'interrupted' : 'failed') : 'completed',
-            ...(error ? { error: { message: error } } : {}),
+            status: job.cancelled ? 'interrupted' : error ? 'failed' : 'completed',
+            ...(error && !job.cancelled ? { error: { message: error } } : {}),
           },
         });
       };
@@ -1918,14 +1919,14 @@ class Providers {
         emit('turn/completed', {
           turn: {
             id,
-            status: error ? (child.cancelled ? 'interrupted' : 'failed') : 'completed',
-            ...(error ? { error: { message: error } } : {}),
+            status: child.cancelled ? 'interrupted' : error ? 'failed' : 'completed',
+            ...(error && !child.cancelled ? { error: { message: error } } : {}),
           },
         });
       };
       // These CLIs return the whole answer at once. Replay it as a short stream, like Codex
       // does, so the chat types it out and Slime's writing/talking animations run too.
-      if (text && args.stream !== false) streamText(text, emit, id, complete);
+      if (text && !child.cancelled && args.stream !== false) streamText(text, emit, id, complete);
       else complete();
       };
       tail().catch(() => afterPictures());

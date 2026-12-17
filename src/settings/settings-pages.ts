@@ -146,12 +146,10 @@ export function settingsPages(api: any) {
         p.colors?.[key] ||
         ({ badge: CREAM, send: CREAM, user: '#241f1b', agent: '#121214' } as any)[key];
       ($('color-' + key) as HTMLInputElement).value = v;
-      // v1.0.0: the default accent comes from the stylesheet token (--cream); only a colour of the
-      // person's own is set on the page
-      const own = p.colors?.[key];
-      if ((key === 'badge' || key === 'send') && (!own || String(own).toLowerCase() === CREAM))
-        document.documentElement.style.removeProperty('--color-' + key);
-      else document.documentElement.style.setProperty('--color-' + key, v);
+      // v1.1.0: Charles has one neutral palette (public/styles/00-tokens.css); colours saved by older
+      // versions (the pickers have been hidden since v0.5.2, the cream defaults included) are not put
+      // on the page any more
+      document.documentElement.style.removeProperty('--color-' + key);
     }
   };
   save.onclick = async () => {
@@ -294,6 +292,12 @@ export function settingsPages(api: any) {
   const text = $('prompt') as HTMLTextAreaElement;
   text.rows = 1;
   const size = () => {
+    // v1.1.0: while the box shows a formula (chat/prompt-math.ts) the textarea is hidden and the
+    // editable box sizes itself; the bar keeps its two-row layout
+    if (composer.classList.contains('math-draft')) {
+      bar.classList.add('multiline');
+      return;
+    }
     // v0.9.13: measuring with height 'auto' resets the box's scroll to the top; keep where the
     // text was (or follow the caret at the end) so a long message does not jump while typing
     const top = text.scrollTop;

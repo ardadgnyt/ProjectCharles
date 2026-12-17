@@ -30,7 +30,7 @@ body {
   }
 }
 #frame.off {
-  border-color: rgba(245, 238, 229, 0.45);
+  border-color: rgba(239, 239, 239, 0.45);
   border-style: dashed;
   background: none;
 }
@@ -43,8 +43,8 @@ body {
   overflow: hidden;
   transform: translateX(-50%);
   border-radius: var(--r-md);
-  background: #161513;
-  color: #f5eee5;
+  background: #151515;
+  color: #efefef;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

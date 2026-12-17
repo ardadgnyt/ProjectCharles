@@ -243,7 +243,8 @@ class Sessions extends EventEmitter {
     }
     const r = this.create({
       mode: previous?.mode || 'chat',
-      cwd: previous?.cwd || null,
+      // A fresh room has no implicit grant to the last project.
+      cwd: null,
       model: previous?.model || null,
     });
     this.active = r.id;
@@ -653,7 +654,7 @@ class Sessions extends EventEmitter {
     let recycled = 0;
     if (recycleIdle) {
       for (const r of this.rooms.values()) {
-        if (r.agent.ready && !r.agent.busy && !r.agent.requests.size) {
+        if ((r.agent.ready || r.agent.connecting) && !r.agent.busy && !r.agent.requests.size) {
           r.agent.stop();
           recycled++;
         }
@@ -688,7 +689,9 @@ class Sessions extends EventEmitter {
     const previous = this.current,
       mode = options.mode || previous.mode,
       model = options.model === undefined ? previous.model : options.model,
-      cwd = previous.cwd;
+      // Only carry a pre-selected folder into the new room while the chat is still empty;
+      // toggling modes after a completed project chat must not leak its folder to a new chat.
+      cwd = options.mode && !hasContent(previous) ? previous.cwd : null;
     previous.agent.stop();
     if (!hasContent(previous) && !previous.held) this.rooms.delete(previous.id);
     else previous.closed = true;
@@ -765,7 +768,7 @@ class Sessions extends EventEmitter {
     const unseen = !past && r.unseen?.length ? r.unseen.join('\n').slice(-6000) : '';
     r.unseen = [];
     Object.assign(r, {
-      cwd: args.mode === 'project' ? args.cwd : null,
+      cwd: args.mode === 'project' ? args.cwd : r.cwd,
       mode: args.mode,
       model: args.model,
       updatedAt: Date.now(),
@@ -776,10 +779,14 @@ class Sessions extends EventEmitter {
     if (!r.renamed && !r.events.some((e) => e.type === 'history-user'))
       r.name = shown.trim().slice(0, 45) || 'Sohbet';
     if (!external && !r.agent.ready) await r.agent.connect();
+    // v1.1.0: the model and the time go with the message, so the answer's line in the app window
+    // (provider · model · date) is right also when the chat is opened again later
     r.events.push({
       type: 'history-user',
       data: shown,
       attachments: args.displayAttachments || [],
+      ...(typeof args.model === 'string' && args.model ? { model: args.model } : { model: 'gpt' }),
+      at: Date.now(),
     });
     this.save();
     const memory =

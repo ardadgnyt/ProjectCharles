@@ -443,7 +443,16 @@ class Agent extends EventEmitter {
     this.publish('resolved', { id });
   }
   stop() {
-    this.rpc?.stop();
+    const rpc = this.rpc;
+    this.rpc = null;
+    this.ready = false;
+    this.busy = false;
+    this.connecting = false;
+    this.connectPromise = null;
+    this.threadId = null;
+    this.turnId = null;
+    this.requests.clear();
+    rpc?.stop();
   }
 }
 module.exports = { Agent, launchSpec };

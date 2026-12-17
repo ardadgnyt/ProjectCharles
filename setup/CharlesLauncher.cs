@@ -19,8 +19,8 @@ using System.Web.Script.Serialization;
 [assembly: AssemblyProduct("ProjectCharles")]
 [assembly: AssemblyDescription("Charles desktop assistant")]
 [assembly: AssemblyCompany("HzPederPan")]
-[assembly: AssemblyVersion("1.0.9.0")]
-[assembly: AssemblyFileVersion("1.0.9.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 static class CharlesLauncher {
   static string Quote(string value) {
     var b = new StringBuilder("\""); int slashes = 0;
@@ -456,7 +456,7 @@ static class RuntimeApply {
 // --sb-surface and --sb-text in public/styles/01-base.css). It never takes the focus, is not topmost
 // and has no taskbar button.
 class Progress : Form {
-  static readonly Color Surface = Color.FromArgb(0x06, 0x06, 0x06), Ink = Color.FromArgb(0xf5, 0xee, 0xe5);
+  static readonly Color Surface = Color.FromArgb(0x06, 0x06, 0x06), Ink = Color.FromArgb(0xef, 0xef, 0xef);
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams {

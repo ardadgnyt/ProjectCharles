@@ -30,11 +30,10 @@ class Personal {
       appearance: {
         font: 13,
         scale: 1,
-        accent: '#edc9a9',
+        accent: '#e8e8e8',
         opacity: 1,
         pet: 1,
         island: 'large',
-        palette: 'cream',
       },
     };
     const loaded = readStore(
@@ -54,7 +53,8 @@ class Personal {
         ...loaded.value,
         appearance: { ...this.data.appearance, ...loaded.value.appearance },
       };
-      this.data.appearance.palette = this.data.appearance.palette === 'blue' ? 'blue' : 'cream';
+      // v1.1.0: no palette choice any more (one neutral palette); a saved Krem / Mavi is dropped
+      delete this.data.appearance.palette;
     }
     // v0.6.1: glasses, pumpkin and scarf used to share the single "outfit" value with the
     // hats; they now have their own slots so they can be worn together.
@@ -127,7 +127,7 @@ class Personal {
         throw Error('Geçersiz Slime görünümü.');
       this.data.slime = args.value;
     } else if (action === 'colors') {
-      const defaults = { badge: '#edc9a9', send: '#edc9a9', user: '#241f1b', agent: '#121214' };
+      const defaults = { badge: '#e8e8e8', send: '#e8e8e8', user: '#262626', agent: '#121212' };
       const colors = {};
       for (const k of Object.keys(defaults)) {
         const v = args[k] ?? defaults[k];
@@ -215,16 +215,9 @@ class Personal {
             ? args.accent
             : args.accent === undefined && /^#[0-9a-f]{6}$/i.test(cur.accent)
               ? cur.accent
-              : '#edc9a9',
+              : '#e8e8e8',
         // v0.9.20: the closed island; a value that is not one of the two keeps what was chosen
         island: ['large', 'small'].includes(args.island) ? args.island : cur.island,
-        // v1.0.2: colour palette (Krem / Mavi)
-        palette:
-          args.palette === 'blue'
-            ? 'blue'
-            : args.palette === undefined && cur.palette === 'blue'
-              ? 'blue'
-              : 'cream',
       };
     } else throw Error('Geçersiz kişisel ayar.');
     this.save();

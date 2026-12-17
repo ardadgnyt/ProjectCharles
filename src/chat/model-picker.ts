@@ -64,17 +64,32 @@ const providerName = (id: string) => PROVIDERS.find(([key]) => key === id)?.[1] 
 export function modelPicker(select: HTMLSelectElement) {
   const button = document.getElementById('model-button') as HTMLButtonElement;
   const menu = document.getElementById('model-menu')!;
+  const home = button.parentElement!;
   const sub = document.createElement('div');
   sub.id = 'model-submenu';
   sub.setAttribute('role', 'listbox');
   sub.hidden = true;
   menu.after(sub);
   let openProvider = '';
+  const isWorkspace = () => document.body.classList.contains('workspace');
 
+  function clearBox(el: HTMLElement) {
+    el.style.position = '';
+    el.style.left = '';
+    el.style.top = '';
+    el.style.right = '';
+    el.style.bottom = '';
+  }
   function close() {
     menu.hidden = true;
     sub.hidden = true;
     openProvider = '';
+    menu.classList.remove('ws-floating');
+    sub.classList.remove('ws-floating');
+    clearBox(menu);
+    clearBox(sub);
+    if (menu.parentElement !== home) home.append(menu);
+    if (sub.parentElement !== home) menu.after(sub);
     button.setAttribute('aria-expanded', 'false');
   }
   function sync() {
@@ -88,13 +103,14 @@ export function modelPicker(select: HTMLSelectElement) {
     button.disabled = select.disabled;
     if (select.disabled) close();
   }
-  function choose(option: HTMLOptionElement) {
+  function choose(option: HTMLOptionElement, restoreFocus = false) {
     const live = option.isConnected ? option : [...select.options].find((o) => o.value === option.value) || option;
     select.value = live.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     sync();
     close();
-    button.focus();
+    if (restoreFocus) button.focus();
+    else if (document.activeElement === button) button.blur();
   }
   function groups() {
     const out = new Map<string, HTMLOptionElement[]>();
@@ -104,13 +120,37 @@ export function modelPicker(select: HTMLSelectElement) {
     }
     return out;
   }
+  /** v1.0.10: in the app window, float menus on document.body (position: fixed) so ancestor
+   *  container queries, backdrop-filter, and overflow: hidden can never clip or hide them behind
+   *  adjacent columns (sidebar / right side panel). */
+  function placeFloatingMenu() {
+    menu.classList.add('ws-floating');
+    sub.classList.add('ws-floating');
+    if (menu.parentElement !== document.body) document.body.append(menu);
+    if (sub.parentElement !== document.body) document.body.append(sub);
+    menu.style.position = 'fixed';
+    menu.style.right = 'auto';
+    menu.style.bottom = 'auto';
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    const rect = button.getBoundingClientRect();
+    const pad = 8;
+    const mw = menu.offsetWidth || 140;
+    const mh = menu.offsetHeight || 200;
+    const left = Math.max(pad, Math.min(rect.right - mw, window.innerWidth - pad - mw));
+    const above = rect.top - 6 - mh;
+    const top = above >= pad ? above : Math.max(pad, Math.min(rect.bottom + 6, window.innerHeight - pad - mh));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
   function placeSub(row: HTMLElement) {
     // Absolute inside .model-picker (a transformed body would shift a fixed panel). It goes
     // beside the provider panel on the side with more room inside the visible panel (the island
     // is narrower than its window), narrowing to fit; with no room at all it covers the list.
     // v0.9.6: its height is limited to the panel too (it scrolls inside instead of spilling out).
+    const floating = sub.classList.contains('ws-floating');
     const parent = (sub.offsetParent as HTMLElement | null) || button.parentElement!;
-    const base = parent.getBoundingClientRect();
+    const base = floating ? { left: 0, top: 0 } : parent.getBoundingClientRect();
     // v0.9.8: in the app window the area is the window itself. The page element's own box can
     // be much shorter than the window (the app window lays out in fixed panes), which put the
     // model list far above the provider list.
@@ -144,6 +184,11 @@ export function modelPicker(select: HTMLSelectElement) {
     sub.style.maxHeight = maxHeight + 'px';
     const height = Math.min(sub.scrollHeight, maxHeight);
     const top = Math.max(ceiling + 8, Math.min(r.top - 4, bottom - height));
+    if (floating) {
+      sub.style.position = 'fixed';
+      sub.style.right = 'auto';
+      sub.style.bottom = 'auto';
+    }
     sub.style.left = left - base.left + 'px';
     sub.style.top = top - base.top + 'px';
   }
@@ -164,7 +209,7 @@ export function modelPicker(select: HTMLSelectElement) {
       item.textContent = shortModelName(option);
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', String(option.selected));
-      item.onclick = () => choose(option);
+      item.onclick = (e) => choose(option, e.detail === 0);
       sub.append(item);
     }
     sub.hidden = false;
@@ -200,11 +245,12 @@ export function modelPicker(select: HTMLSelectElement) {
       item.type = 'button';
       item.textContent = option.text;
       item.setAttribute('role', 'option');
-      item.onclick = () => choose(option);
+      item.onclick = (e) => choose(option, e.detail === 0);
       menu.append(item);
     }
     menu.hidden = false;
-    clampMenu(menu);
+    if (isWorkspace()) placeFloatingMenu();
+    else clampMenu(menu);
     button.setAttribute('aria-expanded', 'true');
     const start = (menu.querySelector('[aria-selected=true]') || menu.querySelector('button')) as HTMLElement | null;
     start?.focus();
@@ -258,8 +304,20 @@ export function modelPicker(select: HTMLSelectElement) {
     else if (e.key === 'Tab') close();
   });
   document.addEventListener('pointerdown', (e) => {
-    if (!button.parentElement?.contains(e.target as Node)) close();
+    const target = e.target as Node;
+    if (!button.parentElement?.contains(target) && !menu.contains(target) && !sub.contains(target)) close();
   });
+  window.addEventListener('resize', () => {
+    if (!menu.hidden) close();
+  });
+  let wasWs = isWorkspace();
+  new MutationObserver(() => {
+    const nowWs = isWorkspace();
+    if (nowWs !== wasWs) {
+      wasWs = nowWs;
+      if (!menu.hidden) close();
+    }
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(sync).observe(select, { childList: true, subtree: true, attributes: true });
   select.addEventListener('change', sync);
   // Programmatic selection changes do not fire DOM events (session restore, default load).

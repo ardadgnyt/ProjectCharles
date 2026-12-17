@@ -117,7 +117,8 @@ export function workspaceDashboard(d: DashboardDeps) {
     if (hasArt) artImg.src = r.art;
     playB.dataset.playing = playing ? '1' : '0';
     playB.replaceChildren(icon(playing ? 'pause' : 'play'));
-    playB.title = playing ? 'Duraklat' : 'Oynat';
+    playB.dataset.tip = playing ? 'Duraklat' : 'Oynat';
+    playB.setAttribute('aria-label', playB.dataset.tip);
     for (const b of [prevB, nextB, playB]) b.disabled = !ok && b !== playB;
     shuffleB.disabled = !ok || !r.capabilities?.shuffle;
     repeatB.disabled = !ok || !r.capabilities?.repeat;
@@ -229,7 +230,7 @@ export function workspaceDashboard(d: DashboardDeps) {
       title.translate = false;
       remList.append(el('div', 'ws-rem', check, title, el('small', 'ws-time', when)));
     }
-    if (!list.length) remList.append(el('p', 'ws-empty', 'Yaklaşan hatırlatıcı yok. + ile ekle ya da Charles’a “yarın 9’da hatırlat” de.'));
+    if (!list.length) remList.append(el('p', 'ws-empty', 'Yaklaşan hatırlatıcı yok.'));
   }
   api.onPersonal?.((v: any) => {
     personal = v;
@@ -322,7 +323,7 @@ export function workspaceDashboard(d: DashboardDeps) {
           el(
             'p',
             'ws-empty',
-            recent ? 'Bağlı hesaplarda e-posta bulunamadı.' : 'Şu an önemli e-posta yok. Yeni önemli bir e-posta gelince burada görünür.',
+            recent ? 'Bağlı hesaplarda e-posta bulunamadı.' : 'Önemli e-posta yok.',
           ),
         );
     } catch (err) {
@@ -353,7 +354,7 @@ export function workspaceDashboard(d: DashboardDeps) {
     d.showChat();
     window.setTimeout(() => document.getElementById('voice-call')?.click(), 50);
   });
-  const askSend = iconButton('arrowUp', 'Gönder', () => ask.requestSubmit(), 'ws-icon ws-send');
+  const askSend = iconButton('arrowUp', 'Gönder', () => {}, 'ws-icon ws-send');
   askSend.type = 'submit';
   ask.append(askAttach, askInput, askModel, askMic, askLive, askSend);
   ask.onsubmit = (e) => {

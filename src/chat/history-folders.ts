@@ -172,10 +172,22 @@ export function historyFolders(
   check.onchange = () => void run(() => edit({ action: 'auto', enabled: check.checked }));
   auto.append(check, 'AI ile otomatik');
   menu.append(classify, auto);
+  // v1.1.0: a chat exported on this or another computer (.charles-chat) comes back as a new chat; an
+  // icon in the header row, beside "Yeni sohbet" and "Yeni klasör" (its name is its tooltip)
+  const importChat = button('', async () => {
+    closeMenu();
+    const result = await api.chatImport();
+    if (!result?.imported) return;
+    notice('Sohbet içeri aktarıldı.');
+    await refresh();
+    await open(result.id);
+  }, 'Sohbeti içeri aktar');
+  importChat.className = 'history-icon';
+  importChat.append(icon('download'));
   const wrap = document.createElement('div');
   wrap.className = 'history-menu-wrap';
   wrap.append(menuButton, menu);
-  document.getElementById('add-session')!.after(create, wrap);
+  document.getElementById('add-session')!.after(create, importChat, wrap);
   function openMenu() {
     menu.hidden = false;
     menuButton.setAttribute('aria-expanded', 'true');
@@ -330,6 +342,12 @@ export function historyFolders(
               button('Adlandır', async () =>
                 editor(actions, r.name, (name) => manage('rename', name)),
               ),
+              // v1.1.0: to a .charles-chat file, to open it on another computer
+              button('Dışarı aktar', async () => {
+                const result = await api.chatExport(r.id);
+                if (result?.saved) notice('Sohbet dışarı aktarıldı: ' + result.name);
+                paint();
+              }),
               button('Sil', async () => {
                 actions.replaceChildren(
                   button('Silmeyi onayla', () => manage('delete')),

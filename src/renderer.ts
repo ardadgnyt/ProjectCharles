@@ -42,7 +42,8 @@ import { Sound } from './vendor/core/sound';
 import type { BotStateName } from './vendor/core/layout';
 import { extraUI } from './settings/extras';
 import { updateMarkdown, messageSource, setQuestionHandler, renderMarkdown } from './chat/markdown';
-import { formulaClip, selectionClip } from './chat/math-copy';
+import { formulaClip, copySelection } from './chat/math-copy';
+import { promptMath } from './chat/prompt-math';
 import { questionCard } from './chat/ai-questions';
 import { steerUI } from './chat/steer';
 import { settingsPolish } from './settings/polish-070';
@@ -60,7 +61,6 @@ import { messageEditor } from './chat/message-editor';
 import { releaseNotes } from './chat/release-notes';
 import { showConnected } from './settings/connected-state';
 import { createSubagentsView } from './chat/subagents-view';
-import { applyPalette, readStoredPalette } from './ui/tokens';
 
 declare global {
   interface Window {
@@ -227,6 +227,8 @@ let reactionTimer: number | undefined;
 let quotaBlocked = false;
 // v0.9.16: the model that is answering: a limit error belongs to its AI, not to the one selected now
 let turnModel = '';
+/** v1.1.0: the submit came from Ctrl+Enter (an extra instruction goes at once, not into the queue) */
+let steerNow = false;
 let turnMode = ''; // v1.0.0: the stopped-turn text depends on whether the turn could change files
 let quota: ReturnType<typeof usageUI> = { limitError: () => false, answered: () => {} };
 let desiredState: BotStateName = 'idle';
@@ -510,7 +512,7 @@ function controls() {
   $<HTMLButtonElement>('sessions-toggle').disabled = dispatching;
   const steering = busy && !dispatching;
   $<HTMLButtonElement>('send').disabled = demo || (busy && !prompt.value.trim() && !boxHasFiles());
-  $('send').title = steering ? t('Ek talimat gönder · Ctrl+Enter') : '';
+  $('send').dataset.tip = steering ? t('Sıraya ekle · Ctrl+Enter ile hemen gönder') : '';
   document.body.classList.toggle('steering', steering);
   mode.disabled = busy;
   $('folder').hidden = mode.value !== 'project';
@@ -518,7 +520,8 @@ function controls() {
   $('mode-hint').textContent =
     mode.value === 'chat'
       ? 'Sohbet etmek için proje seçmen gerekmiyor.'
-      : 'Seçili projede kod yazılır. Codex izin istediğinde burada karar verirsin.';
+      : // v1.1.0: a folder is no longer required (app/core/project-folder.cjs)
+        'Klasör seçmezsen sohbette yazdığın klasör, yoksa Charles’ın açtığı bir proje klasörü kullanılır.';
   prompt.placeholder = steering
     ? // v1.0.8: short, so it is never cut off in the narrow message box
       t('Ek talimat yaz…')
@@ -683,10 +686,23 @@ function splitAfterSteer() {
     messages.delete(id);
   }
 }
+// v1.1.0: the line above an answer in the app window says which AI wrote it and when (provider ·
+// model · date and time; workspace/workspace.ts writes it). A chat drawn again from history takes
+// the model of its user message (rooms of older versions: the chat's last model) and the event's time.
+let historyModel = '';
+let historyAt = 0;
+let roomModel = '';
+function markAnswer(el: HTMLElement) {
+  if (el.dataset.answerModel !== undefined) return el;
+  el.dataset.answerModel = replaying ? historyModel : turnModel || model.value || 'gpt';
+  const at = replaying ? historyAt : Date.now();
+  if (at) el.dataset.answerAt = String(at);
+  return el;
+}
 function agentMessage(id: string, text: string, replace = false) {
   let el = messages.get(id);
   if (!el) {
-    el = row('', 'agent');
+    el = markAnswer(row('', 'agent'));
     messages.set(id, el);
   }
   const cut = splitAt.get(id) || 0;
@@ -696,13 +712,12 @@ function agentMessage(id: string, text: string, replace = false) {
 feed.addEventListener('copy', (e) => {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || !e.clipboardData) return;
-  const fragment = document.createDocumentFragment();
-  for (let i = 0; i < sel.rangeCount; i++) fragment.append(sel.getRangeAt(i).cloneContents());
-  const clip = selectionClip(fragment);
+  // v1.1.0: also a part of one formula (math-copy.ts)
+  const clip = copySelection(sel);
   if (!clip) return;
   e.preventDefault();
   e.clipboardData.setData('text/plain', clip.text);
-  e.clipboardData.setData('text/html', clip.html);
+  if (clip.html) e.clipboardData.setData('text/html', clip.html);
 });
 feed.addEventListener('click', (e) => {
   const action = (e.target as HTMLElement).closest<HTMLElement>('[data-answer-action]');
@@ -717,9 +732,12 @@ feed.addEventListener('click', (e) => {
       const clip = formulaClip(el);
       void attempt(async () => {
         await api.copy(clip.text, clip.html || undefined);
-        el.classList.add('copied');
+        // Apply .copied only to the copy button so global .copied rules never tint the formula green.
+        if (action.classList.contains('math-copy')) {
+          action.classList.add('copied');
+          window.setTimeout(() => action.classList.remove('copied'), 1200);
+        }
         notice(t('Formül kopyalandı.'));
-        window.setTimeout(() => el.classList.remove('copied'), 1200);
       });
       return;
     }
@@ -1046,12 +1064,23 @@ function account(a: any) {
   controls();
 }
 function event(e: any) {
+  if (replaying && Number(e.at) > 0) historyAt = Number(e.at);
   switch (e.type) {
     case 'workspace-selected':
       cwd = e.data.cwd;
+      notice(t('Proje klasörü: ' + cwd));
       mode.value = 'project';
       $('folder-name').textContent = cwd!;
       controls();
+      break;
+    case 'room-reset':
+      // Sync steer and subagents tracker when choose-folder opens a fresh room in main.cjs.
+      if (e.data?.id) {
+        steer.switchTo(String(e.data.id));
+        try {
+          subagentsTracker?.setRoom(String(e.data.id), { newThisRun: true });
+        } catch {}
+      }
       break;
     case 'sessions':
       features.sessions(e.data);
@@ -1061,10 +1090,12 @@ function event(e: any) {
       Sound.play('approval');
       break;
     case 'history-user':
+      if (typeof e.model === 'string' && e.model) historyModel = e.model;
       markSteer(row(e.data, 'user', e.attachments || []), !!e.steer);
       break;
     case 'history-local':
-      updateMarkdown(row('', 'agent'), e.data, true);
+      // answered by Charles himself, not by an AI: no model on its line
+      updateMarkdown(row('', 'agent local-answer'), e.data, true);
       break;
     case 'connected':
       ready = true;
@@ -1092,6 +1123,7 @@ function event(e: any) {
       steps.finish('failed');
       notice(e.data);
       state('error', 'Bağlantı kapandı', 'Bağlantı kapandı');
+      if (!replaying) steer.restoreDraft();
       controls();
       break;
     case 'request':
@@ -1109,8 +1141,6 @@ function event(e: any) {
       break;
     case 'agent': {
       const { method, params: p } = e.data;
-      // v0.7.7: the app window's "Şu an ne yapıyorum?" panel and work queue (workspace/work.ts)
-      document.dispatchEvent(new CustomEvent('charles-agent', { detail: { method, params: p, replaying } }));
       if (method === 'turn/started') {
         activityState.reset();
         activityState.think();
@@ -1211,13 +1241,10 @@ function event(e: any) {
         // v0.7.0: queued extra instructions go out after a finished answer; after a stop or
         // an error they come back into the message box to be edited or sent again.
         if (!replaying) {
-          if (status === 'completed') window.setTimeout(sendQueued, 500);
-          // "Şimdi" stopped the answer on purpose: send the queued instruction right away.
-          else if (steer.takeInterjection()) window.setTimeout(sendQueued, 300);
-          else {
-            const queued = steer.take();
-            if (queued) prompt.value = prompt.value ? prompt.value + '\n' + queued : queued;
-          }
+          lastTurnStatus = status;
+          const immediate = steer.takeInterjection();
+          if (status === 'failed' || (status !== 'completed' && !immediate)) steer.restoreDraft();
+          else scheduleQueue(immediate ? 0 : 500);
         }
       }
       break;
@@ -1227,6 +1254,8 @@ function event(e: any) {
 api.onEvent(event);
 const TAIL_MESSAGES = 20;
 let roomToken = 0;
+let queueTurn = 0;
+let lastTurnStatus = '';
 /** Where the last TAIL_MESSAGES user messages begin; 0 when there are no more than that. */
 function tailStart(events: any[]) {
   let users = 0;
@@ -1262,6 +1291,8 @@ function olderMessages(head: any[], token: number) {
       const group = steps.hold();
       steps.next();
       userOrdinal = countUsers(head, cut);
+      historyModel = roomModel;
+      historyAt = 0;
       replaying = true;
       try {
         for (const e of page) event(e);
@@ -1294,12 +1325,12 @@ function olderMessages(head: any[], token: number) {
 }
 async function switchRoom(r: any) {
   document.dispatchEvent(new CustomEvent('charles-conversation-reset', { detail: { busy: !!r.busy } }));
+  const token = ++roomToken;
+  steer.switchTo(r.id || r.active || '');
+  dispatching = false;
+  sendingFiles = [];
   await voice.stop();
-  try {
-    steer.clear();
-  } catch {
-    /* not created yet during start-up */
-  }
+  if (token !== roomToken) return;
   for (const card of requests.values()) card.remove();
   requests.clear();
   userOrdinal = 0;
@@ -1316,15 +1347,16 @@ async function switchRoom(r: any) {
   readingDocument = false;
   cwd = r.cwd;
   mode.value = r.mode || 'chat';
-  $('folder-name').textContent = cwd || 'Proje klasörü seç';
+  $('folder-name').textContent = cwd || 'Klasör seç · isteğe bağlı';
   ready = false;
   signedIn = false;
   busy = r.busy;
   // v0.9.6: a long chat used to be rebuilt in one go (markdown, code highlighting and formulas
   // for every message), which froze the panel for a second or more. Only the latest messages
   // are drawn at once; older ones come when the list is scrolled to the top.
-  const token = ++roomToken;
   const events: any[] = r.events || [];
+  turnModel = roomModel = historyModel = r.model || 'gpt';
+  historyAt = 0;
   const cut = r.busy ? 0 : tailStart(events);
   userOrdinal = countUsers(events, cut);
   replaying = true;
@@ -1337,14 +1369,18 @@ async function switchRoom(r: any) {
   if (cut) olderMessages(events.slice(0, cut), token);
   for (const q of r.requests) requestCard(q);
   busy = r.busy;
+  if (!busy) steer.restoreDraft();
+  else steer.paint();
   features.sessions(r.sessions);
   controls();
   if (!demo) {
     const a = await api.connect();
+    if (token !== roomToken) return;
     ready = true;
     account(a);
     // v0.9.6: the model list belongs to the account; re-read it at most once a minute
     if (Date.now() - modelsAt > 60000 || ![...model.options].some((o) => o.value)) await populateModels();
+    if (token !== roomToken) return;
     const requested = r.model || startupModel || defaultModel;
     if ([...model.options].some((o) => o.value === requested)) {
       model.value = requested;
@@ -1468,8 +1504,6 @@ personalUI(api, notice, attempt, () => {
 enhanceSettingsSelects();
 
 const features = extraUI(api, bot, notice, attempt, switchRoom);
-// v1.0.2: apply palette immediately from storage to prevent FOUC
-applyPalette(readStoredPalette());
 // v1.0.2 / v1.0.3: In-Charles Subagent Tracker mounted at the TOP of island chat (above #feed,
 // never obstructing steps.ts or pushing #composer) and in workspace panel (shared state, zero dup)
 const subagentsTracker = createSubagentsView(api);
@@ -1484,12 +1518,14 @@ const subagentsTracker = createSubagentsView(api);
     if (composerEl?.parentElement) composerEl.parentElement.insertBefore(islandSlot, composerEl);
   }
   subagentsTracker.mountIsland(islandSlot);
+  // v1.1.0: in the app window the subagents are a plain list right above the message box (as in
+  // Claude Code), no longer a strip over the chat (the strip went with the work queue)
   const mountWorkspaceSubagents = () => {
-    const wsWork = document.querySelector<HTMLElement>('.ws-work');
-    if (wsWork && !wsWork.querySelector('#subagents-panel')) {
+    const composerEl = document.getElementById('composer');
+    if (composerEl?.parentElement && !document.getElementById('subagents-panel')) {
       const panelSlot = document.createElement('div');
       panelSlot.id = 'subagents-panel';
-      wsWork.append(panelSlot);
+      composerEl.parentElement.insertBefore(panelSlot, composerEl);
       subagentsTracker.mountPanel(panelSlot);
     }
   };
@@ -1587,6 +1623,8 @@ $('folder').onclick = () =>
   attempt(async () => {
     const next = await api.chooseFolder();
     if (next && next !== cwd) {
+      ++roomToken;
+      steer.clear();
       cwd = next;
       $('folder-name').textContent = cwd!;
       clearConversation();
@@ -1670,9 +1708,12 @@ type Outgoing = { text: string; attachments?: { id?: string; name: string; kind?
 async function sendMessage(out?: Outgoing): Promise<boolean> {
   {
     if (!out) {
-      // v0.7.0: while the AI is working, a message is an extra instruction (see chat/steer.ts)
+      // v0.7.0: while the AI is working, a message is an extra instruction (see chat/steer.ts);
+      // v1.1.0: it is queued for after the answer, Ctrl+Enter sends it at once
       if (busy && !dispatching && !demo && !voice.active() && (prompt.value.trim() || boxHasFiles())) {
-        await steer.send(prompt.value, features.take(sendingFiles));
+        const now = steerNow;
+        steerNow = false;
+        await steer.send(prompt.value, features.take(sendingFiles), now);
         return false;
       }
       // v0.7.1 SpecialBeta: while the previous message is still being sent, keep this one
@@ -1683,11 +1724,13 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
       }
     }
     if (busy || demo || voice.active()) return false;
+    const owner = roomToken;
     const text = out ? out.text : prompt.value.trim();
     // v0.9.25: files alone can be sent (the Send button was enabled but did nothing, CH-109)
     if (!text && !(out?.attachments?.length || (!out && boxHasFiles()))) return false;
     const own = out?.attachments;
     if (!own) await dropped.ensure();
+    if (owner !== roomToken) return false;
     const sentIds: string[] = own ? own.map((a) => a.id!) : features.ids();
     const hasDocument = own ? own.some((a) => ['pdf', 'docx', 'presentation'].includes(String(a.kind))) : features.hasDocument();
     // Any new message closes the AI's open question cards.
@@ -1700,6 +1743,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
     // (calendar / quota) is answered by Charles himself, with the question as context.
     if (!out && !features.hasDocument() && !$('composer').dataset.task) {
       const reply = await proposals.typed(text).catch(() => null);
+      if (owner !== roomToken) return false;
       if (reply !== null) {
         row(text, 'user');
         prompt.value = '';
@@ -1716,6 +1760,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
     // v1.0.3: clear sent attachments from the composer immediately on submit (so long subagent or
     // audio turns never leave already-sent files sitting in #attachments), restoring on send error.
     const takenFiles = !own ? features.take([]) : [];
+    ++queueTurn;
     voice.begin();
     busy = true;
     dispatching = true;
@@ -1740,6 +1785,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
         attachments: sentIds,
         hasDocument,
       });
+      if (owner !== roomToken) return true;
       if (!own) features.removeMany(sentIds);
       tooLong(result?.cut);
       // v1.0.0: web search / research is off for a turn that carries outside content (main.cjs)
@@ -1762,22 +1808,29 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
         busy = false;
         controls();
         state('finished', 'Tamamlandı');
-        window.setTimeout(sendQueued, 300);
+        scheduleQueue(300);
       }
       return true;
     } catch (e) {
+      if (owner !== roomToken) return false;
       busy = false;
+      if (!out) {
+        prompt.value = [text, prompt.value].filter(Boolean).join('\n\n');
+        steer.restoreDraft();
+      }
       controls();
-      if (!out) prompt.value = text;
       if (takenFiles.length) features.putBack(takenFiles);
       // the row drawn for it above was not accepted; text and attachments are back in the box
       [...feed.querySelectorAll('.message.user')].at(-1)?.remove();
       userOrdinal--;
       throw e;
     } finally {
-      dispatching = false;
-      sendingFiles = [];
-      controls();
+      if (owner === roomToken) {
+        dispatching = false;
+        sendingFiles = [];
+        steer.paint();
+        controls();
+      }
     }
   }
 }
@@ -1917,7 +1970,7 @@ const steer = steerUI({
   composer: $('composer'),
   bar: $('composer-bar'),
   prompt,
-  external: () => /^(gemini|claude|cursor|abacus|evren|copilot):/.test(model.value || ''),
+  external: () => /^(gemini|claude|cursor|abacus|evren|copilot):/.test(turnModel || model.value || ''),
   shown: (text, files) => {
     markSteer(row(text, 'user', files));
     splitAfterSteer();
@@ -1929,30 +1982,41 @@ const steer = steerUI({
   notice,
   t,
   running: () => busy && !dispatching,
-  feed,
   interrupt: async () => {
     await api.interrupt();
   },
+  onTurnEnded: () => {
+    if (lastTurnStatus === 'completed') scheduleQueue(0);
+    else steer.restoreDraft();
+  },
 });
-// After an answer, send what was queued meanwhile.
-function sendQueued() {
-  if (busy || dispatching || requests.size) return;
-  const next = steer.take();
-  if (!next) return;
-  // A half-written message in the box is not lost: then the queued text joins it and waits.
-  if (prompt.value.trim()) {
-    prompt.value = next + '\n' + prompt.value;
-    notice(t('Sıradaki talimat mesaj kutusuna eklendi; hazır olunca gönder.'));
-    return;
-  }
-  prompt.value = next;
-  ($('composer') as HTMLFormElement).requestSubmit();
+// Keep a delayed completion tied to its original room and leave any new draft intact.
+function scheduleQueue(delay: number) {
+  if (!steer.size()) return;
+  const owner = roomToken;
+  const ownerRoom = steer.currentRoom();
+  const turn = queueTurn;
+  window.setTimeout(async () => {
+    if (owner !== roomToken || busy || turn !== queueTurn) return;
+    if (dispatching) return scheduleQueue(100);
+    if (requests.size || voice.active()) return steer.restoreDraft();
+    const held = steer.next();
+    if (!held) return;
+    const ok = await sendQuietly({ text: held.text, attachments: held.files });
+    if (!ok) {
+      if (owner === roomToken) steer.restoreDraft(held);
+      else steer.parkBack(ownerRoom, held);
+    }
+  }, delay);
 }
 prompt.addEventListener('input', () => controls());
 prompt.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.ctrlKey && !e.isComposing) {
     e.preventDefault();
+    // v1.1.0: while Charles works, Ctrl+Enter sends the message at once instead of queueing it
+    steerNow = true;
     ($('composer') as HTMLFormElement).requestSubmit();
+    steerNow = false;
     return;
   }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -1960,11 +2024,14 @@ prompt.addEventListener('keydown', (e) => {
     ($('composer') as HTMLFormElement).requestSubmit();
   }
 });
+// v1.1.0: a formula in the box is drawn as a formula (chat/prompt-math.ts)
+promptMath(prompt, $('composer'));
 void attempt(async () => {
   const b = await api.boot();
   // A model chosen in Ayarlar → Varsayılan model wins at start; otherwise the last used one.
   startupModel = typeof b.extras.startupModel === 'string' ? b.extras.startupModel : null;
   defaultModel = startupModel ?? (b.extras.defaultModel || '');
+  steer.switchTo(b.room?.id || '');
   cwd = b.cwd;
   mode.value = b.room?.mode || 'chat';
   focusUntil = Math.max(

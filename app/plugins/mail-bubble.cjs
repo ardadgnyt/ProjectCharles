@@ -65,13 +65,12 @@ class MailBubble {
   // onOpen(item): called when the user clicks a bubble.
   // onWhatsApp(action, args): v0.8.8 WhatsApp cards (reply, quick replies, open the chat…).
   // onDismiss(id): v1.0.0 (bughunt) the user closed a card (main.cjs drops what waited for it).
-  constructor({ anchor, onOpen, onWhatsApp = null, onDismiss = null, language = () => 'tr', palette = () => 'cream', fullscreen = () => false, fullscreenFront = null }) {
+  constructor({ anchor, onOpen, onWhatsApp = null, onDismiss = null, language = () => 'tr', fullscreen = () => false, fullscreenFront = null }) {
     this.anchor = anchor;
     this.onDismiss = onDismiss;
     this.fullscreen = fullscreen;
     this.fullscreenFront = fullscreenFront;
     this.language = language;
-    this.palette = palette;
     this.onOpen = onOpen;
     this.onWhatsApp = onWhatsApp;
     this.items = [];
@@ -613,13 +612,11 @@ class MailBubble {
     }
     const rest = this.items.filter((i) => i.kind !== 'whatsapp');
     const language = String(this.language() || 'tr');
-    const palette = String(this.palette?.() || 'cream');
     this.window.webContents.send('bubble-items', {
       items: rest.slice(0, MAX_VISIBLE),
       more: Math.max(0, rest.length - MAX_VISIBLE),
       wa,
       language,
-      palette,
       // v1.0.0: the card texts of this language (notice-text.cjs); the page keeps no table
       words: language === this.wordsSent ? null : require('./notice-text.cjs').words(language),
     });

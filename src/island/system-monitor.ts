@@ -129,7 +129,7 @@ function chart(color = LINE) {
     } else if (stat === 'average' && m.stats.average !== null) {
       const y = Y(m.stats.average);
       x.setLineDash([5, 4]);
-      x.strokeStyle = '#f5eee5';
+      x.strokeStyle = '#f2f2f2';
       x.lineWidth = 1.2;
       x.beginPath();
       x.moveTo(0, y);

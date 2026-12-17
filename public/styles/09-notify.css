@@ -20,7 +20,7 @@
   overflow-wrap: anywhere;
 }
 .reminder-alert-text span {
-  color: #b8b2ac;
+  color: #b3b3b3;
   font-size: var(--fs-a1);
 }
 .reminder-alert-actions {
@@ -78,17 +78,11 @@ body.notice-cards {
   --surface: rgba(14, 13, 12, 0.98);
   --line: var(--cream-08);
   --line-strong: var(--cream-18);
-  --text: #f5eee5;
-  --body: #d6cdc2;
-  --muted: #a69b8e;
+  --text: #efefef;
+  --body: #cecece;
+  --muted: #9d9d9d;
   --accent: var(--cream);
   --accent-soft: var(--cream-12);
-}
-:root[data-palette="blue"] body.notice-cards {
-  --surface: rgba(11, 14, 19, 0.98);
-  --text: #eef3fa;
-  --body: #c9d4e3;
-  --muted: #93a2b7;
 }
 body.notice-cards #stack {
   gap: 8px;
@@ -284,9 +278,6 @@ body.notice-cards .wa-text {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   animation: reminder-card-in 0.2s ease-out;
 }
-:root[data-palette="blue"] .reminder-alert {
-  background: #0b0e13;
-}
 @keyframes reminder-card-in {
   from {
     opacity: 0;
@@ -316,7 +307,7 @@ body.notice-cards .wa-text {
   stroke-linejoin: round;
 }
 .reminder-alert-text small {
-  color: #a69b8e;
+  color: #9d9d9d;
   font-size: var(--fs-a1);
   font-weight: var(--fw-regular);
   letter-spacing: 0;

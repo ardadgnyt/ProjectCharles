@@ -42,18 +42,25 @@ function providerFromModel(model, fallback = 'gpt') {
   return VALID_PROVIDERS.includes(fallback) ? fallback : 'gpt';
 }
 
-function normalizeModelForProvider(provider, model) {
+function normalizeModelForProvider(provider, model, providers = null) {
   const p = VALID_PROVIDERS.includes(provider) ? provider : 'gpt';
   const m = String(model || '').trim();
+  const fallbackModel = () => {
+    if (p === 'gpt') return null;
+    const listed = typeof providers?.allModels === 'function'
+      ? providers.allModels().map(([id]) => id).filter((id) => id.startsWith(p + ':'))
+      : [];
+    return listed.find((id) => id === `${p}:auto`) || listed[0] || `${p}:auto`;
+  };
   if (!m) {
-    return p === 'gpt' ? null : `${p}:auto`;
+    return fallbackModel();
   }
   if (p === 'gpt') {
     return SUBSCRIPTION_PREFIX.test(m) ? null : m === 'gpt' || m === 'auto' ? null : m;
   }
   if (m.startsWith(p + ':')) return m;
   if (!m.includes(':')) return `${p}:${m}`;
-  return `${p}:auto`;
+  return fallbackModel();
 }
 
 /** Strips accidental bearer tokens, API keys, or credential blocks from subagent prompts. */
@@ -421,12 +428,10 @@ class SubagentManager extends EventEmitter {
       throw Error(`Bir çalıştırmada en fazla ${MAX_TASKS_PER_RUN} alt ajan başlatılabilir.`);
     }
 
-    // Enforce inherited permission boundaries: never escalate permissions.
+    // Enforce inherited permission boundaries: subagents stay read-only ('ask') so they never
+    // gain shell/command execution or race on concurrent file writes in the same project folder.
     const safeMode = !untrusted && mode === 'project' && workspaceDir ? 'project' : 'chat';
-    const safeAccess =
-      !untrusted && safeMode === 'project' && (access === 'auto' || access === 'full')
-        ? access
-        : 'ask';
+    const safeAccess = 'ask';
     const safeCwd = safeMode === 'project' && workspaceDir ? workspaceDir : this.root;
     const allowedRetries = Math.max(0, Math.min(MAX_RETRIES, Number(retries) || 0));
 
@@ -438,7 +443,7 @@ class SubagentManager extends EventEmitter {
       const role = String(spec.role || 'Alt Ajan').trim().slice(0, 60) || 'Alt Ajan';
       const title = String(spec.title || spec.prompt || 'Görev').trim().slice(0, 160) || 'Görev';
       const taskProvider = providerFromModel(spec.model || model, spec.provider || provider || 'gpt');
-      const taskModel = normalizeModelForProvider(taskProvider, spec.model || model);
+      const taskModel = normalizeModelForProvider(taskProvider, spec.model || model, this.providers);
       const ts = this.now();
       const id = randomUUID();
 
@@ -850,25 +855,29 @@ function shouldUseSubagents(prompt) {
   const raw = String(prompt || '').trim();
   if (raw.length < 14) return false;
   const s = raw.toLocaleLowerCase('tr');
+  // Turkish suffixes can end in a non-ASCII letter, where a JS word boundary fails.
+  if (/alt\s*ajan(?:lar)?(?:la|le|ıyla|ı|a)?\s+(?:çalışma(?!k)|kullanma(?!k)|çalıştırma(?!k)|olmadan|istemiyorum)/u.test(s)) return false;
   // Must explicitly mention alt ajan / subagent
-  if (!/(?:\balt\s*ajan(?:lar[aı]?|larla|la|ı|a)?\b|\bsub-?agents?\b)/i.test(s)) return false;
+  if (!/(?:\balt\s*ajan(?:lar[aı]?|larla|la|ıyla|ı ile|ı|a)?(?=$|[\s,.!?;:])|\bsub-?agents?\b)/iu.test(s)) return false;
   // Explicit opt-out / negation wins immediately (guards Turkish infinitives like kullanmak/başlatmak)
   if (
-    /alt\s*ajan(?:lar[aı]?|la)?\s*(?:kullanma(?!k)|kullanm[ıa]y|açma(?!k)|açm[ıa]y|başlatma(?!k)|başlatm[ıa]y|çalıştırma(?!k)|çalıştırm[ıa]y|atama(?!k)|atam[ıa]y|olmadan|gerek(?:mez|miyor|siz)?|istemi)/i.test(s) ||
-    /(?:kullanmadan|olmadan)\s+alt\s*ajan/i.test(s) ||
+    /alt\s*ajan(?:lar[aı]?|larla|la|ıyla)?\s*(?:kullanma(?!k)|kullanm[ıa]y|açma(?!k)|açm[ıa]y|başlatma(?!k)|başlatm[ıa]y|çalıştırma(?!k)|çalıştırm[ıa]y|atama(?!k)|atam[ıa]y|olmadan|gerek(?:mez|miyor|siz)?|istemi)/iu.test(s) ||
+    /(?:kullanmadan|olmadan)\s+alt\s*ajan/iu.test(s) ||
+    /(?:gerekmez|gerekmiyor|gereksiz|istemiyorum)\b/iu.test(s) ||
     /\b(?:don'?t|do\s+not|never|no|without|avoid|skip)\s+(?:use\s+|using\s+|spawn\s+|spawning\s+|run\s+|running\s+)?sub-?agents?\b/i.test(s)
   ) {
     return false;
   }
   // Meta-questions / informational requests / UI bug mentions about subagents themselves
   if (
-    /alt\s*ajan(?:lar[aı]?)?\s+(?:nedir|ne\s+işe|nasıl\s+çalış|neden|niye|niçin|özelliği|paneli|çubuğu|sekmesi|görünümü|kart|taşma|bozuk|hakkında|ile\s+ilgili)/i.test(s) ||
+    /alt\s*ajan(?:lar[aı]?|larla|la|ıyla)?[\s\S]{0,40}?\b(?:nedir|ne\s+işe|nasıl\s+çalış|neden|niye|niçin|özelliği|paneli|çubuğu|sekmesi|görünümü|kart|taşma|bozuk|hakkında|ile\s+ilgili)/iu.test(s) ||
     /^\s*(?:what|how|why|do|does|did|can|could|are|is)\s+(?:are\s+|is\s+|do\s+|does\s+|did\s+)?sub-?agents?\b/i.test(s) ||
     /\b(?:about|explain|describe)\s+sub-?agents?\b/i.test(s) ||
     /\bsub-?agent\s+(?:panel|tracker|bar|ui|feature|bug)\b/i.test(s)
   ) {
     return false;
   }
+  if (/alt\s*ajan(?:lar)?(?:la|ıyla|ı ile)\s+çalış(?:ın|sın)?(?=$|[\s,.!])/u.test(s)) return true;
   // Explicit delegation / parallel execution verbs paired with subagent mention
   const trDelegation =
     /(?:alt\s*ajan(?:lar[aı]?|larla|la|ı|a)?\s*(?:ata|kullan|çalıştır|başlat|görevlendir|oluştur|kur|ekibi|ile\s+\S+|olarak\s+\S+))|(?:(?:paralel|ayrı|bağımsız|eş\s*zamanlı|görev(?:ler)?i\s+böl|iş\s+bölümü)[\s\S]{0,80}alt\s*ajan)|(?:alt\s*ajan(?:lar[aı]?|larla|la|ı|a)?[\s\S]{0,80}(?:böl|dağıt|paralel|araştır|incele|analiz\s+et|kontrol\s+et|test\s+et|çöz|hazırla|yap|yaz))/i;

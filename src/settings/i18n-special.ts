@@ -82,8 +82,6 @@ export const englishSpecial: Record<string, string> = {
   Zaman: 'Time',
   Ekle: 'Add',
   'Tamamlandı · listeden kaldır': 'Done · remove from the list',
-  'Yaklaşan hatırlatıcı yok. + ile ekle ya da Charles’a “yarın 9’da hatırlat” de.':
-    'No upcoming reminders. Add one with + or tell Charles “remind me tomorrow at 9”.',
   Takvim: 'Calendar',
   'Önceki ay': 'Previous month',
   'Sonraki ay': 'Next month',
@@ -97,8 +95,6 @@ export const englishSpecial: Record<string, string> = {
   'Önemli e-postalar': 'Important emails',
   'Tümünü gör': 'See all',
   'Charles bu e-postayı anlatsın': 'Let Charles explain this email',
-  'Şu an önemli e-posta yok. Yeni önemli bir e-posta gelince burada görünür.':
-    'No important emails right now. New important ones appear here.',
   'Okul e-postası': 'School email',
   'Google Takvim': 'Google Calendar',
   'Outlook Takvim': 'Outlook Calendar',
@@ -109,8 +105,6 @@ export const englishSpecial: Record<string, string> = {
   'Home Assistant · Bağlı': 'Home Assistant · Connected',
   'Home Assistant · hata': 'Home Assistant · error',
   'Eklentiler’den bağla': 'Connect in Plugins',
-  'Işıkları ve sahneleri buradan kontrol etmek için Home Assistant’ı bağla.':
-    'Connect Home Assistant to control your lights and scenes from here.',
   'Gösterilecek ışık, priz veya sahne bulunamadı.': 'No lights, plugs or scenes found.',
   Açık: 'On',
   Kapalı: 'Off',

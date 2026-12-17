@@ -149,9 +149,9 @@ compiler Windows ships).
 | Folder | What it does |
 | --- | --- |
 | `src/renderer.ts` | Entry point: chat flow, sending, approvals, character reactions |
-| `src/chat/` | Messages: `markdown.ts`, `math.ts` + `katex-lazy.ts` / `katex-source.ts` (formulas, section 7), `model-picker.ts` (`PROVIDERS`), `capabilities.ts`, `image-card.ts`, `history-folders.ts`, `activity.ts`, `steps.ts` (the steps list of an answer), `follow.ts` (where the chat is), `reactions.ts`, `reading.ts`, `status-scroll.ts`, `ai-questions.ts`, `steer.ts`, `stop-text.ts`, `highlight.ts`, `release-notes.ts`, `content-context.ts` |
+| `src/chat/` | Messages: `markdown.ts`, `math.ts` + `katex-lazy.ts` / `katex-source.ts` (formulas, section 7), `model-picker.ts` (`PROVIDERS`), `capabilities.ts`, `image-card.ts`, `history-folders.ts`, `activity.ts`, `steps.ts` (the steps list of an answer), `follow.ts` (where the chat is), `reactions.ts`, `reading.ts`, `status-scroll.ts`, `ai-questions.ts`, `steer.ts` (the queue above the message box), `prompt-math.ts` (formulas in the message box, v1.1.0), `math-copy.ts`, `stop-text.ts`, `highlight.ts`, `release-notes.ts`, `content-context.ts` |
 | `src/island/` | The island and Slime: `shelf.ts`, `usage.ts` (the usage gauge and its read intervals), `usage-all.ts` (the AI usage panel), `weather-view.ts`, `timer.ts`, `system-monitor.ts`, `panel-motion.ts`, `companion.ts`, `onboarding.ts` (the welcome tour), `desktop-pet.ts`, `wardrobe.ts`, `animation-loop.ts` + `frame-rate.ts` (Slime's frame rate, section 7), `voice-bars.ts`, `file-rack.ts` |
-| `src/workspace/` | App window: `workspace.ts`, `sidebar.ts`, `dashboard.ts`, `side-panel.ts`, `calendar.ts` + `holidays.ts`, `home.ts`, `dash-edit.ts` + `extra-cards.ts` (the home page's edit mode and "Reset layout"), `work.ts`, `review.ts` + `diff.ts`, `drop-slime.ts`, `modal.ts`, `icons.ts`, `bridge.ts` |
+| `src/workspace/` | App window: `workspace.ts`, `sidebar.ts`, `dashboard.ts`, `side-panel.ts`, `calendar.ts` + `holidays.ts`, `home.ts`, `dash-edit.ts` + `extra-cards.ts` (the home page's edit mode and "Reset layout"), `review.ts` + `diff.ts` (the change review column, v1.1.0), `drop-slime.ts`, `modal.ts`, `icons.ts`, `bridge.ts` |
 | `src/settings/` | Settings pages: `settings-pages.ts`, `settings-cards.ts`, `providers.ts`, `cli-card.ts`, `abacus-card.ts`, `evren-card.ts`, `connected-state.ts` (a card's connected state, section 7), `default-model.ts` + `default-model-data.ts` (the default model list), `plugins.ts`, `gcal-card.ts`, `whatsapp-card.ts`, `plugin-guide.ts`, `refresh-on-show.ts`, `shortcuts.ts`, `shortcut-view.ts` (key labels and the row's answer line), `push-to-talk.ts`, `weekly-summary.ts` + `weekly-model.ts`, `low-memory.ts`, `update-page.ts`, `personal.ts`, `extras.ts`, `workspace.ts`, `profile-transfer.ts`, `account-tab.ts`, `i18n*.ts` (Turkish → English), `lang/de.ts`, `fr.ts`, `es.ts`, `zh.ts` (English text → other languages; `{n}` is a number) |
 | `src/voice/` | Voice interface: `voice.ts`, `dictation.ts`, `wav.ts`, `wake.ts` + `wake-gate.ts` ("Hey Charles", section 7), `wake-training.ts`, `gemini-live.ts` |
 | `src/ui/` | Shared helpers: `tooltip.ts` and `no-native-tooltips.ts` (section 7), `tokens.ts` (the design tokens for code that draws), `sound-button.ts`, `mic-button.ts`, `context-menu.ts`, `watch-select.ts` |
@@ -177,7 +177,8 @@ compiler Windows ships).
 `02-island.css` (frame, notch, top bar), `03-chat.css` (feed, messages, message box), `04-shelf.css`
 (shelf, cards, tools), `05-dialogs.css` (history, release notes, lightbox, tooltip), `06-settings.css`,
 `07-workspace.css` (the app window, `body.workspace`), `08-tour.css`, `09-notify.css` (also loaded alone
-by `bubble.html`). The small windows (capture, dictation, drop target, notification card) link
+by `bubble.html`), `10-panel.css` (v1.1.0: the app window in neutral greys, the queue above the message box,
+formulas in the message box, the change review column; its neutral token steps are in `00-tokens.css`). The small windows (capture, dictation, drop target, notification card) link
 `00-tokens.css` before their own stylesheet in `public/`. A later file wins at equal specificity, so an
 override of another component goes in the later file. A few rules carry "kept in this file for the
 cascade": they belong to another component but must load after this file's rules. Each file marks where
@@ -536,6 +537,13 @@ message starts a new one (history keeps no "turn started"), and `finish(status)`
 reported their end.
 
 ### Subagents and chats (`app/ai/subagents.cjs`, `src/chat/subagents-view.ts`)
+v1.1.0: `app/ai/subagent-team.cjs` decides which connection each subagent runs on: the ones the user named in the
+message (`namedProviders()`), else the planner's pick among the signed-in ones (`availableProviders()`); every task
+is checked again in `assignProviders()` and always carries a model of its own connection. Explicit requests such as
+"Claude ve Codex birlikte çalışsın" also start subagents. A comparison mentioning both does not.
+Use the provider inventory for connections like Claude that only expose concrete model IDs. In the app window the tracker is a list right
+above the message box.
+
 A subagent task belongs to the chat (room) it was started in: `parentId` is that room's id. Room ids come
 from `Sessions.counter` (`app/ai/sessions.cjs`), which is saved in `charles-history.json` and, at start,
 also starts above the highest numeric `parentId` in `subagents.json` (v1.0.4). Before that, a chat that never
@@ -574,6 +582,20 @@ is set (section "The full-screen guard and gate"). These frames are nearly all o
 island's CPU, so a change to the rule needs a measurement, not a guess; `test/v100-perffix.test.cjs`
 keeps the table.
 
+### Project mode without a folder (`app/core/project-folder.cjs`, v1.1.0)
+A Project mode message with no chosen folder uses the first folder the user named in the chat, else a folder of
+Charles' own under `Documents\Charles\Projeler\<project or chat name>` (a new chat never lands in a folder that
+already holds files). Capture the room’s own `cwd` before preparing attachments. The page only receives
+`workspace-selected` while that room is active. New rooms never inherit the previous working directory.
+
+### The app window stays an ordinary window (v1.1.0)
+The helper's `Below` used to place Charles' windows right after the full-screen window in front; after a topmost
+window that made the app window topmost for good. `PutUnder()` in `CharlesHelper.cs` now only leaves the band
+under a topmost window, `LowerProcessWindows` touches only topmost windows, `visibleWindowHandles()` leaves the
+app window out, and `keepAppWindowOrdinary()` in `main.cjs` calls `setAlwaysOnTop(false)` on focus, blur and the
+guard tick (HWND_NOTOPMOST does nothing to a window that is not topmost). The window's minimum size is 480 × 360
+so every Snap layout and Snap Assist can take it.
+
 ### Sending a message
 `sendMessage()` in `src/renderer.ts` is the one way out. Called with no argument it takes the message
 box; with `{ text, attachments? }` (an edited bubble, a button on the content card) it leaves the box
@@ -599,8 +621,10 @@ item and leaves it on the array. A text file is read only as far as the room all
 With more than 24 pictures, `shownAttachments` in `main.cjs` stores smaller JPEG thumbnails, because they
 live in `charles-history.json`. `loadImages` gives each picture its share of `MAX_REQUEST_IMAGE_BYTES`.
 
-An extra instruction goes through `steer` with attachment ids. Outside content (`extras.untrusted`) is
-refused there, because a running turn has its tools: `steer.ts` keeps it in the queue for a turn of its own.
+An extra instruction is queued above the message box (`src/chat/steer.ts`) and goes out after the answer; "Hemen gönder"
+or Ctrl+Enter sends it at once, through `steer` with attachment ids for GPT and by stopping the answer for the others. Outside content (`extras.untrusted`) is
+refused there because a running turn has its tools. The queue sends one row at a time, leaving new drafts alone.
+Switching rooms invalidates pending timers. On stop or failure, unsent text and files return to the composer.
 
 ### Language
 `languageUI` in `src/settings/i18n.ts` watches the page. It reads only the nodes that changed, does
@@ -954,3 +978,16 @@ The download engine and its clipboard/island bridge are separate, under `app/mod
 `app/modules/host.cjs` routes calls; `module-preload.cjs` exposes a limited API. The module’s own
 setup notes live in its separate repository and in the Releases → Modules package. Tools are set up
 with `npm run setup:download`.
+
+### Moving a chat between computers (`app/ai/chat-transfer.cjs`, v1.1.0)
+"Dışarı aktar" (a chat's menu on the island and in the app window) writes a `.charles-chat` file where the user
+chooses (Windows' Save window): JSON with `format: 'charles-chat'`, `version: 1`, the chat as `savedEvents()` keeps
+it, and the pictures it names in `history-images` as base64. "Sohbeti içeri aktar" (an icon beside the chat search,
+and in the island's chat history header) reads one back as a NEW chat in plain chat mode: no project folder, no
+folder or project of the other computer. Every event is rebuilt from the kinds the history keeps; a picture is
+written only when its bytes are a picture of its type and hash to its name.
+
+### One neutral palette (v1.1.0)
+The Krem / Mavi choice of v1.0.2 is gone (`palette-boot.js`, `applyPalette()`, the select, `appearance.palette`).
+`00-tokens.css` keeps the `--cream*` names, now a near-white accent and white tints, for every window. Colours and
+an accent saved by older versions are not put on the page any more.

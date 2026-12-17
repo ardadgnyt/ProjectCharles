@@ -1786,8 +1786,8 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
   --sb-surface-hover: var(--cream-08);
   --sb-line: var(--cream-08);
   --sb-line-strong: var(--cream-12);
-  --sb-text: #f5eee5;
-  --sb-muted: #a69b8e;
+  --sb-text: #efefef;
+  --sb-muted: #9d9d9d;
   /* the accent: --sb-accent / -strong / -soft come from 5-design-system.css (tokens in 0-tokens.css) */
   /* acrylic */
   --ac-base: 5, 5, 5;
@@ -1951,9 +1951,9 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
    Görünüm: body[data-view="notch" | "shelf" | "chat"] (src/island/shelf.ts).
    ========================================================================== */
 :root {
-  --v10-ink: #f3eee7;
-  --v10-muted: #a29e98;
-  --v10-faint: #6f6c69;
+  --v10-ink: #efefef;
+  --v10-muted: #9f9f9f;
+  --v10-faint: #6d6d6d;
   --v10-edge: rgba(255, 255, 255, 0.075);
   --v10-edge-top: rgba(255, 255, 255, 0.12);
   --v10-glass: linear-gradient(180deg, rgba(255, 255, 255, 0.062), rgba(255, 255, 255, 0.028));
@@ -2002,7 +2002,7 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
   --h13-ink-dark: var(--cream-ink);
 }
 .mode-row .mode-seg-btn:hover:not(.on):not(:disabled) {
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
   background: rgba(255, 255, 255, 0.05);
 }
 .mode-row .mode-seg-btn.on {
@@ -2030,9 +2030,9 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
   padding: 5px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--r-lg);
-  background: #1a1917;
+  background: #191919;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
-  color: #f5eee5;
+  color: #efefef;
 }
 #text-menu button:hover:not(:disabled) {
   background: var(--cream-12);
@@ -2106,7 +2106,7 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
   --ch-rail: #030303;
   --ch-card: #0c0b0a;
   --ch-field: #131211;
-  --ch-field-hover: #1a1816;
+  --ch-field-hover: #181818;
   --ch-control: var(--cream-04);
   --ch-control-hover: var(--cream-12);
   --ch-scroll: var(--cream-18);
@@ -2149,7 +2149,7 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
 /* --- Links in the chat ---------------------------------------------------------------------------
    Cream on a cream bubble could not be read. One light grey on every message background. */
 :root {
-  --ch-link: #dcdad6;
+  --ch-link: #dadada;
   --ch-link-hover: #ffffff;
 }
 
@@ -2161,8 +2161,8 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
 
 /* ── from 55-v102.css ── */
 /* v1.0.3: readable disabled buttons across Cream and Blue palettes */
-button:disabled:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch),
-button[aria-disabled='true']:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch) {
+button:disabled:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch):not(#model-button):not(#effort-button),
+button[aria-disabled='true']:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch):not(#model-button):not(#effort-button) {
   background: var(--btn-disabled-bg);
   border-color: var(--btn-disabled-border);
   color: var(--btn-disabled-text);

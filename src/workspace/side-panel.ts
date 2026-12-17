@@ -126,12 +126,16 @@ export function sidePanel(d: SidePanelDeps) {
     return tabs.find((t) => t.id === active) || null;
   }
   function show() {
+    // v1.1.0: the change review column (review.ts) takes the same place; one at a time
+    const review = panel.parentElement?.querySelector<HTMLElement>(':scope > .ws-review-pane');
+    if (review) review.hidden = true;
     panel.hidden = false;
     panel.closest('.ws-chat-view')?.classList.add('with-panel');
   }
   function hide() {
     panel.hidden = true;
-    panel.closest('.ws-chat-view')?.classList.remove('with-panel');
+    const view = panel.closest('.ws-chat-view');
+    if (view && ![...view.querySelectorAll<HTMLElement>(':scope > .ws-panel')].some((p) => !p.hidden)) view.classList.remove('with-panel');
   }
   function toggle() {
     if (panel.hidden) {

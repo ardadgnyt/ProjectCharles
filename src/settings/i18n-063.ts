@@ -98,7 +98,6 @@ export const english063: Record<string, string> = {
   'Model seçimi': 'Model selection',
   Konuş: 'Talk',
   'Panel yüksekliği': 'Panel height',
-  'Proje klasörü seç': 'Choose project folder',
   'Proje klasörünü aç ↗': 'Open project folder ↗',
   'Bununla ne yapalım?': 'What should we do with this?',
   Özetle: 'Summarize',
@@ -192,8 +191,6 @@ export const english063: Record<string, string> = {
   'Önce hesap bağla': 'Connect an account first',
   'Yeni sohbet. Ne konuşalım?': 'New chat. What shall we talk about?',
   'Senin küçük kod arkadaşın.': 'Your little coding buddy.',
-  'Seçili projede kod yazılır. Codex izin istediğinde burada karar verirsin.':
-    'Code is written in the selected project. You decide here when Codex asks for permission.',
   'Örneğin: Bu projeye koyu tema ekle…': 'For example: Add a dark theme to this project…',
   'Bu sohbette terminal işlemi yok.': 'No terminal activity in this chat.',
   'Alan eklendi 📸 Ne sormak istersin?': 'Region added 📸 What would you like to ask?',
@@ -201,8 +198,6 @@ export const english063: Record<string, string> = {
   'GIF eklendi. Önizleme hareketlidir; Charles ilk kareyi inceleyecek.':
     'GIF added. The preview is animated; Charles will look at the first frame.',
   'GIF okunamadı.': 'The GIF could not be read.',
-  'Charles şu an meşgul. İş bitince e-postayı tekrar açabilirsin.':
-    'Charles is busy right now. You can open the email again when the task is done.',
   'Haftalık özetin hazır. Ayarlar → Haftalık özet.': 'Your weekly summary is ready. Settings → Weekly summary.',
   'Erişim seçimi sonraki mesajdan itibaren uygulanacak.': 'The access choice applies from the next message.',
   'Charles son kullandığın modelle açılacak.': 'Charles will open with the model you used last.',

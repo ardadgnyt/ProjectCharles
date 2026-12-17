@@ -232,8 +232,6 @@ window.bubble.onItems((data = {}) => {
   let { items, more, wa, language, words } = data;
   if (typeof language === 'string') lang = language;
   if (words && typeof words === 'object') WORDS = words;
-  if (data.palette !== undefined)
-    document.documentElement.dataset.palette = data.palette === 'blue' ? 'blue' : 'cream';
   for (const i of [...(items || []), ...(Array.isArray(wa) ? wa : [])]) if (closed(i)) window.bubble.dismiss(i.id);
   items = (items || []).filter((i) => !closed(i));
   wa = Array.isArray(wa) ? wa.filter((i) => !closed(i)) : [];

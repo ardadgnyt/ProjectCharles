@@ -643,8 +643,8 @@ main.island > .image-lightbox .image-lightbox-close {
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--r-xl);
-  background: #161513;
-  color: #f5eee5;
+  background: #151515;
+  color: #efefef;
 }
 #release-notes[open] {
   display: flex;

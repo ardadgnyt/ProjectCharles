@@ -97,6 +97,8 @@ export const ICONS: Record<string, string> = {
   panelRight: 'M3.5 5h17v14h-17zM14 5v14',
   github: 'M12 3.5a8.5 8.5 0 0 0-2.7 16.6c.4.1.6-.2.6-.4v-1.6c-2.4.5-2.9-1-2.9-1-.4-1-1-1.3-1-1.3-.8-.5.1-.5.1-.5.9.1 1.3.9 1.3.9.8 1.3 2 .9 2.5.7.1-.6.3-.9.6-1.1-1.9-.2-3.9-1-3.9-4.2 0-.9.3-1.7.9-2.3-.1-.2-.4-1.1.1-2.3 0 0 .7-.2 2.3.9a8 8 0 0 1 4.2 0c1.6-1.1 2.3-.9 2.3-.9.5 1.2.2 2.1.1 2.3.5.6.9 1.4.9 2.3 0 3.3-2 4-3.9 4.2.3.3.6.8.6 1.6v2.4c0 .2.2.5.6.4A8.5 8.5 0 0 0 12 3.5z',
   download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  // v1.1.0: a chat out to a file (export) and back in (import)
+  upload: 'M12 15V4M7 9l5-5 5 5M5 20h14',
   searchFile: 'M6 3.5h8l4 4v5M14 3.5v4h4M6 3.5v17h6M17 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19 19.5l1.8 1.8',
 };
 
@@ -126,7 +128,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 export function iconButton(name: string, label: string, onclick: () => void, cls = 'ws-icon'): HTMLButtonElement {
   const b = el('button', cls, icon(name));
   b.type = 'button';
-  b.title = label;
+  b.dataset.tip = label;
   b.setAttribute('aria-label', label);
   b.onclick = onclick;
   return b;

@@ -187,37 +187,6 @@ body.workspace #mini-music {
 .ws-titlebar input {
   -webkit-app-region: no-drag;
 }
-.ws-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.ws-brand-icon {
-  width: 30px;
-  height: 30px;
-  object-fit: contain;
-}
-.ws-brand strong {
-  font-size: var(--fs-a5);
-  font-weight: var(--fw-strong);
-  letter-spacing: -0.3px;
-}
-.ws-sep {
-  display: block;
-  width: 1px;
-  height: 20px;
-  margin: 0 6px;
-  background: var(--ws-line-2);
-}
-.ws-crumb {
-  color: var(--ws-muted);
-  font-size: var(--fs-a3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 420px;
-}
 .ws-title-actions {
   display: flex;
   align-items: center;
@@ -232,7 +201,7 @@ body.workspace #mini-music {
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
-  color: #c9c6c2;
+  color: #c6c6c6;
   cursor: pointer;
   transition: background 0.12s, color 0.12s;
 }
@@ -446,7 +415,7 @@ body.workspace #mini-music {
   border: 0 !important;
   background: transparent !important;
   padding: 0 !important;
-  color: #bcb8b3 !important;
+  color: #b9b9b9 !important;
   font-size: var(--fs-a3) !important;
   font-weight: var(--fw-strong) !important;
   cursor: pointer;
@@ -492,7 +461,7 @@ body.workspace #mini-music {
   flex: none;
   width: 18px;
   height: 18px;
-  color: #a9a6a2;
+  color: #a6a6a6;
 }
 .ws-row-main > svg.ws-chevron {
   width: 15px;
@@ -501,7 +470,7 @@ body.workspace #mini-music {
 }
 .ws-folder-icon {
   display: inline-grid;
-  color: #bdb9b4;
+  color: #bababa;
 }
 .ws-row-name {
   flex: 1;
@@ -676,7 +645,7 @@ body.workspace #mini-music {
 .ws-pill-state .ws-dot {
   width: 7px;
   height: 7px;
-  background: #66645f;
+  background: #646464;
   box-shadow: none;
 }
 .ws-pill-state.on .ws-dot {
@@ -951,7 +920,7 @@ body.workspace #mini-music {
 }
 .ws-mail-row:nth-child(3) .ws-avatar {
   background: #2a2a2e;
-  color: #e6e3df;
+  color: #e3e3e3;
 }
 .ws-avatar svg {
   width: 20px;
@@ -1394,10 +1363,10 @@ body.workspace #feed #welcome {
    margin above and below as on the sides */
 body.workspace #settings-panel[open] {
   position: fixed !important;
-  inset: env(titlebar-area-height, 52px) 0 0 !important;
+  inset: var(--pn-title-height) 0 0 !important;
   margin: auto !important;
   width: min(1100px, 92vw) !important;
-  height: min(780px, calc(100vh - env(titlebar-area-height, 52px) - 8vw)) !important;
+  height: min(780px, calc(100vh - var(--pn-title-height) - 8vw)) !important;
   max-width: none !important;
   max-height: none !important;
   display: grid !important;
@@ -1489,10 +1458,10 @@ body.workspace #settings-panel[open] .settings-page {
 /* the sessions dialog is not needed in the app window: the list is on the left */
 body.workspace #sessions-panel[open] {
   position: fixed !important;
-  inset: env(titlebar-area-height, 52px) 0 0 !important;
+  inset: var(--pn-title-height) 0 0 !important;
   margin: auto !important;
   width: min(640px, 90vw) !important;
-  height: min(640px, calc(100vh - env(titlebar-area-height, 52px) - 10vw)) !important;
+  height: min(640px, calc(100vh - var(--pn-title-height) - 10vw)) !important;
   transform: none !important;
 }
 /* resize edges */
@@ -2142,13 +2111,13 @@ body.workspace #sessions-panel[open] {
   user-select: none;
   cursor: default;
   padding: 0 14px 0 16px;
-  color: #5d5b58;
+  color: #5b5b5b;
   text-align: right;
   user-select: none;
 }
 .ws-code {
   padding-right: 24px;
-  color: #e6e3df;
+  color: #e3e3e3;
 }
 .ws-term {
   margin: 0;
@@ -2252,7 +2221,7 @@ body.workspace #sessions-panel[open] {
 #workspace .ws-edit-bar .ws-send {
   width: 38px;
   height: 38px;
-  background: #e8e6e3 !important;
+  background: #e6e6e6 !important;
   color: #1b1b1d !important;
 }
 /* v0.7.4: the search row under the panel toolbar */
@@ -2345,7 +2314,7 @@ body.workspace #sessions-panel[open] {
   display: grid;
   place-items: center;
   /* v1.0.0: the panels start below the title bar and its caption buttons */
-  padding: calc(env(titlebar-area-height, 52px) + 28px) 28px 28px;
+  padding: calc(var(--pn-title-height) + 28px) 28px 28px;
   background: rgba(4, 5, 7, 0);
   backdrop-filter: blur(0);
   transition: background 0.18s, backdrop-filter 0.18s;
@@ -2883,7 +2852,7 @@ body.workspace #sessions-panel[open] {
   outline-offset: 2px;
 }
 .ws-ht-icon {
-  color: #bdb9b4;
+  color: #bababa;
   transition: color 0.18s;
 }
 .ws-ht-icon svg {
@@ -3019,7 +2988,7 @@ body.workspace #sessions-panel[open] {
   position: absolute;
   top: 14px;
   right: 14px;
-  color: #8f8d8a;
+  color: #8d8d8d;
 }
 .ws-grip svg {
   width: 20px;
@@ -3152,9 +3121,9 @@ body.workspace #sessions-panel[open] {
   padding: 16px 16px 14px;
   border: 1px solid var(--cream-55);
   border-radius: var(--r-xl);
-  background: linear-gradient(180deg, #2a2420, #1b1918);
+  background: linear-gradient(180deg, #252525, #191919);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
-  color: #f3eee9;
+  color: #efefef;
   transform: translateX(-50%);
   animation: reminder-in 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.25);
 }
@@ -3177,7 +3146,7 @@ body.workspace #sessions-panel[open] {
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-rows: 52px 1fr;
+  grid-template-rows: var(--pn-title-height) minmax(0, 1fr);
   color: var(--ws-text);
   overflow: hidden;
   font-size: var(--fs-a3);
@@ -3187,7 +3156,6 @@ body.workspace #sessions-panel[open] {
   border-radius: 0;
 }
 #workspace .ws-win,
-#workspace .ws-title-actions > .ws-sep:last-of-type,
 #workspace .ws-edge {
   display: none !important;
 }
@@ -3201,9 +3169,9 @@ body.workspace #sessions-panel[open] {
   --ws-field: #121110;
   --ws-line: var(--cream-08);
   --ws-line-2: var(--cream-12);
-  --ws-text: #f6efe6;
-  --ws-body: #ddd4c9;
-  --ws-muted: #978c80;
+  --ws-text: #f0f0f0;
+  --ws-body: #d5d5d5;
+  --ws-muted: #8e8e8e;
   background: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--cream) 4%, #010101) 0%, var(--ws-bg) 55%) var(--ws-bg);
 }
 .ws-panel {
@@ -3689,7 +3657,7 @@ body.workspace #sessions-panel[open] {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #2a2522;
+  background: #262626;
   color: var(--danger-soft);
 }
 #workspace .ws-cmd-x svg {
@@ -3842,41 +3810,6 @@ body.workspace #sessions-panel[open] {
   margin: 0;
   overflow-wrap: anywhere;
 }
-/* ── "Şu an ne yapıyorum?" ───────────────────────────────────────────────── */
-.ws-work {
-  display: grid;
-  gap: 8px;
-  padding: 10px 18px 0;
-}
-.ws-now {
-  position: relative;
-  padding: 12px 14px 12px 16px;
-  border: 1px solid var(--cream-18);
-  border-radius: var(--r-lg);
-  background:
-    radial-gradient(120% 140% at 0% 0%, var(--cream-08), transparent 55%),
-    var(--ws-card);
-  overflow: hidden;
-  animation: ws-pop 0.25s ease;
-}
-.ws-now[hidden] {
-  display: none;
-}
-.ws-now::before {
-  /* a thin running line while Charles works */
-  content: '';
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--ws-accent), transparent);
-  background-size: 40% 100%;
-  background-repeat: no-repeat;
-  opacity: 0;
-}
-.ws-now[data-phase='running']::before {
-  opacity: 0.8;
-  animation: ws-run 1.6s linear infinite;
-}
 @keyframes ws-run {
   from {
     background-position: -40% 0;
@@ -3885,510 +3818,13 @@ body.workspace #sessions-panel[open] {
     background-position: 140% 0;
   }
 }
-.ws-now-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-}
-.ws-now-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--ws-accent);
-  box-shadow: 0 0 0 4px var(--cream-12);
-}
-.ws-now[data-phase='running'] .ws-now-dot {
-  animation: ws-breathe 1.4s ease-in-out infinite;
-}
-.ws-now.waiting .ws-now-dot {
-  background: var(--warn);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 18%, transparent);
-}
-.ws-now[data-phase='done'] .ws-now-dot {
-  background: var(--ws-green, var(--ok-strong));
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok-strong) 14%, transparent);
-}
-.ws-now[data-phase='stopped'] .ws-now-dot,
-.ws-now[data-phase='failed'] .ws-now-dot {
-  background: var(--danger);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 15%, transparent);
-}
 @keyframes ws-breathe {
   50% {
     transform: scale(0.7);
     opacity: 0.6;
   }
 }
-.ws-now-heading {
-  font-size: var(--fs-a3);
-}
-.ws-now-clock,
-.ws-now-eta {
-  color: var(--ws-muted);
-  font-size: var(--fs-a2);
-  font-variant-numeric: tabular-nums;
-}
-.ws-now-eta {
-  padding: 2px 8px;
-  border-radius: var(--r-pill);
-  background: var(--cream-12);
-  color: var(--ws-accent);
-}
-.ws-now-eta[hidden] {
-  display: none;
-}
-.ws-now-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-#workspace .ws-now-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 11px;
-  border: 1px solid var(--ws-line-2);
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--ws-body);
-  font-size: var(--fs-a2);
-  font-weight: var(--fw-strong);
-  cursor: pointer;
-}
-#workspace .ws-now-btn.danger:hover {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-}
-#workspace .ws-now-btn[hidden] {
-  display: none;
-}
-.ws-now-btn svg {
-  width: 14px;
-  height: 14px;
-}
-#workspace .ws-now-fold {
-  width: 30px;
-  height: 30px;
-}
-.ws-now-fold svg {
-  transition: transform 0.2s;
-}
-.ws-now:not(.folded) .ws-now-fold svg {
-  transform: rotate(180deg);
-}
-.ws-now-body {
-  display: grid;
-  gap: 8px;
-  padding: 8px 0 0 19px;
-}
-.ws-now.folded .ws-now-body {
-  display: none;
-}
-.ws-now-task {
-  margin: 0;
-  color: var(--ws-body);
-  font-size: var(--fs-a2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ws-now-task::before {
-  content: '“';
-  color: var(--ws-muted);
-}
-.ws-now-task::after {
-  content: '”';
-  color: var(--ws-muted);
-}
-.ws-now-task[hidden] {
-  display: none;
-}
-.ws-now-step {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.ws-now-step-label {
-  font-weight: var(--fw-strong);
-  font-size: var(--fs-a3);
-}
-.ws-now-step-detail {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 1px 7px;
-  border-radius: var(--r-sm);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--ws-muted);
-  font-size: var(--fs-a1);
-}
-.ws-now-step-detail[hidden] {
-  display: none;
-}
-.ws-now-step-count {
-  margin-left: auto;
-  color: var(--ws-muted);
-  white-space: nowrap;
-}
-.ws-now-steps {
-  display: flex;
-  gap: 4px;
-}
-.ws-now-steps[hidden] {
-  display: none;
-}
-.ws-now-steps i {
-  flex: 1;
-  height: 4px;
-  border-radius: var(--r-sm);
-  background: rgba(255, 255, 255, 0.08);
-}
-.ws-now-steps i.done {
-  background: var(--ws-accent);
-}
-.ws-now-steps i.now {
-  background: linear-gradient(90deg, var(--ws-accent), var(--cream-25));
-  animation: ws-breathe 1.4s ease-in-out infinite;
-}
-.ws-now-files {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.ws-now-files[hidden] {
-  display: none;
-}
-.ws-now-files > small {
-  color: var(--ws-muted);
-  margin-right: 2px;
-}
-#workspace .ws-now-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 200px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--ws-line-2);
-  border-radius: var(--r-md);
-  background: var(--ws-card-2);
-  color: var(--ws-body);
-  font-size: var(--fs-a1);
-  cursor: pointer;
-}
-.ws-now-file span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ws-now-file svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-.ws-now-wait {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--warn) 8%, transparent);
-  color: var(--warn-soft);
-  font-size: var(--fs-a2);
-}
-.ws-now-wait[hidden] {
-  display: none;
-}
-.ws-now-wait > svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.ws-now-steer {
-  display: flex;
-  gap: 8px;
-}
-.ws-now-steer[hidden] {
-  display: none;
-}
 /* ── work queue ─────────────────────────────────────────────────────────── */
-.ws-queue {
-  border: 1px solid var(--ws-line);
-  border-radius: var(--r-lg);
-  background: var(--ws-card);
-}
-#workspace .ws-q-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  height: 38px;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--ws-body);
-  cursor: pointer;
-}
-.ws-q-head > svg {
-  width: 16px;
-  height: 16px;
-  color: var(--ws-muted);
-}
-.ws-q-head > svg:last-child {
-  margin-left: auto;
-  transition: transform 0.2s;
-}
-.ws-queue.open .ws-q-head > svg:last-child {
-  transform: rotate(180deg);
-}
-.ws-q-head strong {
-  font-size: var(--fs-a2);
-}
-.ws-q-count {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--r-pill);
-  background: var(--ws-accent);
-  color: var(--ws-accent-ink);
-  font-size: var(--fs-a1);
-  font-weight: var(--fw-strong);
-  line-height: 20px;
-  text-align: center;
-  box-sizing: border-box;
-}
-.ws-q-count[hidden] {
-  display: none;
-}
-.ws-q-body {
-  display: grid;
-  gap: 10px;
-  padding: 0 12px 12px;
-  max-height: 44vh;
-  overflow-y: auto;
-}
-.ws-q-body[hidden] {
-  display: none;
-}
-.ws-q-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.ws-q-after-opt {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ws-muted);
-  font-size: var(--fs-a2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.ws-q-after-opt[hidden] {
-  display: none;
-}
-.ws-q-after-opt input {
-  accent-color: var(--ws-accent);
-}
-.ws-q-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ws-q-list > .ws-empty {
-  padding: 6px 2px;
-}
-.ws-q-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) auto 20px;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 8px 9px 10px;
-  border: 1px solid var(--ws-line);
-  border-radius: var(--r-lg);
-  background: var(--ws-card-2);
-  transition: border-color 0.15s, opacity 0.15s;
-}
-.ws-q-card[draggable='true'] {
-  cursor: grab;
-}
-.ws-q-card.dragging {
-  opacity: 0.35;
-}
-.ws-q-card.drop-before {
-  box-shadow: 0 -2px 0 var(--ws-accent);
-}
-.ws-q-card.drop-after {
-  box-shadow: 0 2px 0 var(--ws-accent);
-}
-.ws-q-card.running {
-  border-color: var(--cream-45);
-  background: var(--cream-08);
-}
-.ws-q-card.done {
-  opacity: 0.6;
-}
-.ws-q-num {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--ws-muted);
-  font-size: var(--fs-a1);
-  font-weight: var(--fw-strong);
-}
-.ws-q-card.running .ws-q-num {
-  background: var(--ws-accent);
-  color: var(--ws-accent-ink);
-}
-.ws-q-main {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.ws-q-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-a3);
-}
-.ws-q-card.done .ws-q-text {
-  text-decoration: line-through;
-  text-decoration-color: rgba(255, 255, 255, 0.3);
-}
-.ws-q-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-a1);
-}
-.ws-q-status {
-  padding: 1px 7px;
-  border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--ws-muted);
-  font-weight: var(--fw-strong);
-}
-.ws-q-status.running {
-  background: var(--cream-18);
-  color: var(--ws-accent);
-}
-.ws-q-status.done {
-  background: color-mix(in srgb, var(--ok-strong) 12%, transparent);
-  color: var(--ok);
-}
-.ws-q-status.failed,
-.ws-q-status.stopped {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger-soft);
-}
-.ws-q-status.blocked {
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  color: var(--warn);
-}
-.ws-q-dep {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ws-muted);
-}
-.ws-q-dep.wrong {
-  color: var(--warn);
-}
-.ws-q-dep svg {
-  width: 12px;
-  height: 12px;
-}
-.ws-q-actions {
-  display: flex;
-  gap: 2px;
-}
-#workspace .ws-q-actions .ws-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-sm);
-}
-.ws-q-grip {
-  color: var(--ws-muted);
-  opacity: 0.6;
-}
-.ws-q-grip svg {
-  width: 15px;
-  height: 15px;
-}
-.ws-q-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-#workspace .ws-q-foot .ws-link {
-  width: auto;
-  margin: 0;
-  padding: 0 !important;
-  border: 0 !important;
-  font-size: var(--fs-a2);
-}
-#workspace .ws-q-auto {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ws-body);
-  font-size: var(--fs-a2);
-  cursor: pointer;
-}
-.ws-q-auto i {
-  position: relative;
-  width: 30px;
-  height: 18px;
-  border-radius: var(--r-pill);
-  background: var(--switch-off-bg);
-  box-shadow: inset 0 0 0 1px var(--switch-off-border);
-  transition:
-    background-color 0.2s,
-    box-shadow 0.2s;
-}
-.ws-q-auto i::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--switch-off-knob);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
-  transition:
-    transform 0.2s,
-    background-color 0.2s;
-}
-.ws-q-auto.on i {
-  background: var(--switch-on-bg);
-  box-shadow:
-    inset 0 0 0 1px var(--switch-on-border),
-    0 0 0 1px var(--switch-on-glow);
-}
-.ws-q-auto.on:hover:not(:disabled) i {
-  background: var(--switch-on-hover);
-}
-.ws-q-auto.on i::after {
-  transform: translateX(12px);
-  background: var(--switch-on-knob);
-}
 /* ── change review ─────────────────────────────────────────────────────── */
 .ws-review-modal .ws-modal {
   width: min(1240px, 100%);
@@ -4707,119 +4143,9 @@ body.workspace.dropping .ws-ask {
   gap: 8px;
   padding: 8px 14px 0;
 }
-.ws-chat-view .ws-work > .ws-now {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 8px 10px 8px 12px;
-  border-radius: var(--r-lg);
-}
-.ws-chat-view .ws-work > .ws-queue {
-  flex: 0 0 300px;
-  min-width: 0;
-  border-radius: var(--r-lg);
-}
 /* nothing running: the queue alone takes the row */
-.ws-chat-view .ws-work:has(> .ws-now[hidden]) > .ws-queue {
-  flex: 1 1 auto;
-}
-.ws-chat-view .ws-now-head {
-  gap: 8px;
-  min-height: 28px;
-}
-.ws-chat-view .ws-now-heading {
-  font-size: var(--fs-a2);
-  white-space: nowrap;
-}
-.ws-chat-view .ws-now-clock,
-.ws-chat-view .ws-now-eta {
-  font-size: var(--fs-a1);
-}
-#workspace .ws-chat-view .ws-now-btn {
-  height: 26px;
-  padding: 0 8px;
-  gap: 5px;
-  border-radius: var(--r-sm);
-  font-size: var(--fs-a1);
-}
-#workspace .ws-chat-view .ws-now-fold {
-  width: 26px;
-  height: 26px;
-}
-.ws-chat-view .ws-now-body {
-  gap: 5px;
-  padding: 5px 0 0 17px;
-}
-.ws-chat-view .ws-now-task {
-  font-size: var(--fs-a1);
-}
-.ws-chat-view .ws-now-step-label {
-  font-size: var(--fs-a2);
-}
-.ws-chat-view .ws-now-steps i {
-  height: 3px;
-}
-#workspace .ws-chat-view .ws-now-file {
-  height: 22px;
-  padding: 0 7px;
-  font-size: var(--fs-a1);
-}
-.ws-chat-view .ws-now-wait {
-  padding: 5px 8px;
-  font-size: var(--fs-a1);
-}
-#workspace .ws-chat-view .ws-q-head {
-  height: 44px;
-  padding: 0 10px;
-}
-.ws-chat-view .ws-q-body {
-  gap: 7px;
-  padding: 0 8px 8px;
-  max-height: 210px;
-}
-.ws-chat-view .ws-q-form {
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.ws-chat-view .ws-q-form input:not([type='checkbox']) {
-  flex: 1 1 100%;
-  padding: 7px 10px;
-  font-size: var(--fs-a2);
-}
-.ws-chat-view .ws-q-after-opt {
-  font-size: var(--fs-a1);
-}
-.ws-chat-view .ws-q-card {
-  grid-template-columns: 22px minmax(0, 1fr) auto 14px;
-  gap: 7px;
-  padding: 6px 6px 6px 8px;
-  border-radius: var(--r-md);
-}
-.ws-chat-view .ws-q-num {
-  width: 20px;
-  height: 20px;
-  font-size: var(--fs-a1);
-}
-.ws-chat-view .ws-q-text {
-  font-size: var(--fs-a2);
-}
-#workspace .ws-chat-view .ws-q-actions .ws-icon {
-  width: 24px;
-  height: 24px;
-}
 /* the queue's head lines up with the work panel's head */
-.ws-chat-view .ws-q-head strong {
-  font-size: var(--fs-a2);
-}
-@container ws-chat (max-width: 700px) {
-  .ws-chat-view .ws-work {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .ws-chat-view .ws-work > .ws-queue {
-    flex: none;
-  }
 
-}
 /* a narrow window: one under the other again */
 /* ── v0.7.9: the chat starts at the top again ──────────────────────────────────
    v0.7.7 put the work strip between the chat head and the chat, but the chat view kept its
@@ -4832,9 +4158,6 @@ body.workspace.dropping .ws-ask {
 }
 .ws-chat-view > .ws-chat-head {
   grid-row: 1;
-}
-.ws-chat-view > .ws-work {
-  grid-row: 2;
 }
 .ws-chat-view > .ws-chat-body {
   grid-row: 3;
@@ -5146,14 +4469,6 @@ body.workspace .ws-chat-body #composer-bar #model-button {
 #workspace .ws-titlebar {
   min-width: 0;
 }
-#workspace .ws-brand {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-#workspace .ws-crumb {
-  min-width: 0;
-  flex: 1 1 auto;
-}
 #workspace .ws-title-actions {
   flex: none;
 }
@@ -5189,7 +4504,7 @@ body.workspace #workspace .ws-chat-body > .content {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr) minmax(0, 1.25fr);
   gap: 14px;
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .cp13-square {
@@ -5220,7 +4535,7 @@ body.workspace #workspace .ws-chat-body > .content {
   height: 92px;
   padding: 8px 12px;
   border-radius: var(--r-md);
-  color: #1b1712;
+  color: #181818;
   font-size: var(--fs-i3);
   font-weight: var(--fw-strong);
   box-shadow: 0 10px 26px -14px var(--picked, #000);
@@ -5228,7 +4543,7 @@ body.workspace #workspace .ws-chat-body > .content {
 /* (a shelf rule, kept in this file for the cascade) */
 .cp13-hint {
   font-size: var(--fs-i1);
-  color: var(--v10-faint, #6f6c69);
+  color: var(--v10-faint, #6d6d6d);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .cp13-row {
@@ -5248,7 +4563,7 @@ body.workspace #workspace .ws-chat-body > .content {
   font-size: var(--fs-i1);
   font-weight: var(--fw-strong);
   letter-spacing: 0.6px;
-  color: var(--v10-faint, #6f6c69);
+  color: var(--v10-faint, #6d6d6d);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .cp13-value {
@@ -5261,7 +4576,7 @@ body.workspace #workspace .ws-chat-body > .content {
   outline: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
   font: 600 12px/1 ui-monospace, 'Cascadia Mono', Consolas, monospace;
 }
 /* (a shelf rule, kept in this file for the cascade) */
@@ -5275,7 +4590,7 @@ body.workspace #workspace .ws-chat-body > .content {
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: #a9a49d;
+  color: #a5a5a5;
   cursor: pointer;
 }
 /* (a shelf rule, kept in this file for the cascade) */
@@ -5283,7 +4598,7 @@ body.workspace #workspace .ws-chat-body > .content {
   font-size: var(--fs-i1);
   font-weight: var(--fw-strong);
   letter-spacing: 0.9px;
-  color: var(--v10-faint, #6f6c69);
+  color: var(--v10-faint, #6d6d6d);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .cp13-clear {
@@ -5292,7 +4607,7 @@ body.workspace #workspace .ws-chat-body > .content {
   padding: 0 4px;
   border: 0;
   background: transparent;
-  color: #9d988f;
+  color: #989898;
   font: inherit;
   font-size: var(--fs-i2);
   cursor: pointer;
@@ -5300,7 +4615,7 @@ body.workspace #workspace .ws-chat-body > .content {
 /* (a shelf rule, kept in this file for the cascade) */
 .cp13-empty {
   font-size: var(--fs-i2);
-  color: var(--v10-faint, #6f6c69);
+  color: var(--v10-faint, #6d6d6d);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .cp13-screen {
@@ -5339,7 +4654,7 @@ body.workspace #workspace .ws-chat-body > .content {
   grid-template-columns: 132px minmax(0, 1fr) 150px;
   align-items: center;
   gap: 16px;
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-tab {
@@ -5349,7 +4664,7 @@ body.workspace #workspace .ws-chat-body > .content {
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: var(--r-pill);
   background: transparent;
-  color: #cfcac3;
+  color: #cbcbcb;
   font: inherit;
   font-size: var(--fs-i3);
   font-weight: var(--fw-strong);
@@ -5359,7 +4674,7 @@ body.workspace #workspace .ws-chat-body > .content {
 .tm13-ring-label {
   font-size: var(--fs-i2);
   font-weight: var(--fw-regular);
-  color: var(--v10-muted, #a29e98);
+  color: var(--v10-muted, #9f9f9f);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-ring-time {
@@ -5372,7 +4687,7 @@ body.workspace #workspace .ws-chat-body > .content {
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-ring-sub {
   font-size: var(--fs-i1);
-  color: var(--v10-muted, #a29e98);
+  color: var(--v10-muted, #9f9f9f);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-task {
@@ -5384,7 +4699,7 @@ body.workspace #workspace .ws-chat-body > .content {
   border: 1px solid rgba(255, 255, 255, 0.075);
   border-radius: var(--r-md);
   background: rgba(255, 255, 255, 0.025);
-  color: #cfcac3;
+  color: #cbcbcb;
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-task-input {
@@ -5397,7 +4712,7 @@ body.workspace #workspace .ws-chat-body > .content {
   outline: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
   font: inherit;
   font-size: var(--fs-i4);
   font-weight: var(--fw-strong);
@@ -5407,7 +4722,7 @@ body.workspace #workspace .ws-chat-body > .content {
 .tm13-key {
   flex: none;
   font-size: var(--fs-i2);
-  color: var(--v10-faint, #6f6c69);
+  color: var(--v10-faint, #6d6d6d);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-chip {
@@ -5417,7 +4732,7 @@ body.workspace #workspace .ws-chat-body > .content {
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: var(--r-pill);
   background: transparent;
-  color: #e3dfd8;
+  color: #dfdfdf;
   font: inherit;
   font-size: var(--fs-i3);
   font-weight: var(--fw-strong);
@@ -5427,7 +4742,7 @@ body.workspace #workspace .ws-chat-body > .content {
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-next {
   font-size: var(--fs-i2);
-  color: var(--v10-muted, #a29e98);
+  color: var(--v10-muted, #9f9f9f);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-lap-row {
@@ -5459,7 +4774,7 @@ body.workspace #workspace .ws-chat-body > .content {
 .tm13-reset {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: transparent;
-  color: #e3dfd8;
+  color: #dfdfdf;
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-go {
@@ -5474,7 +4789,7 @@ body.workspace #workspace .ws-chat-body > .content {
   justify-content: space-between;
   gap: 8px;
   font-size: var(--fs-i3);
-  color: #cfcac3;
+  color: #cbcbcb;
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-switch {
@@ -5605,7 +4920,7 @@ body.workspace #workspace .ws-chat-body > .content {
 }
 .ws-tools13 .ws-tool-body:empty::before {
   content: '…';
-  color: var(--v10-faint, #6f6c69);
+  color: var(--v10-faint, #6d6d6d);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .tm13-done-title {
@@ -5619,7 +4934,7 @@ body.workspace #workspace .ws-chat-body > .content {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--r-pill);
   background: transparent;
-  color: #e3dfd8;
+  color: #dfdfdf;
   font: inherit;
   font-size: var(--fs-i3);
   font-weight: var(--fw-strong);
@@ -5666,7 +4981,7 @@ body.workspace #workspace .ws-chat-body > .content {
   flex: none;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.07);
-  color: #8f8a84;
+  color: #8b8b8b;
   width: 27px;
   height: 27px;
   border-radius: var(--r-sm);
@@ -5681,7 +4996,7 @@ body.workspace #workspace .ws-chat-body > .content {
   appearance: textfield;
   -moz-appearance: textfield;
   caret-color: var(--v10-cream, var(--cream));
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
   background: transparent;
   box-shadow: none;
 }
@@ -5703,7 +5018,7 @@ body.workspace #workspace .ws-chat-body > .content {
 .ws-mail-row:nth-child(2) .ws-avatar,
 .ws-mail-row:nth-child(3) .ws-avatar {
   background: rgba(255, 255, 255, 0.07);
-  color: #e6e3df;
+  color: #e3e3e3;
 }
 /* the app window's play button matches the island's: a cream disc */
 #workspace .ws-play {
@@ -5928,7 +5243,7 @@ body.workspace .ws-chat-body #feed,
 }
 .ws-tools13 .conv-file-text strong {
   font-weight: var(--fw-strong);
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5942,7 +5257,7 @@ body.workspace .ws-chat-body #feed,
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 3px 8px;
-  color: #cfcbc5;
+  color: #cccccc;
   font-size: var(--fs-a1);
 }
 .ws-tools13 .conv-group {
@@ -5965,7 +5280,7 @@ body.workspace .ws-chat-body #feed,
 .ws-tools13 .conv-opt {
   display: flex;
   align-items: center;
-  color: #d8d4ce;
+  color: #d5d5d5;
   font-size: var(--fs-a1);
   gap: 5px;
 }
@@ -5978,7 +5293,7 @@ body.workspace .ws-chat-body #feed,
   border: 0;
   border-radius: var(--r-pill);
   background: transparent;
-  color: #bdb9b3;
+  color: #bababa;
   cursor: pointer;
   height: 20px;
   padding: 0 7px;
@@ -6009,7 +5324,7 @@ body.workspace .ws-chat-body #feed,
 .ws-tools13 .conv-ghost {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.03);
-  color: #d8d4ce;
+  color: #d5d5d5;
   height: 26px;
   font-size: var(--fs-a1);
   gap: 5px;
@@ -6055,7 +5370,7 @@ body.workspace .ws-chat-body #feed,
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--r-pill);
   background: rgba(255, 255, 255, 0.04);
-  color: #e6e2dc;
+  color: #e3e3e3;
   font-weight: var(--fw-strong);
   letter-spacing: 0.3px;
   cursor: pointer;
@@ -6282,7 +5597,7 @@ body.workspace .ws-chat-body #feed,
   border: 1.5px dashed rgba(255, 255, 255, 0.15);
   border-radius: var(--r-md);
   background: transparent;
-  color: #b9b4ad;
+  color: #b5b5b5;
   font: inherit;
   font-size: var(--fs-a1);
   cursor: pointer;
@@ -6303,7 +5618,7 @@ body.workspace .ws-chat-body #feed,
 .ws-tools13 .share-sheet.over .share-drop-area {
   border-color: var(--v10-cream);
   background: var(--cream-04);
-  color: var(--v10-ink, #f3eee7);
+  color: var(--v10-ink, #efefef);
 }
 .ws-tools13 .conv13 .conv-drop svg,
 .ws-tools13 .share-sheet .share-drop-area svg {
@@ -6436,7 +5751,7 @@ body.workspace .ws-chat-body #feed,
 .ws-tools13 .share-sheet {
   display: grid;
   width: 100%;
-  color: var(--v10-ink, #f4f3f0);
+  color: var(--v10-ink, #f3f3f3);
   line-height: 1.35;
   grid-template-columns: 206px minmax(0, 1fr);
   gap: 13px;
@@ -6580,7 +5895,7 @@ body.workspace .ws-chat-body #feed,
   border: 0;
   border-radius: var(--r-md);
   background: transparent;
-  color: #cfcac3;
+  color: #cbcbcb;
   font: inherit;
   font-size: var(--fs-a1);
   cursor: pointer;
@@ -6657,7 +5972,7 @@ body.workspace .image-lightbox {
   border: 0;
   border-radius: var(--r-pill);
   background: none;
-  color: rgba(245, 238, 229, 0.72);
+  color: rgba(239, 239, 239, 0.72);
   font: inherit;
   font-size: var(--fs-i3);
   white-space: nowrap;
@@ -6689,7 +6004,7 @@ body.workspace .image-lightbox {
   height: 28px;
   border-radius: var(--r-sm);
   background: rgba(255, 255, 255, 0.06);
-  color: rgba(245, 238, 229, 0.72);
+  color: rgba(239, 239, 239, 0.72);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .sm-name {
@@ -6701,7 +6016,7 @@ body.workspace .image-lightbox {
 .sm-sub {
   display: -webkit-box;
   overflow: hidden;
-  color: rgba(245, 238, 229, 0.55);
+  color: rgba(239, 239, 239, 0.55);
   font-size: var(--fs-i2);
   line-height: 1.3;
   -webkit-box-orient: vertical;
@@ -6712,13 +6027,13 @@ body.workspace .image-lightbox {
   max-width: 100%;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--r-sm);
-  background: #1a1917;
+  background: #191919;
   color: inherit;
   font-size: var(--fs-i2);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .sm-stat-label {
-  color: rgba(245, 238, 229, 0.55);
+  color: rgba(239, 239, 239, 0.55);
   font-size: var(--fs-i2);
 }
 /* (a shelf rule, kept in this file for the cascade) */
@@ -6731,7 +6046,7 @@ body.workspace .image-lightbox {
 /* (a shelf rule, kept in this file for the cascade) */
 .sm-axis,
 .sm-scope {
-  color: rgba(245, 238, 229, 0.45);
+  color: rgba(239, 239, 239, 0.45);
   font-size: var(--fs-i2);
 }
 /* (a shelf rule, kept in this file for the cascade) */
@@ -6739,7 +6054,7 @@ body.workspace .image-lightbox {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
-  color: rgba(245, 238, 229, 0.62);
+  color: rgba(239, 239, 239, 0.62);
   font-size: var(--fs-i3);
 }
 /* (a shelf rule, kept in this file for the cascade) */
@@ -6749,12 +6064,12 @@ body.workspace .image-lightbox {
   align-items: baseline;
   gap: 2px 14px;
   min-width: 0;
-  color: rgba(245, 238, 229, 0.6);
+  color: rgba(239, 239, 239, 0.6);
   font-size: var(--fs-i3);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .sm-top-title {
-  color: rgba(245, 238, 229, 0.55);
+  color: rgba(239, 239, 239, 0.55);
   font-size: var(--fs-i2);
 }
 /* (a base rule, kept in this file for the cascade) */
@@ -6783,7 +6098,7 @@ body.workspace .image-lightbox {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: rgba(245, 238, 229, 0.62);
+  color: rgba(239, 239, 239, 0.62);
   font-size: var(--fs-i2);
 }
 
@@ -6979,7 +6294,7 @@ body.workspace #settings-panel[open] #settings-categories button[aria-pressed='t
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.74);
-  color: #f5eee5;
+  color: #efefef;
   font-size: 0;
   line-height: 0;
 }
@@ -7116,10 +6431,10 @@ body.workspace #feed .message.user[data-ws-meta]::after {
 /* --- Sohbet | Proje in the app window: as on the island. The app window's general button colour won
    over the segment's own, so the chosen word was white on cream. */
 body.workspace .mode-row .mode-seg-btn {
-  color: #b3aea7 !important;
+  color: #afafaf !important;
 }
 body.workspace .mode-row .mode-seg-btn:hover:not(.on):not(:disabled) {
-  color: var(--v10-ink, #f3eee7) !important;
+  color: var(--v10-ink, #efefef) !important;
 }
 body.workspace .mode-row .mode-seg-btn.on,
 body.workspace .mode-row .mode-seg-btn.on:hover,
@@ -7131,10 +6446,9 @@ body.workspace .mode-row .mode-seg-btn:focus-visible {
   outline: 2px solid var(--sb-accent);
   outline-offset: 1px;
 }
-/* The picture view stands under the title bar: Windows draws its own buttons above the page, so a
-   view from the very top lay under them, along with its close button. 52px = titleBarOverlay height. */
+/* The close button must stay below the native caption buttons. */
 body.workspace .image-lightbox {
-  inset: 52px 0 0;
+  inset: var(--pn-title-height) 0 0;
 }
 
 /* ── from 42-v0926.css ── */
@@ -7146,7 +6460,7 @@ body.workspace .image-lightbox {
   margin: -2px 0 2px;
   font-size: var(--fs-i2);
   line-height: 1.4;
-  color: var(--sb-muted, #a9a39a);
+  color: var(--sb-muted, #a4a4a4);
   overflow-wrap: anywhere;
 }
 /* (a dialogs rule, kept in this file for the cascade) */
@@ -7177,7 +6491,7 @@ body.workspace .image-lightbox {
   padding: 3px 10px;
   border-radius: var(--r-md);
   background: rgba(8, 8, 10, 0.55);
-  color: var(--sb-muted, #c9c2b8);
+  color: var(--sb-muted, #c3c3c3);
   font-size: var(--fs-i2);
   line-height: 1.4;
   text-align: center;
@@ -7190,7 +6504,7 @@ body.workspace .image-lightbox {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--sb-muted, #a9a39a);
+  color: var(--sb-muted, #a4a4a4);
 }
 /* (a shelf rule, kept in this file for the cascade) */
 .conv-color {
@@ -7206,7 +6520,7 @@ body.workspace .image-lightbox {
   margin: 0;
   font-size: var(--fs-i2);
   line-height: 1.4;
-  color: var(--sb-muted, #a9a39a);
+  color: var(--sb-muted, #a4a4a4);
   overflow-wrap: anywhere;
 }
 /* (a shelf rule, kept in this file for the cascade) */
@@ -7640,9 +6954,6 @@ body.workspace #workspace .ws-chat-view .ws-work > .ws-queue:not(.open) {
   border-color: transparent;
   background: transparent;
 }
-body.workspace #workspace .ws-chat-view .ws-queue:not(.open) .ws-q-head {
-  height: 32px;
-}
 /* a narrow chat (side panel open, small window): the text gets its own line above the buttons,
    instead of being squeezed to nothing between the model and effort pickers */
 body.workspace .ws-chat-body {
@@ -7855,8 +7166,8 @@ body.workspace #workspace .ws-home-editbar .ws-home-reset svg {
 }
 /* ── dpanel: the release notes start below the title bar (its caption buttons), like Settings ─── */
 body.workspace #release-notes[open] {
-  inset: env(titlebar-area-height, 52px) 0 0;
-  max-height: min(560px, calc(100vh - env(titlebar-area-height, 52px) - 32px));
+  inset: var(--pn-title-height) 0 0;
+  max-height: min(560px, calc(100vh - var(--pn-title-height) - 32px));
 }
 
 /* ── from 52-v100-dchat.css ── */
@@ -7938,12 +7249,6 @@ body.workspace #subagents-island,
 body:not(.workspace) #subagents-panel {
   display: none !important;
 }
-body.workspace #workspace .ws-chat-view .ws-work {
-  flex-wrap: wrap;
-}
-body.workspace #workspace .ws-chat-view .ws-work:has(> #subagents-panel > .sa-view:not([hidden])) {
-  display: flex;
-}
 body.workspace #workspace #subagents-panel {
   position: relative;
   z-index: 25;
@@ -8024,8 +7329,8 @@ body.workspace #workspace .sa-card-panel .sa-model-pill {
 body.workspace #workspace .sa-card-panel .sa-last-action {
   font-size: var(--fs-a1);
 }
-body.workspace #workspace button:disabled:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.ws-icon):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch),
-body.workspace #workspace button[aria-disabled='true']:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.ws-icon):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch) {
+body.workspace #workspace button:disabled:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.ws-icon):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch):not(#model-button):not(#effort-button),
+body.workspace #workspace button[aria-disabled='true']:not(.primary):not(.ws-primary):not(.icon):not(.icon-btn):not(.ws-icon):not(.slime-swatch):not([role='switch']):not(.share-switch):not(.tm13-switch):not(#model-button):not(#effort-button) {
   background: var(--btn-disabled-bg) !important;
   border-color: var(--btn-disabled-border) !important;
   color: var(--btn-disabled-text) !important;
@@ -8071,4 +7376,106 @@ body.workspace .cs-option-meta {
   body.workspace .ws-chat-body #composer .attachment-card-audio .attachment-remove {
     left: 96px;
   }
+}
+
+/* ── v1.0.10: panel-mode model/effort picker (no stray box; floating portal above all columns) ── */
+body.workspace .ws-chat-body #composer .model-picker,
+body.workspace .ws-chat-body #composer .effort-picker,
+body.workspace .ws-chat-body #composer .model-picker:hover,
+body.workspace .ws-chat-body #composer .effort-picker:hover,
+body.workspace .ws-chat-body #composer .model-picker:focus-within,
+body.workspace .ws-chat-body #composer .effort-picker:focus-within {
+  border: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+body.workspace .ws-chat-body #composer #model-button,
+body.workspace .ws-chat-body #composer #effort-button,
+body.workspace .ws-chat-body #composer #model-button:hover,
+body.workspace .ws-chat-body #composer #effort-button:hover,
+body.workspace .ws-chat-body #composer #model-button:focus,
+body.workspace .ws-chat-body #composer #effort-button:focus,
+body.workspace .ws-chat-body #composer #model-button:disabled,
+body.workspace .ws-chat-body #composer #effort-button:disabled {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+body.workspace .ws-chat-body #composer #model-button:disabled,
+body.workspace .ws-chat-body #composer #effort-button:disabled {
+  color: var(--btn-disabled-text) !important;
+  opacity: 0.72;
+  cursor: default;
+}
+body.workspace.keyboard-nav .ws-chat-body #composer #model-button:focus-visible,
+body.workspace.keyboard-nav .ws-chat-body #composer #effort-button:focus-visible {
+  outline: 1.5px solid var(--cream-45, var(--accent)) !important;
+  outline-offset: 1px;
+  border-radius: var(--r-sm);
+}
+#model-menu.ws-floating,
+#model-submenu.ws-floating,
+#effort-menu.ws-floating {
+  position: fixed;
+  z-index: 260;
+  box-sizing: border-box;
+  border: 1px solid var(--ws-line-2, #ffffff18);
+  border-radius: var(--r-lg);
+  background: var(--panel-surface, #1a1a1ef5);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  scrollbar-width: thin;
+}
+#model-submenu.ws-floating {
+  z-index: 261;
+}
+#model-menu.ws-floating button,
+#model-submenu.ws-floating button,
+#effort-menu.ws-floating button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: #c6cbd4;
+  font-size: var(--fs-a2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+#model-menu.ws-floating button[data-provider] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#model-menu.ws-floating button[data-provider] i {
+  font-style: normal;
+  color: #777f8b;
+  font-size: var(--fs-i4);
+  line-height: 1;
+}
+#model-menu.ws-floating button[data-provider].open,
+#model-menu.ws-floating button:hover,
+#model-menu.ws-floating button:focus,
+#model-submenu.ws-floating button:hover,
+#model-submenu.ws-floating button:focus,
+#effort-menu.ws-floating button:hover:not(:disabled),
+#effort-menu.ws-floating button:focus {
+  background: #ffffff0d;
+  color: #e6e7eb;
+  outline: none;
+}
+#model-menu.ws-floating button[aria-selected='true'],
+#model-submenu.ws-floating button[aria-selected='true'],
+#effort-menu.ws-floating button[aria-selected='true'] {
+  background: var(--cream-08);
+  color: var(--accent);
 }

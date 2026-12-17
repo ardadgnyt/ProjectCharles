@@ -1852,7 +1852,7 @@ body.workspace #feed .message {
 }
 .wa-card .wa-replies summary {
   cursor: pointer;
-  color: #d9d6d2;
+  color: #d6d6d6;
   font-size: var(--fs-i3);
 }
 .wa-card .wa-replies-text {
@@ -1894,7 +1894,7 @@ body.workspace #feed .message {
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
-  color: #e6e3df !important;
+  color: #e3e3e3 !important;
   font-size: var(--fs-i4) !important;
   text-align: left;
 }
@@ -1914,7 +1914,7 @@ body.workspace #feed .message {
   text-align: center;
 }
 .wa-card .wa-chevron {
-  color: #8f8d8a;
+  color: #8d8d8d;
   font-size: var(--fs-i5);
   transition: transform 0.15s;
 }
@@ -1971,7 +1971,7 @@ body.workspace #feed .message {
   border: 0 !important;
   border-radius: var(--r-sm) !important;
   background: transparent !important;
-  color: #8f8d8a !important;
+  color: #8d8d8d !important;
   box-shadow: none !important;
 }
 .wa-card button.wa-remove:hover {
@@ -2036,7 +2036,7 @@ body.workspace #feed .message {
   margin-top: 4px;
 }
 #settings-panel .update-notes.markdown strong {
-  color: #f3eee7;
+  color: #efefef;
 }
 #settings-panel .update-notes.markdown code {
   padding: 1px 5px;
@@ -2182,7 +2182,7 @@ body.workspace .ws-chat-body #effort-button {
 /* (a chat rule, kept in this file for the cascade) */
 #composer .attachment-remove:hover {
   background: var(--sb-danger);
-  color: #1b0c09;
+  color: #101010;
 }
 
 /* ── from 39-v0923.css ── */
@@ -2269,7 +2269,7 @@ body.keyboard-nav #pet:focus-visible {
   border-bottom-width: 2px;
   border-radius: var(--r-sm);
   background: var(--ch-field, #151517);
-  color: var(--sb-text, #f2efe9);
+  color: var(--sb-text, #efefef);
   font: 600 11px/1.3 'Cascadia Mono', Consolas, monospace;
   text-align: center;
   white-space: nowrap;
@@ -2278,7 +2278,7 @@ body.keyboard-nav #pet:focus-visible {
 .shortcut-keys .shortcut-none {
   flex: none;
   font-size: var(--fs-i2);
-  color: var(--sb-muted, #a9a39a);
+  color: var(--sb-muted, #a4a4a4);
 }
 .shortcut-keys.invalid kbd,
 #settings-panel .shortcut-conflict .shortcut-keys kbd {
@@ -2361,7 +2361,7 @@ body.keyboard-nav #pet:focus-visible {
 #settings-panel .access-mode-note b {
   display: block;
   margin-bottom: 1px;
-  color: var(--sb-text, #e9e6e2);
+  color: var(--sb-text, #e6e6e6);
   font-weight: var(--fw-strong);
 }
 /* ── WhatsApp: no card inside the card; one state line ──────────────────────────────── */
@@ -2385,7 +2385,7 @@ body.keyboard-nav #pet:focus-visible {
   background: #6b6b75;
 }
 #settings-panel .wa-card .wa-state[data-state='on'] {
-  color: var(--sb-text, #e9e6e2);
+  color: var(--sb-text, #e6e6e6);
 }
 #settings-panel .wa-card .wa-state[data-state='on'] .wa-dot {
   background: var(--wa, #25d366);
@@ -2415,7 +2415,7 @@ body.keyboard-nav #pet:focus-visible {
 #settings-panel .wa-card .wa-chevron {
   display: inline-grid;
   place-items: center;
-  color: #8f8d8a;
+  color: #8d8d8d;
 }
 #settings-panel .wa-card .wa-people-icon svg,
 #settings-panel .wa-card .wa-chevron svg {

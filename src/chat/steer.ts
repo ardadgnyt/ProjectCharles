@@ -1,14 +1,12 @@
-// v0.7.0: extra instructions while the AI is still working (like Claude).
-// Type while the answer is running and press Enter or Ctrl+Enter:
-//  • GPT (Codex) receives it right away inside the running turn (turn/steer);
-//  • Claude, Gemini and Cursor answer in one go, so the message waits in a small queue above
-//    the message box and is sent as soon as the current answer is finished.
-// Queued messages can be removed with ×, or pulled back into the box with a click.
-// v0.7.1 SpecialBeta: "Şimdi" on a queued message stops the running answer and sends the
-// message right away (a real interruption for Claude, Gemini and Cursor too). A message
-// written while the request is still being sent is queued instead of being dropped.
-// v0.9.24: the box's files and photos go with it. GPT gets them in the running turn; a queued
-// instruction keeps them and they return to the box when it goes out or is pulled back.
+// v0.7.0: extra instructions while the AI is still working.
+// v1.1.0: as in the Claude Code, Codex and Antigravity apps. A message written while Charles works
+// goes into a short queue right above the message box (Enter) and is sent when the answer is done.
+// Each queued row has "Hemen gönder" (send it now), edit (back into the box) and remove.
+//  • GPT (Codex) takes "Hemen gönder" inside the running turn (turn/steer), without stopping it;
+//  • Claude, Gemini, Cursor and the others answer in one go: "Hemen gönder" stops the answer and
+//    sends the message right away.
+// Ctrl+Enter in the box is "Hemen gönder" for what is typed. Files and photos in the box go with the
+// message; a queued message keeps them and they return to the box when it goes out or is edited.
 
 import { icon } from '../workspace/icons';
 
@@ -28,121 +26,163 @@ export type SteerDeps = {
   tooLong?: (names?: string[]) => void;
   notice: (s: string) => void;
   t: (s: string) => string;
-  /** Is an answer running right now (for the "Şimdi" button)? */
+  /** Is an answer running right now (for "Hemen gönder")? */
   running?: () => boolean;
-  feed?: HTMLElement;
   /** Stops the running answer. */
   interrupt?: () => Promise<void>;
+  /** Called if a GPT mid-turn steer fails because the turn just ended. */
+  onTurnEnded?: () => void;
 };
 
 export function steerUI(d: SteerDeps) {
   const box = document.createElement('div');
   box.id = 'steer-queue';
+  box.className = 'steer-queue';
   box.hidden = true;
   box.setAttribute('aria-live', 'polite');
-  if (d.feed) {
-    box.className = 'steer-pending';
-    d.feed.append(box);
-    new MutationObserver(() => {
-      if (queue.length && d.feed!.lastElementChild !== box) d.feed!.append(box);
-    }).observe(d.feed, { childList: true });
-  } else d.composer.insertBefore(box, d.bar);
-  const queue: Held[] = [];
+  box.setAttribute('aria-label', 'Sıradaki mesajlar');
+  d.composer.insertBefore(box, d.bar);
+  const parked = new Map<string, Held[]>();
+  let room = '';
+  let queue: Held[] = [];
+  let priority: Held | undefined;
+  let steering = false;
+  function switchTo(id: string) {
+    if (id !== room) {
+      if (room && queue.length) parked.set(room, queue);
+      queue = parked.get(id) || [];
+      parked.delete(id);
+      room = id;
+      interjecting = false;
+      steering = false;
+      priority = undefined;
+    }
+    paint();
+  }
   const steerTo = (text: string, files: SteerFile[]) => (files.length ? d.api.steer(text, files.map((f) => f.id)) : d.api.steer(text));
   const together = () => {
     const items = queue.splice(0);
     return { text: items.map((i) => i.text).join('\n\n'), files: items.flatMap((i) => i.files) };
   };
   let interjecting = false;
+  const button = (cls: string, label: string, content: Node | string) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.setAttribute('aria-label', label);
+    b.append(content);
+    return b;
+  };
 
   function paint() {
     box.replaceChildren();
     box.hidden = !queue.length;
-    if (d.feed && queue.length && d.feed.lastElementChild !== box) d.feed.append(box);
+    if (!queue.length) return;
+    const head = document.createElement('div');
+    head.className = 'steer-head';
+    head.textContent = d.t('Sırada · iş bitince gönderilecek');
+    box.append(head);
     queue.forEach(({ text, files }, i) => {
       const item = document.createElement('div');
       item.className = 'steer-item';
-      const tag = document.createElement('span');
-      tag.className = 'steer-tag';
-      tag.textContent = d.t(d.feed ? 'Ek talimat · sırada' : 'Sırada');
-      const body = document.createElement('button');
-      body.type = 'button';
+      const body = document.createElement('span');
       body.className = 'steer-text';
+      body.setAttribute('translate', 'no');
       body.textContent = text;
-      // v1.0.0: the number of files with the file icon (it was a paperclip emoji)
+      item.append(body);
+      // the number of files with the file icon
       if (files.length) {
         const count = document.createElement('span');
         count.className = 'steer-files';
         count.append(icon('file'), String(files.length));
         count.setAttribute('aria-label', d.t('{n} dosya').replace('{n}', String(files.length)));
-        body.append(count);
+        item.append(count);
       }
-      body.setAttribute('aria-description', d.t('Düzenlemek için tıkla'));
-      body.onclick = () => {
+      if (d.running?.() && !interjecting && !steering) {
+        const now = button('steer-now', d.t('Hemen gönder'), d.t('Hemen gönder'));
+        now.setAttribute('aria-description', d.t(d.external() ? 'Yanıtı durdur ve bunu hemen gönder' : 'Yanıtı beklemeden şimdi gönder'));
+        now.onclick = () => {
+          now.disabled = true;
+          void sendNow(i);
+        };
+        item.append(now);
+      }
+      const edit = button('steer-icon', d.t('Düzenle'), icon('pencil'));
+      edit.onclick = () => {
         queue.splice(i, 1);
         d.prompt.value = d.prompt.value ? d.prompt.value + '\n' + text : text;
+        d.prompt.dispatchEvent(new Event('input'));
         if (files.length) d.restore(files);
         d.prompt.focus();
         paint();
       };
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'steer-remove';
-      remove.textContent = '×';
-      remove.setAttribute('aria-label', d.t('Sıradan çıkar'));
+      const remove = button('steer-icon', d.t('Sıradan çıkar'), icon('x'));
       remove.onclick = () => {
         queue.splice(i, 1);
         paint();
       };
-      item.append(tag, body);
-      if (d.running?.() && d.interrupt) {
-        const now = document.createElement('button');
-        now.type = 'button';
-        now.className = 'steer-now';
-        now.textContent = d.t('Şimdi');
-        // v1.0.0: the hint is a description, not a title (titles become names: ui/no-native-tooltips.ts)
-        now.setAttribute('aria-description', d.t('Yanıtı durdur ve bunu hemen gönder'));
-        now.onclick = () => {
-          interjecting = true;
-          now.disabled = true;
-          void d.interrupt!().catch((e: Error) => {
-            interjecting = false;
-            now.disabled = false;
-            d.notice(e.message);
-          });
-        };
-        item.append(now);
-      }
-      item.append(remove);
+      item.append(edit, remove);
       box.append(item);
     });
   }
 
-  /** Sends text as an extra instruction to the running answer. */
-  async function send(text: string, files: SteerFile[] = []) {
+  /** "Hemen gönder" on the queued message at `i`. */
+  async function sendNow(i: number) {
+    const held = queue[i];
+    if (!held || interjecting || steering) return;
+    const owner = queue;
+    const ownerId = room;
+    if (!d.running?.()) return paint();
+    if (!d.external()) {
+      steering = true;
+      queue.splice(i, 1);
+      paint();
+      try {
+        const result = await steerTo(held.text, held.files);
+        if (owner !== queue) return;
+        steering = false;
+        d.shown(held.text, held.files);
+        d.tooLong?.(result?.cut);
+        paint();
+      } catch {
+        // the turn may have just ended or the server refused it: it waits for the next turn
+        owner.splice(Math.min(i, owner.length), 0, held);
+        if (owner !== queue) {
+          parked.set(ownerId, owner);
+          return;
+        }
+        steering = false;
+        if (!d.running?.()) {
+          if (d.onTurnEnded) d.onTurnEnded();
+          else restoreDraft();
+        } else paint();
+      }
+      return;
+    }
+    // the others answer in one go: stop the answer; this message goes first when it has stopped
+    priority = held;
+    interjecting = true;
+    paint();
+    try {
+      await d.interrupt!();
+    } catch (e) {
+      if (owner !== queue) return;
+      priority = undefined;
+      interjecting = false;
+      d.notice((e as Error).message);
+    }
+    paint();
+  }
+
+  /** A message written while an answer runs: queued; `now` (Ctrl+Enter) sends it at once. */
+  async function send(text: string, files: SteerFile[] = [], now = false) {
     text = text.trim() || (files.length ? d.t('Eklediğim dosyalara da bak.') : '');
     if (!text) return;
     d.prompt.value = '';
     d.prompt.dispatchEvent(new Event('input'));
-    if (!d.external()) {
-      try {
-        const result = await steerTo(text, files);
-        d.shown(text, files);
-        d.tooLong?.(result?.cut);
-        return;
-      } catch {
-        // the turn may have just ended or the server refused it: keep it for the next turn
-      }
-    }
     queue.push({ text, files });
     paint();
-    d.notice(
-      d.t(
-        d.external()
-          ? 'Ek talimat sıraya alındı; yanıt bitince gönderilecek. Hemen göndermek için “Şimdi”ye bas.'
-          : 'Ek talimat şu an iletilemedi; yanıt bitince gönderilecek.',
-      ),
-    );
+    if (now) await sendNow(queue.length - 1);
   }
 
   /** Keeps text for after the current request (used while a message is still being sent). */
@@ -155,25 +195,14 @@ export function steerUI(d: SteerDeps) {
     paint();
   }
 
-  /** A turn just started: GPT gets the messages held while sending as real extra instructions. */
+  /** A turn just started: the rows get their "Hemen gönder". */
   async function started() {
     paint();
-    if (d.external() || !queue.length) return;
-    const held = together();
-    paint();
-    try {
-      const result = await steerTo(held.text, held.files);
-      d.shown(held.text, held.files);
-      d.tooLong?.(result?.cut);
-    } catch {
-      queue.unshift(held);
-      paint();
-    }
   }
 
-  /** True once after "Şimdi" stopped the answer: the queue should go out right away. */
+  /** True once after "Hemen gönder" stopped the answer: the queue should go out right away. */
   function takeInterjection() {
-    const was = interjecting;
+    const was = interjecting && !!priority && queue.includes(priority);
     interjecting = false;
     return was;
   }
@@ -186,10 +215,55 @@ export function steerUI(d: SteerDeps) {
     paint();
     return text;
   }
+  // Do not borrow files or text from the unsent draft when advancing the queue.
+  function next() {
+    const index = priority ? queue.indexOf(priority) : 0;
+    priority = undefined;
+    if (index < 0 || !queue.length) return;
+    const [held] = queue.splice(index, 1);
+    paint();
+    return held;
+  }
+  function restoreDraft(first?: Held) {
+    priority = undefined;
+    interjecting = false;
+    if (first) queue.unshift(first);
+    const text = take();
+    if (!text) return;
+    d.prompt.value = [d.prompt.value, text].filter(Boolean).join('\n\n');
+    d.prompt.dispatchEvent(new Event('input'));
+  }
+  function parkBack(roomId: string, held: Held) {
+    if (!held) return;
+    if (roomId === room) {
+      restoreDraft(held);
+      return;
+    }
+    if (!roomId) return;
+    const list = parked.get(roomId) || [];
+    list.unshift(held);
+    parked.set(roomId, list);
+  }
   function clear() {
     queue.length = 0;
+    priority = undefined;
     interjecting = false;
+    steering = false;
     paint();
   }
-  return { send, hold, take, clear, paint, started, takeInterjection, size: () => queue.length };
+  return {
+    send,
+    hold,
+    take,
+    next,
+    restoreDraft,
+    parkBack,
+    switchTo,
+    clear,
+    paint,
+    started,
+    takeInterjection,
+    currentRoom: () => room,
+    size: () => queue.length,
+  };
 }

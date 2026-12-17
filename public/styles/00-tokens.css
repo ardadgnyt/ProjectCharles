@@ -4,12 +4,14 @@
    The design-system variables (--sb-*, in 01-base.css) and the older families (--ws-*, --ac-*,
    --ch-*, --v10-*, --h13-*) read these; stylesheets use the tokens, not colour literals. */
 :root {
-  /* the accent: one cream, a lighter step for hover / pressed, the text that sits on a cream fill */
-  --cream: #edc9a9;
-  --cream-strong: color-mix(in srgb, var(--cream), #fff 35%);
-  --cream-ink: #1b1712;
-  --cream-deep: color-mix(in srgb, var(--cream) 88%, #000);
-  /* cream over the dark surfaces: hairlines and tints (02-12), borders and fills (18-45), text (55-85) */
+  /* the accent. v1.1.0: a near-white on neutral greys, on the island and in the app window alike (it was a
+     cream, with a Blue choice in Settings; the names stay so the stylesheets keep reading them). A lighter
+     step for hover / pressed, the text that sits on an accent fill */
+  --cream: #e8e8e8;
+  --cream-strong: #ffffff;
+  --cream-ink: #111111;
+  --cream-deep: #cfcfcf;
+  /* the accent over the dark surfaces: hairlines and tints (02-12), borders and fills (18-45), text (55-85) */
   --cream-02: color-mix(in srgb, var(--cream) 2%, transparent);
   --cream-04: color-mix(in srgb, var(--cream) 4%, transparent);
   --cream-08: color-mix(in srgb, var(--cream) 8%, transparent);
@@ -58,63 +60,24 @@
   --fw-regular: 400;
   --fw-strong: 600;
 
-  /* switches (v1.0.2): off, on (rich warm amber-cream with clear track/knob contrast), hover, glow, disabled */
-  --switch-off-bg: #262320;
-  --switch-off-border: rgba(255, 255, 255, 0.18);
-  --switch-off-knob: #c9c2b8;
-  --switch-on-bg: #e09f67;
-  --switch-on-border: #f2be8f;
-  --switch-on-knob: #1a120b;
-  --switch-on-hover: #eaad76;
-  --switch-on-glow: rgba(224, 159, 103, 0.28);
+  /* switches (v1.0.2; neutral in v1.1.0): off, on (white track, dark knob), hover, glow, disabled */
+  --switch-off-bg: #2a2a2a;
+  --switch-off-border: rgba(255, 255, 255, 0.16);
+  --switch-off-knob: #bdbdbd;
+  --switch-on-bg: #e8e8e8;
+  --switch-on-border: #ffffff;
+  --switch-on-knob: #141414;
+  --switch-on-hover: #f5f5f5;
+  --switch-on-glow: transparent;
   --switch-disabled-opacity: 0.45;
 
   /* disabled buttons (v1.0.3): high-contrast readable disabled states without compounded opacity */
-  --btn-disabled-bg: #171614;
-  --btn-disabled-border: rgba(237, 201, 169, 0.14);
-  --btn-disabled-text: #9e9488;
-  --btn-primary-disabled-bg: #2a231d;
-  --btn-primary-disabled-border: rgba(237, 201, 169, 0.24);
-  --btn-primary-disabled-text: #c2ad96;
-}
-
-/* v1.0.2: alternative Blue palette (Mavi). Replaces the cream accent family, user bubble tokens and
-   switch tokens with a readable sky/cobalt blue suited to Charles's dark surfaces; status colours
-   (--ok, --danger, --warn) keep their meaning. */
-:root[data-palette="blue"] {
-  --cream: #7cb8ff;
-  --cream-strong: color-mix(in srgb, var(--cream), #fff 35%);
-  --cream-ink: #0a1422;
-  --cream-deep: color-mix(in srgb, var(--cream) 88%, #000);
-  --cream-02: color-mix(in srgb, var(--cream) 2%, transparent);
-  --cream-04: color-mix(in srgb, var(--cream) 4%, transparent);
-  --cream-08: color-mix(in srgb, var(--cream) 8%, transparent);
-  --cream-12: color-mix(in srgb, var(--cream) 12%, transparent);
-  --cream-18: color-mix(in srgb, var(--cream) 18%, transparent);
-  --cream-25: color-mix(in srgb, var(--cream) 25%, transparent);
-  --cream-35: color-mix(in srgb, var(--cream) 35%, transparent);
-  --cream-45: color-mix(in srgb, var(--cream) 45%, transparent);
-  --cream-55: color-mix(in srgb, var(--cream) 55%, transparent);
-  --cream-70: color-mix(in srgb, var(--cream) 70%, transparent);
-  --cream-85: color-mix(in srgb, var(--cream) 85%, transparent);
-  --ch-bubble: linear-gradient(180deg, var(--cream-18), var(--cream-12)), rgba(10, 18, 30, 0.55);
-  --ch-bubble-line: var(--cream-25);
-  --ch-bubble-top: var(--cream-35);
-  --switch-off-bg: #1e242d;
-  --switch-off-border: rgba(190, 218, 255, 0.2);
-  --switch-off-knob: #bcc7d6;
-  --switch-on-bg: #5da4f5;
-  --switch-on-border: #8bc2ff;
-  --switch-on-knob: #0a1524;
-  --switch-on-hover: #74b3fa;
-  --switch-on-glow: rgba(93, 164, 245, 0.3);
-  --switch-disabled-opacity: 0.45;
-  --btn-disabled-bg: #151b24;
-  --btn-disabled-border: rgba(190, 218, 255, 0.16);
-  --btn-disabled-text: #8fa3bc;
-  --btn-primary-disabled-bg: #1d293a;
-  --btn-primary-disabled-border: rgba(124, 184, 255, 0.22);
-  --btn-primary-disabled-text: #9cb5d4;
+  --btn-disabled-bg: #1a1a1a;
+  --btn-disabled-border: rgba(255, 255, 255, 0.08);
+  --btn-disabled-text: #8a8a8a;
+  --btn-primary-disabled-bg: #2a2a2a;
+  --btn-primary-disabled-border: rgba(255, 255, 255, 0.1);
+  --btn-primary-disabled-text: #9a9a9a;
 }
 
 /* The app window shows parts written for the island too (Settings, the message box's model line, the
@@ -145,4 +108,49 @@ body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plu
   --fs-i2: 13.5px;
   --fs-i3: 13.5px;
   --fs-i4: 13.5px;
+}
+
+/* ── Colours: the cream accent and its steps become neutral greys inside the app window ───────── */
+body.workspace {
+  --sb-accent: #e8e8e8;
+  --sb-accent-strong: #ffffff;
+  --sb-accent-soft: rgba(255, 255, 255, 0.1);
+  --sb-surface: #161616;
+  --sb-surface-raised: #1e1e1e;
+  --sb-surface-hover: #292929;
+  --sb-line: rgba(255, 255, 255, 0.08);
+  --sb-line-strong: rgba(255, 255, 255, 0.12);
+  --sb-text: #ececec;
+  --sb-muted: #aaa;
+  --ch-field: var(--pn-raised);
+  --ch-card: var(--pn-raised);
+  --ch-rail: var(--pn-hover);
+  --ch-bubble-text: var(--sb-text);
+  --ch-bubble: #292929;
+  --ch-bubble-line: #292929;
+  --ch-bubble-top: #292929;
+  --pn-muted: #aaa;
+  --pn-code: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --pn-add: #93cba5;
+  --pn-del: #efa6a6;
+  --pn-insert: rgba(90, 175, 112, 0.10);
+  --pn-remove: rgba(210, 99, 99, 0.11);
+  --pn-title-height: max(36px, env(titlebar-area-height, 0px));
+  --pn-sidebar: #101010;
+  --pn-main: #161616;
+  --pn-raised: #1e1e1e;
+  --pn-hover: #292929;
+}
+body.workspace #workspace {
+  --ws-accent: #e8e8e8;
+  --ws-accent-ink: #111111;
+  --ws-bg: #161616;
+  --ws-card: #161616;
+  --ws-card-2: #1e1e1e;
+  --ws-field: #1e1e1e;
+  --ws-line: rgba(255, 255, 255, 0.08);
+  --ws-line-2: rgba(255, 255, 255, 0.12);
+  --ws-text: #ececec;
+  --ws-body: #cfcfcf;
+  --ws-muted: #aaa;
 }

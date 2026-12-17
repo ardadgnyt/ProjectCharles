@@ -12,12 +12,9 @@ import { el, icon, iconButton } from './icons';
 import { workspaceSidebar } from './sidebar';
 import { workspaceDashboard } from './dashboard';
 import { sidePanel } from './side-panel';
-import { workUI } from './work';
 import { reviewScreen } from './review';
 import { dropSlime } from './drop-slime';
-import { slimeIcon } from '../island/app-icon';
 import { roomActions } from './bridge';
-import { parseLook } from '../vendor/slime/shape';
 import { t } from '../settings/i18n';
 import { restore as restoreFeed, hold as holdFeed, release as releaseFeed } from '../chat/follow';
 
@@ -41,14 +38,52 @@ const SETTINGS_ICONS: Record<string, string> = {
   profile: 'user',
 };
 
-export function providerName(model: string) {
-  if (/^claude:/.test(model)) return 'Claude';
-  if (/^gemini:/.test(model)) return 'Antigravity';
-  if (/^cursor:/.test(model)) return 'Cursor';
-  if (/^abacus:/.test(model)) return 'Abacus AI';
-  if (/^evren:/.test(model)) return 'EVREN';
-  if (/^copilot:/.test(model)) return 'GitHub Copilot';
-  return 'Codex';
+const PROVIDER_LABEL: Record<string, string> = {
+  claude: 'Claude',
+  gemini: 'Antigravity',
+  cursor: 'Cursor',
+  abacus: 'Abacus AI',
+  evren: 'EVREN',
+  copilot: 'GitHub Copilot',
+};
+const clock = (d: Date) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+
+/** v1.1.0: the model's own name: the text of its row in the model list, or a tidy form of its id. */
+export function modelLabel(model: string) {
+  if (!model) return '';
+  const option = [...((document.getElementById('model') as HTMLSelectElement | null)?.options || [])].find((o) => o.value === model);
+  if (option && option.dataset.auto !== '1') {
+    const text = option.text.replace(/^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|OpenAI)\s*·\s*/, '').trim();
+    if (text) return text;
+  }
+  const id = model.replace(/^[a-z]+:/, '').replace(/@.*$/, '');
+  return id
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((w) => (/^\d/.test(w) ? w : w === 'gpt' ? 'GPT' : w[0].toUpperCase() + w.slice(1)))
+    .join(' ')
+    .replace(/(\d) (\d)/g, '$1.$2');
+}
+
+/** v1.1.0: "Claude · Opus 5.5 · 17 Ara 2026 14:32" */
+export function answerLine(model: string, at: number) {
+  const prefix = /^([a-z]+):/.exec(model)?.[1] || '';
+  const provider = model ? PROVIDER_LABEL[prefix] || 'OpenAI' : '';
+  const label = modelLabel(model);
+  const parts = [provider, label === provider ? '' : label].filter(Boolean);
+  if (at) {
+    const d = new Date(at);
+    let lang = document.documentElement.lang || 'tr';
+    let date = '';
+    try {
+      date = d.toLocaleDateString(lang, { day: 'numeric', month: 'short', year: 'numeric' });
+    } catch {
+      lang = 'tr';
+      date = d.toLocaleDateString('tr', { day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    parts.push(date + ' ' + clock(d));
+  }
+  return parts.join(' · ');
 }
 
 export function workspaceUI(d: WorkspaceDeps) {
@@ -62,7 +97,7 @@ export function workspaceUI(d: WorkspaceDeps) {
   const openButton = el('button', '', icon('window'));
   openButton.id = 'workspace-open';
   openButton.type = 'button';
-  openButton.title = 'Uygulama penceresinde aç';
+  openButton.dataset.tip = 'Uygulama penceresinde aç';
   openButton.setAttribute('aria-label', 'Uygulama penceresinde aç');
   openButton.onclick = () => void enter();
   const pin = document.getElementById('panel-pin');
@@ -74,11 +109,7 @@ export function workspaceUI(d: WorkspaceDeps) {
   root.id = 'workspace';
   root.hidden = true;
 
-  const brandIcon = el('img', 'ws-brand-icon');
-  brandIcon.alt = '';
-  const crumb = el('span', 'ws-crumb', 'Çalışma alanı');
-  const titlebar = el('div', 'ws-titlebar', el('div', 'ws-brand', brandIcon, el('strong', '', 'Charles'), el('i', 'ws-sep'), crumb));
-  const settingsB = iconButton('gear', 'Ayarlar', () => openSettings());
+  const titlebar = el('div', 'ws-titlebar');
   // v0.7.7: "Ana sayfayı düzenle" — the cards of the home page (dash-edit.ts)
   const editB = iconButton('pencil', 'Ana sayfayı düzenle', () => {
     if (view !== 'home') showHome();
@@ -93,11 +124,15 @@ export function workspaceUI(d: WorkspaceDeps) {
   });
   const islandB = el('button', 'ws-island', icon('island'), el('span', '', 'Adacığa dön'));
   islandB.type = 'button';
+  islandB.setAttribute('aria-label', 'Adacığa dön');
   islandB.onclick = () => void leave();
   const minB = iconButton('minimize', 'Simge durumuna küçült', () => void api.workspaceWindow('minimize'), 'ws-icon ws-win');
   const maxB = iconButton('maximize', 'Ekranı kapla', () => void api.workspaceWindow('maximize'), 'ws-icon ws-win');
   const closeB = iconButton('x', 'Kapat · Charles adacıkta çalışmaya devam eder', () => void leave(), 'ws-icon ws-win ws-close');
-  titlebar.append(el('div', 'ws-title-actions', editB, settingsB, sidebarB, islandB, el('i', 'ws-sep'), minB, maxB, closeB));
+  titlebar.append(
+    el('div', 'ws-title-left', sidebarB, editB),
+    el('div', 'ws-title-actions', islandB, minB, maxB, closeB),
+  );
   titlebar.ondblclick = (e) => {
     if ((e.target as HTMLElement).closest('button')) return;
     void api.workspaceWindow('maximize');
@@ -105,15 +140,16 @@ export function workspaceUI(d: WorkspaceDeps) {
 
   // left column
   const petSlot = el('div', 'ws-pet-slot');
-  const profile = el(
-    'section',
-    'ws-card ws-profile',
-    petSlot,
-    el('strong', 'ws-name', 'Charles'),
-    el('small', 'ws-version', d.version),
-  );
-  const sidebar = workspaceSidebar({ api, notice: d.notice, opened: () => showChat() });
-  const side = el('aside', 'ws-side', profile, sidebar.element);
+  // v1.1.0: Slime alone; his name and the version number are no longer written beside him
+  const profile = el('section', 'ws-card ws-profile', petSlot);
+  const sidebar = workspaceSidebar({ api, notice: d.notice, opened: () => showChat(), refreshed: () => on && chatInfo() });
+  // Settings stays reachable when the chat list scrolls.
+  const settingsB = el('button', 'ws-settings', icon('gear'), el('span', '', 'Ayarlar'));
+  settingsB.type = 'button';
+  settingsB.setAttribute('aria-haspopup', 'dialog');
+  settingsB.setAttribute('aria-controls', 'settings-panel');
+  settingsB.onclick = () => openSettings();
+  const side = el('aside', 'ws-side', profile, sidebar.element, settingsB);
 
   // main area
   const main = el('main', 'ws-main');
@@ -131,6 +167,7 @@ export function workspaceUI(d: WorkspaceDeps) {
   const home = el('div', 'ws-view ws-home-view', dashboard.element);
   const back = el('button', 'ws-back', icon('chevronLeft'), el('span', '', 'Genel bakış'));
   back.type = 'button';
+  back.setAttribute('aria-label', 'Genel bakış');
   back.onclick = () => showHome();
   const chatTitle = el('strong', 'ws-chat-title', 'Yeni sohbet');
   const chatPath = el('small', 'ws-chat-path');
@@ -150,6 +187,19 @@ export function workspaceUI(d: WorkspaceDeps) {
       ['pencil', 'Adlandır', () => renameChat()],
       ['move', 'Klasöre taşı', () => sidebar.moveTo(moreB)],
       ['pin', 'Sabitle / ayır', () => sidebar.manage('pin')],
+      // v1.1.0: the open chat to a .charles-chat file
+      [
+        'upload',
+        'Dışarı aktar',
+        async () => {
+          try {
+            const result = await api.chatExport(sidebar.active().room?.id);
+            if (result?.saved) d.notice('Sohbet dışarı aktarıldı: ' + result.name);
+          } catch (e) {
+            d.notice((e as Error).message);
+          }
+        },
+      ],
       ['plus', 'Yeni sohbet', () => ($('add-session') as HTMLButtonElement).click()],
       ['trash', 'Sohbeti sil', () => sidebar.popup(moreB, [['trash', 'Silmeyi onayla', () => sidebar.manage('delete')], ['x', 'Vazgeç', () => {}]])],
     ]),
@@ -157,18 +207,10 @@ export function workspaceUI(d: WorkspaceDeps) {
   // v0.7.2: files, code and terminal output on the right (side-panel.ts)
   const panelSide = sidePanel({ api, notice: d.notice, isOpen: () => on });
   const panelB = iconButton('panelRight', 'Yan paneli aç veya kapat', () => panelSide.toggle());
-  // v0.7.7: change review, "Şu an ne yapıyorum?" and the work queue (review.ts, work.ts)
-  const review = reviewScreen({ api, notice: d.notice });
-  const reviewB = iconButton('diff', 'Değişiklikleri incele', () => void review.open());
-  const work = workUI({
-    api,
-    notice: d.notice,
-    send: (text) => send(text),
-    review: (id) => void review.open(id),
-    visible: () => on && view === 'chat',
-  });
-  // v1.0.0 (T12): the queue row shows only while it has work; this button opens it to add the first
-  const queueB = iconButton('queue', 'İş kuyruğu', () => work.toggle());
+  // v1.1.0: change review opens in the right column (review.ts). The "Şu an ne yapıyorum?" strip and
+  // the work queue (work.ts, v0.7.7) are gone: the steps list of each answer already says what runs.
+  const review = reviewScreen({ api, notice: d.notice, host: () => chat });
+  const reviewB = iconButton('diff', 'Değişiklikleri incele', () => void review.toggle());
   // v1.0.0 (T12): "Sohbet | Proje" and "Yeni konuşma" sit in the chat's title row (moved in by apply)
   const modeSlot = el('div', 'ws-chat-modes');
   const chatHead = el(
@@ -178,11 +220,10 @@ export function workspaceUI(d: WorkspaceDeps) {
     el('i', 'ws-vsep'),
     el('div', 'ws-chat-heading', chatTitle, chatPath),
     modeSlot,
-    el('div', 'ws-chat-tools', findBox, findB, reviewB, panelB, queueB, moreB),
+    el('div', 'ws-chat-tools', findBox, findB, reviewB, panelB, moreB),
   );
   const chatBody = el('div', 'ws-chat-body');
-  const workBox = el('div', 'ws-work', work.now, work.queue);
-  const chat = el('div', 'ws-view ws-chat-view', chatHead, workBox, chatBody, panelSide.element);
+  const chat = el('div', 'ws-view ws-chat-view', chatHead, chatBody, panelSide.element);
   chat.hidden = true;
   main.append(home, chat);
   const body = el('div', 'ws-body', side, main);
@@ -194,7 +235,7 @@ export function workspaceUI(d: WorkspaceDeps) {
   const dragFrom = (e: PointerEvent) => {
     if (e.button !== 0 || !on) return;
     const t = e.target as HTMLElement;
-    const blank = t === titlebar || t === body || t === side || t === root || !!t.closest('.ws-brand');
+    const blank = t === body || t === side || t === root || titlebar.contains(t);
     if (!blank || t.closest('button, input, textarea, select, a')) return;
     e.preventDefault();
     const target = e.currentTarget as HTMLElement;
@@ -291,8 +332,6 @@ export function workspaceUI(d: WorkspaceDeps) {
     chatPath.replaceChildren();
     // v1.0.0: a chat in a project shows the project's icon (its path starts with the project)
     if (path.length) chatPath.append(icon(room?.projectId ? 'project' : 'folder'), el('span', '', path.join(' / ')));
-    crumb.textContent = view === 'chat' ? room?.name || 'Sohbet' : 'Çalışma alanı';
-    crumb.translate = !(view === 'chat' && room);
   }
   function showHome() {
     view = 'home';
@@ -304,6 +343,7 @@ export function workspaceUI(d: WorkspaceDeps) {
   }
   function showChat() {
     view = 'chat';
+    if (window.innerWidth <= 900) root.classList.remove('side-shown');
     home.hidden = true;
     chat.hidden = false;
     root.dataset.view = 'chat';
@@ -312,29 +352,6 @@ export function workspaceUI(d: WorkspaceDeps) {
     // v0.9.27: back to where the reader was (the end, when they were there); it used to force the end
     restoreFeed($('feed'));
     window.setTimeout(() => ($('prompt') as HTMLTextAreaElement).focus(), 30);
-    work.shown();
-  }
-  /** Sends a message in the open chat (while an answer runs: as an extra instruction). */
-  async function send(text: string) {
-    showChat();
-    const prompt = $('prompt') as HTMLTextAreaElement;
-    const kept = prompt.value;
-    prompt.value = text;
-    prompt.dispatchEvent(new Event('input'));
-    ($('composer') as HTMLFormElement).requestSubmit();
-    // the user's unsent draft comes back once this message has left the box
-    if (kept.trim()) {
-      const t0 = Date.now();
-      const wait = window.setInterval(() => {
-        if (prompt.value === text && Date.now() - t0 < 5000) return;
-        window.clearInterval(wait);
-        if (!prompt.value) {
-          prompt.value = kept;
-          prompt.dispatchEvent(new Event('input'));
-        }
-      }, 50);
-    }
-    void sidebar.refresh();
   }
   async function ask(text: string, fresh = false) {
     try {
@@ -408,41 +425,31 @@ export function workspaceUI(d: WorkspaceDeps) {
     }
   };
 
-  // Charles' answers get his avatar, name and the model's name; new messages get the time
+  // v1.1.0: the line above an answer is "provider · model · date time" (no avatar, no "Charles");
+  // new messages of the user get the time. renderer.ts puts the model and the time on the answer.
   const feed = $('feed');
   const stamp = (m: HTMLElement, live: boolean) => {
     if (m.dataset.wsMeta !== undefined) return;
-    const now = new Date();
-    const time = live ? String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') : '';
     if (m.classList.contains('agent')) {
-      const model = ($('model') as HTMLSelectElement).value || '';
-      m.dataset.wsMeta = live ? providerName(model) + (time ? ' · ' + time : '') : '';
-    } else m.dataset.wsMeta = time;
+      if (m.dataset.answerModel === undefined) return;
+      m.dataset.wsMeta = answerLine(m.dataset.answerModel, Number(m.dataset.answerAt) || 0);
+    } else m.dataset.wsMeta = live ? clock(new Date()) : '';
   };
   new MutationObserver((records) => {
     const added: HTMLElement[] = [];
     for (const r of records)
       for (const n of r.addedNodes)
         if (n instanceof HTMLElement && n.classList.contains('message')) added.push(n);
-    // A whole chat being redrawn (switching chats) is not "now": no times on old messages.
+    // A whole chat being redrawn (switching chats) is not "now": no times on the user's old messages.
     const live = added.length <= 2;
     for (const m of added) stamp(m, live);
     if (added.length && on) chatInfo();
   }).observe(feed, { childList: true });
-
-  // Slime avatar for the answers and the title bar, in the user's colour
-  let color = '';
-  async function avatar(p?: any) {
-    try {
-      const look = parseLook((p ?? (await api.personalRead()))?.slime);
-      if (look.color === color) return;
-      color = look.color;
-      const url = slimeIcon(look.color);
-      root.style.setProperty('--ws-avatar', `url("${url}")`);
-      brandIcon.src = url;
-    } catch {}
-  }
-  api.onPersonal?.((p: any) => on && void avatar(p));
+  // the language changed: the month names of the lines follow it
+  document.addEventListener('charles-language', () => {
+    for (const m of feed.querySelectorAll<HTMLElement>('.message.agent[data-answer-model]'))
+      m.dataset.wsMeta = answerLine(m.dataset.answerModel || '', Number(m.dataset.answerAt) || 0);
+  });
 
   // ── Settings: a roomier window with a side menu ───────────────────────────
   function decorateSettings() {
@@ -512,7 +519,8 @@ export function workspaceUI(d: WorkspaceDeps) {
     maximized = !!state?.maximized;
     root.classList.toggle('maximized', maximized);
     maxB.replaceChildren(icon(maximized ? 'restore' : 'maximize'));
-    maxB.title = maximized ? 'Önceki boyuta dön' : 'Ekranı kapla';
+    maxB.dataset.tip = maximized ? 'Önceki boyuta dön' : 'Ekranı kapla';
+    maxB.setAttribute('aria-label', maxB.dataset.tip);
     const next = !!state?.on;
     if (next === on) {
       if (document.body.classList.contains('ws-switching')) switched();
@@ -526,7 +534,6 @@ export function workspaceUI(d: WorkspaceDeps) {
       (document.getElementById(dlg) as HTMLDialogElement | null)?.close?.();
     if (on) {
       decorateSettings();
-      void avatar();
       petSlot.append(pet);
       chatBody.append(content);
       borrowModes();

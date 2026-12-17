@@ -164,7 +164,9 @@ export function extraUI(
   );
   $('attach-file').onclick = () => attempt(async () => addFiles(await api.chooseFiles()));
   let pastePending = false;
-  $('prompt').addEventListener('paste', (e) => {
+  // v1.1.0: on the message box's form, so a picture pasted while the box shows a formula
+  // (chat/prompt-math.ts: another element has the focus then) is taken too
+  $('composer').addEventListener('paste', (e) => {
     const images = Array.from(e.clipboardData?.items || [])
       .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
       .map((item) => item.getAsFile())

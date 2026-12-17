@@ -15,12 +15,25 @@ async function askOnce({
   attachments = [],
   cwd = root,
   timeoutMs = 60000,
+  signal = null,
   makeAgent = () => new Agent(root),
 }) {
+  if (signal?.aborted) throw Object.assign(Error('İptal edildi.'), { cancelled: true });
   const agent = makeAgent();
   let answer = '',
     timer;
+  let onAbort = null;
   const done = new Promise((resolve, reject) => {
+    onAbort = () => {
+      try {
+        providers?.interrupt?.(agent);
+      } catch {}
+      try {
+        agent.stop();
+      } catch {}
+      reject(Object.assign(Error('İptal edildi.'), { cancelled: true }));
+    };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
     timer = setTimeout(() => {
       providers?.interrupt?.(agent);
       reject(Error('AI yanıtı zaman aşımına uğradı.'));
@@ -52,6 +65,7 @@ async function askOnce({
     return await done;
   } finally {
     clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener?.('abort', onAbort);
     try {
       agent.stop();
     } catch {}

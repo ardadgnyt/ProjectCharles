@@ -21,6 +21,18 @@ export function mathReady(): Promise<void> {
     () => void (unavailable = true),
   );
 }
+/** v1.1.0: a formula as MathML for the message box (chat/prompt-math.ts), or null when KaTeX is not
+ *  loaded yet or cannot read it. KaTeX is reached only through this file, so the page build's lazy
+ *  loader (katex-lazy.ts) stays the only KaTeX in the page. */
+export function formulaMathML(source: string): string | null {
+  const katex = katexNow();
+  if (!katex) return null;
+  try {
+    return katex.renderToString(source, { displayMode: false, output: 'mathml', throwOnError: true, trust: false, strict: 'ignore', maxExpand: 500, maxSize: 20 });
+  } catch {
+    return null;
+  }
+}
 const COPY_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
 

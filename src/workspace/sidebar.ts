@@ -24,6 +24,8 @@ export type SidebarDeps = {
   notice: (s: string) => void;
   /** Called after a chat was opened or created: the main area shows the chat. */
   opened: () => void;
+  /** v1.1.0: the list was read again (the open chat's name may have changed: the title row follows) */
+  refreshed?: () => void;
 };
 
 export function workspaceSidebar(d: SidebarDeps) {
@@ -58,10 +60,25 @@ export function workspaceSidebar(d: SidebarDeps) {
   search.placeholder = 'Sohbetlerde ara';
   search.setAttribute('aria-label', 'Sohbetlerde ara');
   searchBox.append(search);
+  // v1.1.0: a chat exported on this or another computer (.charles-chat) comes back as a new chat
+  const importB = iconButton(
+    'download',
+    'Sohbeti içeri aktar',
+    () =>
+      void run(async () => {
+        const result = await api.chatImport();
+        if (!result?.imported) return;
+        d.notice('Sohbet içeri aktarıldı.');
+        await refresh();
+        await open(result.id);
+      }),
+    'ws-icon ws-import',
+  );
+  const searchRow = el('div', 'ws-search-row', searchBox, importB);
   const tree = el('div', 'ws-tree');
   tree.setAttribute('role', 'tree');
   tree.setAttribute('aria-label', 'Sohbetler ve projeler');
-  card.append(head, newChat, searchBox, tree);
+  card.append(head, newChat, searchRow, tree);
 
   const run = async (fn: () => Promise<any>) => {
     try {
@@ -110,6 +127,7 @@ export function workspaceSidebar(d: SidebarDeps) {
       }
     }
     paint();
+    d.refreshed?.();
   }
   const edit = async (value: any) => {
     const v = await api.foldersEdit(value);
@@ -395,6 +413,15 @@ export function workspaceSidebar(d: SidebarDeps) {
         ['pin', r.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle', () => api.historyManage({ id: r.id, action: 'pin' }).then(refresh)],
         ['move', 'Klasöre taşı', () => moveTo(r, more)],
         ['project', r.projectId ? 'Projeyi değiştir' : 'Projeye ekle', () => moveToProject(r, more)],
+        // v1.1.0: to a .charles-chat file, to open it on another computer
+        [
+          'upload',
+          'Dışarı aktar',
+          async () => {
+            const result = await api.chatExport(r.id);
+            if (result?.saved) d.notice('Sohbet dışarı aktarıldı: ' + result.name);
+          },
+        ],
         [
           'trash',
           'Sil',

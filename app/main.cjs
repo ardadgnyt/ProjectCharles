@@ -194,8 +194,7 @@ let win,
   notchMusic = false,
   musicState = 'none',
   stripSince = 0,
-  stripAsleep = false,
-  chosenCwd = null;
+  stripAsleep = false;
 let dialogOpen = false,
   dialogOpenSeq = 0,
   dropHeldUntil = 0,
@@ -236,7 +235,6 @@ let extras,
   hidden = false,
   lastInside = Date.now();
 const demo = process.argv.includes('--demo');
-const prefsFile = () => path.join(app.getPath('userData'), 'preferences.json');
 const csp =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'";
 let layoutId = 0,
@@ -470,14 +468,16 @@ function createAppWindow() {
     show: false,
     width: 1480,
     height: 940,
-    minWidth: 760,
-    minHeight: 480,
+    // v1.1.0: small enough for every Snap layout (a third of a 1920 px screen is 640 px; Windows leaves
+    // a window out of a layout and out of Snap Assist when its minimum does not fit the zone)
+    minWidth: 480,
+    minHeight: 360,
     title: 'Charles',
     icon: path.join(root, 'dist/icon.png'),
-    backgroundColor: '#010101',
-    // Windows' own frame and caption buttons over Charles' title bar
+    backgroundColor: '#101010',
+    // Windows paints these buttons separately. Match --pn-sidebar even on inactive windows.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#010101', symbolColor: '#f5eee5', height: 52 },
+    titleBarOverlay: { color: '#101010', symbolColor: '#ececec', height: 36 },
   });
   taskbarIcon(appWin);
   // v0.7.6: Windows sometimes drops a frameless-caption window's icon until it is shown
@@ -493,8 +493,10 @@ function createAppWindow() {
   appWin.on('focus', () => {
     attention.clear();
     taskbarIcon(appWin);
+    keepAppWindowOrdinary();
     if (activeWindow() === appWin && view && !view.webContents.isDestroyed()) view.webContents.focus();
   });
+  appWin.on('blur', keepAppWindowOrdinary);
   appWin.on('moved', saveWorkspace);
   appWin.on('resized', saveWorkspace);
   // v0.9.18: notification cards stay in the corner of the app window
@@ -509,6 +511,20 @@ function createAppWindow() {
     appWin = null;
   });
   return appWin;
+}
+/**
+ * v1.1.0: the app window is an ordinary window: never in the always-on-top band. It sometimes ended up
+ * there (a browser tab dragged over it went under it, and Snap Assist left it out): the helper put
+ * Charles' windows right under a full-screen window in front, and a window placed after a topmost window
+ * becomes topmost itself. The helper no longer does that (CharlesHelper.cs Below) and no longer touches
+ * the app window, and this takes the window out of the band again should anything else put it there.
+ * HWND_NOTOPMOST does nothing to a window that is not topmost, so it is safe to call often.
+ */
+function keepAppWindowOrdinary() {
+  if (!appWin || appWin.isDestroyed()) return;
+  try {
+    appWin.setAlwaysOnTop(false);
+  } catch {}
 }
 function workspaceArea() {
   const b = (workspace && appWin && !appWin.isDestroyed() ? appWin : islandWin).getBounds();
@@ -604,6 +620,7 @@ function setWorkspace(on) {
     win.webContents.send('ui-hidden', false);
     win.webContents.send('ui-expanded', true);
     if (v2?.data.workspace?.maximized) appWin.maximize();
+    keepAppWindowOrdinary();
     appWin.show();
     appWin.focus();
     islandWin.hide();
@@ -732,8 +749,15 @@ function stopWorkspaceDrag() {
   wsDrag = null;
   if (appWin && !appWin.isDestroyed()) {
     // a window let go above the top edge snaps to full screen, as with Windows' own drag
-    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    if (wsDragMoved && screen.getCursorScreenPoint().y <= area.y + 2) appWin.maximize();
+    const p = screen.getCursorScreenPoint();
+    const area = screen.getDisplayNearestPoint(p).workArea;
+    if (wsDragMoved && p.y <= area.y + 2) appWin.maximize();
+    // v1.1.0: and against the left or right edge it takes that half, as with Windows' own drag (this
+    // drag is Charles' fallback, so Windows' Snap never sees it)
+    else if (wsDragMoved && (p.x <= area.x + 2 || p.x >= area.x + area.width - 3)) {
+      const half = Math.round(area.width / 2);
+      appWin.setBounds({ x: p.x <= area.x + 2 ? area.x : area.x + area.width - half, y: area.y, width: half, height: area.height });
+    }
     if (wsDragMoved) saveWorkspace();
   }
 }
@@ -1248,6 +1272,8 @@ function visibleWindowHandles() {
   const handles = [];
   for (const w of require('electron').BaseWindow.getAllWindows()) {
     try {
+      // v1.1.0: not the app window: an ordinary window is already under the full-screen one in front
+      if (w === appWin) continue;
       if (!w.isDestroyed() && w.isVisible()) handles.push(w.getNativeWindowHandle().readBigUInt64LE(0).toString());
     } catch {}
   }
@@ -1378,6 +1404,8 @@ function startTopGuard() {
     // v1.0.5: a slow safety net for the island's real topmost state (see helperMayHaveLowered in check):
     // every 15 s, only with no full-screen program in front (the pinned and pet modes do it every 2.5 s)
     if (++guardTicks % 3 === 0 && !fullscreenOther && !fullscreenFront && !workspace && islandWin && !islandWin.isDestroyed() && islandWin.isVisible()) applyTopmost();
+    // v1.1.0: and the app window stays out of the always-on-top band
+    if (workspace) keepAppWindowOrdinary();
   }, 5000);
   topGuard.unref?.();
 }
@@ -1643,9 +1671,6 @@ function watchStalls() {
     if (lag > 150) perfLog('main stalled', lag + 'ms');
   }, 500).unref?.();
 }
-function saveFolder() {
-  fs.writeFileSync(prefsFile(), JSON.stringify({ cwd: chosenCwd }));
-}
 // v0.7.7: before / after copies of the files Charles changes (app/core/change-review.cjs)
 const changeReview = new (require('./core/change-review.cjs').ChangeReview)();
 // v0.9.16: the taskbar (app/core/attention.cjs)
@@ -1667,7 +1692,7 @@ const attention = {
 function eventToUi(event) {
   if (event?.type === 'agent' && /^item\/(started|completed)$/.test(event.data?.method || ''))
     try {
-      changeReview.observe(event.data.method, event.data.params?.item, agent?.current?.cwd || chosenCwd, event.data.params?.turnId);
+      changeReview.observe(event.data.method, event.data.params?.item, agent?.current?.cwd, event.data.params?.turnId);
     } catch {}
   if (!win || win.isDestroyed()) return;
   win.webContents.send('agent-event', event);
@@ -1814,12 +1839,7 @@ else {
           },
         }),
       );
-      try {
-        const p = JSON.parse(fs.readFileSync(prefsFile(), 'utf8'));
-        if (typeof p.cwd === 'string' && fs.statSync(p.cwd).isDirectory()) chosenCwd = p.cwd;
-      } catch {}
       if (process.argv.includes('--reset-local')) {
-        chosenCwd = null;
         // v0.7.1: Ayarlar → Hesap → reset (or setup\Reset-Charles.cmd); files go to a backup
         require('./core/reset.cjs').apply(app.getPath('userData'));
       }
@@ -1932,7 +1952,7 @@ else {
             agent: room.agent,
             request,
             transcript: liveInput || liveLastInput,
-            cwd: chosenCwd || app.getPath('desktop'),
+            cwd: room.cwd || app.getPath('desktop'),
             access: mailTainted ? 'ask' : personal.data.access,
             signal,
             onStart: (text) => {
@@ -1971,7 +1991,6 @@ else {
       extras = new Extras(app.getPath('userData'), safeStorage);
       agent = new Sessions(root, app.getPath('userData'));
       agent.freshStart();
-      if (agent.current.cwd) chosenCwd = agent.current.cwd;
       agent.on('event', eventToUi);
       // v1.0.2 / v1.0.3: In-Charles Subagent Execution Engine
       const { SubagentManager, parseSubagentPlan, formatSubagentSummary, shouldUseSubagents } = require('./ai/subagents.cjs');
@@ -1998,7 +2017,6 @@ else {
         // v1.0.0 (bughunt): a reminder's card closed before a full-screen program was left
         onDismiss: (id) => dropReminderAlert(/^charles\|reminder\|(.+)$/.exec(String(id))?.[1]),
         language: () => v2?.data?.language || 'tr',
-        palette: () => personal?.data?.appearance?.palette || 'cream',
         // v0.9.25 / v1.0.2: cards wait while a full-screen app is in front (same or other display)
         fullscreen: () => fullscreenOther,
         fullscreenFront: () => fullscreenFront,
@@ -2765,6 +2783,52 @@ else {
         const ext = name.split('.').pop();
         return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + fs.readFileSync(file).toString('base64');
       });
+      // v1.1.0: a chat out to a file and back in (app/ai/chat-transfer.cjs), through Windows' own Save and
+      // Open windows; the person picks the place every time
+      const chatEn = () => !!v2?.data?.language && v2.data.language !== 'tr';
+      const chatFileDialog = async (open, options) => {
+        dialogOpen = true;
+        clearTimeout(blurTimer);
+        try {
+          return open ? await dialog.showOpenDialog(win.native, options) : await dialog.showSaveDialog(win.native, options);
+        } finally {
+          dialogOpen = false;
+        }
+      };
+      safeHandler('chat-export', async (id) => {
+        const transfer = require('./ai/chat-transfer.cjs');
+        const room = agent.rooms.get(String(id || '')) || agent.current;
+        if (!room) throw Error('Sohbet bulunamadı.');
+        const { savedEvents } = require('./ai/sessions.cjs');
+        const events = savedEvents(room.events, { imageDir: agent.imageDir });
+        if (!events.some((e) => e.type === 'history-user' || e.type === 'history-local')) throw Error('Bu sohbette henüz mesaj yok.');
+        const result = await chatFileDialog(false, {
+          title: chatEn() ? 'Export chat' : 'Sohbeti dışarı aktar',
+          defaultPath: path.join(app.getPath('documents'), transfer.fileName(room.name) + '.' + transfer.EXTENSION),
+          filters: [{ name: chatEn() ? 'Charles chat' : 'Charles sohbeti', extensions: [transfer.EXTENSION] }],
+        });
+        if (result.canceled || !result.filePath) return { saved: false };
+        const data = JSON.stringify(transfer.exportChat(room, { events, imageDir: agent.imageDir, appVersion: app.getVersion() }));
+        const part = result.filePath + '.part-' + process.pid;
+        fs.writeFileSync(part, data);
+        fs.renameSync(part, result.filePath);
+        return { saved: true, name: path.basename(result.filePath) };
+      });
+      safeHandler('chat-import', async () => {
+        const transfer = require('./ai/chat-transfer.cjs');
+        const result = await chatFileDialog(true, {
+          title: chatEn() ? 'Import chat' : 'Sohbeti içeri aktar',
+          properties: ['openFile'],
+          filters: [{ name: chatEn() ? 'Charles chat' : 'Charles sohbeti', extensions: [transfer.EXTENSION, 'json'] }],
+        });
+        const file = !result.canceled && result.filePaths?.[0];
+        if (!file) return { imported: false };
+        if (fs.statSync(file).size > transfer.MAX_FILE_BYTES) throw Error('Bu dosya bir sohbet için çok büyük.');
+        const id = transfer.importChat(agent, fs.readFileSync(file, 'utf8'));
+        win.webContents.send('agent-event', { type: 'sessions', data: agent.list() });
+        win.webContents.send('folders-changed');
+        return { imported: true, id };
+      });
       const folderStore = new (require('./ai/chat-folders.cjs').ChatFolders)(agent);
       safeHandler('folders-read', () => folderStore.state());
       safeHandler('folders-edit', (args) => folderStore.edit(args));
@@ -2816,7 +2880,7 @@ else {
       safeHandler('boot', () => ({
         onboarding: !personal.data.onboarded,
         companion: v2.data,
-        cwd: chosenCwd,
+        cwd: agent.current.cwd,
         demo,
         expanded,
         autoStart: autoStartEnabled(),
@@ -3009,24 +3073,13 @@ else {
         win.webContents.send('extras-changed', result);
         return result;
       });
-      safeHandler('session-new', () => {
-        const result = agent.add();
-        chosenCwd = null;
-        return result;
-      });
-      safeHandler('session-select', (id) => {
-        const result = agent.select(id);
-        chosenCwd = result.cwd;
-        return result;
-      });
-      safeHandler('session-close', () => {
-        const result = agent.close();
-        chosenCwd = result.cwd;
-        return result;
-      });
+      safeHandler('session-new', () => agent.add());
+      safeHandler('session-select', (id) => agent.select(id));
+      safeHandler('session-close', () => agent.close());
       safeHandler('open-project', async () => {
-        if (!chosenCwd) throw Error('Önce proje seçin.');
-        const error = await shell.openPath(chosenCwd);
+        const dir = agent.current.cwd;
+        if (!dir) throw Error('Önce proje seçin.');
+        const error = await shell.openPath(dir);
         if (error) throw Error(error);
       });
       function attachment(item) {
@@ -3832,6 +3885,7 @@ else {
         await shell.openExternal(url.href);
       });
       safeHandler('choose-folder', async () => {
+        const owner = agent.current;
         if (agent.busy) throw new Error('Klasörü değiştirmeden önce işi durdurun.');
         dialogOpen = true;
         clearTimeout(blurTimer);
@@ -3844,13 +3898,17 @@ else {
         } finally {
           dialogOpen = false;
         }
+        if (owner !== agent.current) return null;
         if (!result.canceled && result.filePaths[0]) {
+          const dir = fs.realpathSync(result.filePaths[0]);
+          if (owner.cwd === dir) return dir;
           agent.reset();
-          chosenCwd = fs.realpathSync(result.filePaths[0]);
-          agent.current.cwd = chosenCwd;
-          saveFolder();
+          agent.current.cwd = dir;
+          if (win && !win.isDestroyed()) {
+            win.webContents.send('agent-event', { type: 'room-reset', data: { id: agent.current.id, cwd: dir } });
+          }
         }
-        return chosenCwd;
+        return agent.current.cwd;
       });
       safeHandler('connect', () => {
         if (demo) throw new Error('Önizleme modunda gerçek bağlantı kurulmaz.');
@@ -3890,9 +3948,10 @@ else {
       };
       // v0.9.25: Claude and EVREN draw SVG; this turns a drawing into the PNG the chat shows
       agent.providers.renderSvg = require('./ai/svg-render.cjs').createSvgRenderer({ BrowserWindow, session: require('electron').session });
-      // v0.9.26 / v1.0.9: agy's own updater stays off (it opened a console); Charles updates
-      // bundled CLIs (Codex, Claude Code, Antigravity) hidden while idle, and checks every
-      // signed-in provider's model catalog on every startup and hourly while running.
+      // v0.9.26 / v1.0.9 / v1.0.10: agy's own updater stays off (it opened a console); Charles
+      // updates bundled CLIs (Codex, Claude Code, Antigravity) hidden in the background using
+      // Chromium's network stack (net.fetch with Node fetch fallback) and checks every signed-in
+      // provider's model catalog on every startup, on laptop wake, and hourly while running.
       if (!demo) {
         const agyUpdate = () =>
           void agent.providers
@@ -3903,54 +3962,114 @@ else {
             .catch(() => {});
         const cliUpdater = require('./ai/cli-updater.cjs');
         const userDataDir = app.getPath('userData');
+        const cliFetch = async (url, init) => {
+          if (net && typeof net.fetch === 'function') {
+            try {
+              return await net.fetch(url, init);
+            } catch (e) {
+              if (init?.signal?.aborted) throw e;
+            }
+          }
+          return globalThis.fetch(url, init);
+        };
+        let pendingCodexRefresh = false;
+        let cliRetryTimer = null;
+        let wakeModelTimer = null;
+        const applyCodexRefresh = async ({ recycleIdle = true, forceEmit = false } = {}) => {
+          const codexReady = agent.readyAgent();
+          const codexKnownSignedOut = codexReady && codexReady.signedIn === false;
+          if (codexKnownSignedOut) {
+            pendingCodexRefresh = false;
+            return;
+          }
+          if (recycleIdle && agent.hasBusyAgent()) {
+            pendingCodexRefresh = true;
+            return;
+          }
+          pendingCodexRefresh = false;
+          const gpt = await agent.refreshModels({ force: true, recycleIdle }).catch(() => null);
+          if (gpt?.changed || (forceEmit && gpt?.list?.length)) {
+            notifyModelsChanged('gpt', { added: gpt?.added || [], removed: gpt?.removed || [], notify: false });
+          }
+        };
+        const onAgentTurnDone = (e) => {
+          if (
+            pendingCodexRefresh &&
+            e?.type === 'agent' &&
+            e?.data?.method === 'turn/completed' &&
+            !agent.hasBusyAgent()
+          ) {
+            void applyCodexRefresh({ recycleIdle: true, forceEmit: true }).catch(() => {});
+          }
+        };
+        agent.on('event', onAgentTurnDone);
         const checkAllModels = async ({ recycleCodex = false } = {}) => {
           try {
             await agent.providers.refreshAuth().catch(() => {});
             await agent.providers.refreshAllModels().catch(() => {});
-            const codexReady = agent.readyAgent();
-            const codexKnownSignedOut = codexReady && codexReady.signedIn === false;
-            if (!codexKnownSignedOut) {
-              const codexIdle = !agent.hasBusyAgent();
-              const gpt = await agent
-                .refreshModels({ force: true, recycleIdle: recycleCodex && codexIdle })
-                .catch(() => null);
-              if (gpt?.changed) notifyModelsChanged('gpt', { added: gpt.added, removed: gpt.removed, notify: false });
-            }
+            const codexIdle = !agent.hasBusyAgent();
+            await applyCodexRefresh({ recycleIdle: recycleCodex && codexIdle, forceEmit: false });
           } catch {}
         };
-        const checkCliUpdates = async () => {
+        const checkCliUpdates = async ({ allowRetry = false, force = false } = {}) => {
+          let anyTransientFail = false;
           try {
+            // Downloading & extracting into a new v-<ver> directory never disturbs an active turn;
+            // only recycling the idle Codex process waits until turns complete.
             const codexRes = await cliUpdater.checkAndUpdate('codex', {
               root,
               userData: userDataDir,
-              isBusy: () => agent.hasBusyAgent(),
+              fetchImpl: cliFetch,
+              isBusy: () => false,
+              force,
             });
             if (codexRes?.updated) {
-              const codexReady = agent.readyAgent();
-              const codexKnownSignedOut = codexReady && codexReady.signedIn === false;
-              if (!codexKnownSignedOut) {
-                const gpt = await agent.refreshModels({ force: true, recycleIdle: true }).catch(() => null);
-                if (gpt?.changed || gpt?.list?.length) {
-                  notifyModelsChanged('gpt', { added: gpt?.added || [], removed: gpt?.removed || [], notify: false });
-                }
-              }
+              await applyCodexRefresh({ recycleIdle: true, forceEmit: true });
+            } else if (!codexRes?.ok && !codexRes?.skipped) {
+              anyTransientFail = true;
             }
-          } catch {}
+          } catch {
+            anyTransientFail = true;
+          }
           try {
             const claudeRes = await cliUpdater.checkAndUpdate('claude', {
               root,
               userData: userDataDir,
-              isBusy: () => agent.providers.jobs.size > 0,
+              fetchImpl: cliFetch,
+              isBusy: () => false,
+              force,
             });
             if (claudeRes?.updated && agent.providers.auth.claude) {
               await agent.providers.refreshClaudeModels().catch(() => {});
+            } else if (!claudeRes?.ok && !claudeRes?.skipped) {
+              anyTransientFail = true;
             }
-          } catch {}
+          } catch {
+            anyTransientFail = true;
+          }
+          if (allowRetry && anyTransientFail && !cliRetryTimer) {
+            cliRetryTimer = setTimeout(() => {
+              cliRetryTimer = null;
+              void checkCliUpdates({ allowRetry: false, force: true });
+            }, 45000);
+            cliRetryTimer.unref?.();
+          }
         };
+        const onWake = () => {
+          clearTimeout(wakeModelTimer);
+          wakeModelTimer = setTimeout(() => {
+            void checkAllModels({ recycleCodex: true });
+            void checkCliUpdates({ allowRetry: false, force: true });
+          }, 10000);
+          wakeModelTimer.unref?.();
+        };
+        try {
+          powerMonitor.on('resume', onWake);
+        } catch {}
         const startupModelTimers = [
-          setTimeout(() => void checkAllModels(), 5000),
-          setTimeout(() => void checkCliUpdates(), 15000),
-          setTimeout(agyUpdate, 25000),
+          setTimeout(() => void checkAllModels(), 3000),
+          setTimeout(() => void checkCliUpdates({ allowRetry: true, force: true }), 3000),
+          setTimeout(agyUpdate, 10000),
         ];
         const periodicModelTimers = [
           setInterval(() => void checkAllModels({ recycleCodex: true }), 60 * 60 * 1000),
@@ -3962,6 +4081,12 @@ else {
         app.once('before-quit', () => {
           for (const t of startupModelTimers) clearTimeout(t);
           for (const t of periodicModelTimers) clearInterval(t);
+          clearTimeout(cliRetryTimer);
+          clearTimeout(wakeModelTimer);
+          agent.off('event', onAgentTurnDone);
+          try {
+            powerMonitor.off('resume', onWake);
+          } catch {}
         });
       }
       safeHandler('providers-status', () => agent.providers.refreshAuth());
@@ -4014,6 +4139,16 @@ else {
       // v1.0.4: a message's turn belongs to the chat it was sent in, from its first moment: that chat
       // is held (never dropped as empty while the turn prepares, e.g. while attachments are read or
       // its subagents run) and the turn finishes in it even when another chat is opened meanwhile.
+      // Tracks pre-turn work (subagent planning / execution) per room so Stop cancels it immediately.
+      const preTurnAborts = new Map();
+      const notifyRoomInterrupted = (roomId) => {
+        if (agent.active === roomId && win && !win.isDestroyed()) {
+          win.webContents.send('agent-event', {
+            type: 'agent',
+            data: { method: 'turn/completed', params: { turn: { id: 'subagent-cancelled', status: 'interrupted' } } },
+          });
+        }
+      };
       const heldTurn = async (fn) => {
         const turnRoom = agent.active;
         const release = agent.hold?.(turnRoom) || (() => {});
@@ -4298,10 +4433,34 @@ else {
               { appRoot: root, userData: app.getPath('userData') },
             );
         if (!['chat', 'project'].includes(mode)) throw new Error('Geçersiz çalışma modu.');
-        if (mode === 'project' && !chosenCwd)
-          throw new Error(
-            'Proje modu için klasör seçin. Normal sohbet için Sohbet modunu kullanın.',
-          );
+        // v1.1.0: Project mode no longer needs a chosen folder: a folder named in the chat, or one of
+        // Charles' own under Documents\Charles\Projeler (app/core/project-folder.cjs)
+        // A turn may outlive the active tab, including while attachments and the plan are prepared.
+        const room = agent.rooms.get(turnRoom);
+        if (!room) throw Error('Sohbet bulunamadı.');
+        if (mode === 'project' && !room.cwd) {
+          const project = room?.projectId ? (agent.projects || []).find((p) => p.id === room.projectId) : null;
+          // only folders written as folders: the folder of a file named earlier ("Desktop\not.txt")
+          // is open for reading, but never becomes the project that is written into
+          const namedDirs = untrusted
+            ? []
+            : require('./core/explicit-workspace.cjs').namedFolders(
+                [String(args.displayPrompt ?? args.prompt), ...(agent.typedTexts?.(turnRoom) || [])],
+                { appRoot: root, userData: app.getPath('userData'), filesGiveFolder: false },
+              );
+          const picked = require('./core/project-folder.cjs').projectFolderFor({
+            named: namedDirs,
+            projectName: project?.name || '',
+            chatName: room?.renamed || room?.events?.length ? room?.name || '' : '',
+            typed: typedText(),
+            documents: app.getPath('documents'),
+          });
+          room.cwd = picked.dir;
+          if (agent.active === turnRoom) {
+            win.webContents.send('agent-event', { type: 'workspace-selected', data: { cwd: room.cwd } });
+          }
+        }
+        const projectDir = room.cwd;
         const chatDir = path.join(app.getPath('userData'), 'chat-workspace');
         if (mode === 'chat') fs.mkdirSync(chatDir, { recursive: true });
         // v0.9.25 / v1.0.2: every connection takes pictures; audio attachments are transcribed locally via FFmpeg + Whisper
@@ -4319,40 +4478,76 @@ else {
           !untrusted &&
           !args.task &&
           subagents &&
-          shouldUseSubagents(args.prompt);
+          (shouldUseSubagents(args.prompt) ||
+            require('./ai/subagent-team.cjs').requestsTeam(typedText()));
         if (wantsSubagents) {
-          try {
-            const planPrompt =
-              'Kullanıcı aşağıdaki isteği alt ajanlar atayarak çözmeni istedi. Eğer istek basit, tek adımlı veya gerçekten alt ajan gerektirmiyorsa YALNIZCA boş JSON dizisi [] döndür. ' +
-              'Alt ajan gerçekten gerekiyorsa isteği en fazla 3 bağımsız, somut alt göreve böl ve YALNIZCA geçerli bir JSON dizisi döndür: ' +
-              '[{"role":"Araştırmacı","title":"Kısa görev başlığı","prompt":"Net görev talimatı"}]. Başka açıklama yazma.\n\nKullanıcı isteği:\n' +
-              String(args.prompt).slice(0, 6000);
-            const planText = await require('./ai/ask-once.cjs').askOnce({
-              root,
-              providers: agent.providers,
-              prompt: planPrompt,
-              model: args.model || null,
-              cwd: mode === 'chat' ? chatDir : chosenCwd,
-              timeoutMs: 60000,
-            });
-            const planned = parseSubagentPlan(planText);
-            if (planned.length) {
-              const settled = await subagents.run({
-                parentId: turnRoom,
-                tasks: planned,
+          const team = require('./ai/subagent-team.cjs');
+          await agent.providers?.refreshAuth?.().catch(() => {});
+          const named = team.namedProviders(typedText());
+          const hasSignedGpt = () =>
+            !!room.agent.signedIn ||
+            !!agent.readyAgent()?.signedIn ||
+            [...(agent.rooms?.values?.() || [])].some((r) => r.agent.signedIn);
+          if (named.includes('gpt') && !hasSignedGpt()) {
+            await room.agent.connect().catch(() => {});
+          }
+          const available = team.availableProviders({
+            auth: agent.providers?.auth || {},
+            gptSignedIn: hasSignedGpt(),
+          });
+          if (named.some((id) => !available.includes(id))) throw Error('Seçilen alt ajanlardan biri bağlı değil.');
+          if (available.length) {
+            const preAbort = new AbortController();
+            preTurnAborts.set(turnRoom, preAbort);
+            try {
+              const planPrompt = team.teamPrompt({ prompt: args.prompt, available, named });
+              const planText = await require('./ai/ask-once.cjs').askOnce({
+                root,
+                providers: agent.providers,
+                prompt: planPrompt,
                 model: args.model || null,
-                workspaceDir: mode === 'chat' ? chatDir : chosenCwd,
-                mode,
-                access: personal.data.access,
+                cwd: mode === 'chat' ? chatDir : projectDir,
+                timeoutMs: 60000,
+                signal: preAbort.signal,
               });
-              const summaryBlock = formatSubagentSummary(settled);
-              finalDisplayPrompt = finalDisplayPrompt ?? args.prompt;
-              finalPrompt =
-                args.prompt +
-                '\n\nCharles bu istek için gerçek alt ajan görevleri çalıştırdı. Aşağıdaki alt ajan bulgularını incele, doğrula ve kullanıcıya tek bir birleşik yanıt sun:\n' +
-                summaryBlock;
+              if (preAbort.signal.aborted) {
+                notifyRoomInterrupted(turnRoom);
+                return { interrupted: true };
+              }
+              const planned = team.assignProviders(parseSubagentPlan(planText), {
+                available, named, mainModel: args.model || null,
+                models: agent.providers.allModels().map(([id]) => id),
+              });
+              if (planned.length) {
+                const settled = await subagents.run({
+                  parentId: turnRoom,
+                  tasks: planned,
+                  model: args.model || null,
+                  workspaceDir: mode === 'chat' ? chatDir : projectDir,
+                  mode,
+                  access: personal.data.access,
+                });
+                if (preAbort.signal.aborted) {
+                  notifyRoomInterrupted(turnRoom);
+                  return { interrupted: true };
+                }
+                const summaryBlock = formatSubagentSummary(settled);
+                finalDisplayPrompt = finalDisplayPrompt ?? args.prompt;
+                finalPrompt =
+                  args.prompt +
+                  '\n\nCharles bu istek için gerçek alt ajan görevleri çalıştırdı. Aşağıdaki alt ajan bulgularını incele, doğrula ve kullanıcıya tek bir birleşik yanıt sun:\n' +
+                  summaryBlock;
+              }
+            } catch {
+              if (preAbort.signal.aborted) {
+                notifyRoomInterrupted(turnRoom);
+                return { interrupted: true };
+              }
+              // The parent can still answer if planning failed before any work was delegated.
+            } finally {
+              if (preTurnAborts.get(turnRoom) === preAbort) preTurnAborts.delete(turnRoom);
             }
-          } catch {}
+          }
         }
         const turn = await agent.send({
           roomId: turnRoom,
@@ -4362,7 +4557,7 @@ else {
           model: args.model,
           // v0.9.6: the effort panel's level ('' = Otomatik); each provider checks it again
           effort: typeof args.effort === 'string' ? args.effort.slice(0, 24) : '',
-          cwd: mode === 'chat' ? chatDir : chosenCwd,
+          cwd: mode === 'chat' ? chatDir : projectDir,
           mode,
           attachments: inputs,
           displayAttachments: await shownAttachments(args.attachments || []),
@@ -4403,6 +4598,7 @@ else {
       });
       safeHandler('open-data-folder', () => shell.openPath(app.getPath('userData')));
       safeHandler('interrupt', () => {
+        preTurnAborts.get(agent.active)?.abort();
         subagents?.cancelParent(agent.active);
         return agent.interrupt();
       });
@@ -4414,13 +4610,15 @@ else {
         if (!tasks.length) throw Error('En az bir alt ajan görevi belirtilmelidir.');
         const chatDir = path.join(app.getPath('userData'), 'chat-workspace');
         fs.mkdirSync(chatDir, { recursive: true });
-        const mode = opts.mode === 'project' && chosenCwd ? 'project' : 'chat';
+        const parentId = String(opts.parentId || agent.active || 'default');
+        const projectDir = agent.rooms.get(parentId)?.cwd;
+        const mode = opts.mode === 'project' && projectDir ? 'project' : 'chat';
         const p = subagents.run({
-          parentId: String(opts.parentId || agent.active || 'default'),
+          parentId,
           tasks,
           provider: opts.provider || null,
           model: opts.model || null,
-          workspaceDir: mode === 'project' ? chosenCwd : chatDir,
+          workspaceDir: mode === 'project' ? projectDir : chatDir,
           mode,
           access: personal.data.access,
           untrusted: opts.untrusted === true,
@@ -4774,7 +4972,7 @@ else {
         }
       });
       // v0.7.2: side panel — files the AI wrote, opened read-only or in another program
-      const fileRoots = () => [path.join(app.getPath('userData'), 'chat-workspace'), chosenCwd, agent.current?.cwd];
+      const fileRoots = () => [path.join(app.getPath('userData'), 'chat-workspace'), agent.current?.cwd];
       safeHandler('file-preview', (file) => require('./core/file-preview.cjs').preview(file, fileRoots()));
       safeHandler('file-open', async (file, how) => {
         const full = require('./core/file-preview.cjs').resolveInside(file, fileRoots());
@@ -5004,11 +5202,14 @@ else {
         if (liveRoom) throw Error('Önce sesli görüşmeyi bitir.');
         if (attachments === undefined || (Array.isArray(attachments) && !attachments.length)) return agent.steer(text);
         if (!Array.isArray(attachments) || !attachments.every((id) => typeof id === 'string')) throw Error('Geçersiz ek listesi.');
-        // v0.9.24: outside content must not reach a turn that has its tools: it waits for a turn of
-        // its own, where the send path above takes them away
+        // Outside content must wait for a turn with tools disabled.
         if (extras.untrusted(attachments)) throw Error('Bu içerik yanıt bitince gönderilecek.');
+        const owner = agent.current;
+        const turn = owner.agent.turnId;
         const inputs = await extras.inputs(attachments);
-        const steered = await agent.steer(text, inputs, await shownAttachments(attachments));
+        const previews = await shownAttachments(attachments);
+        if (owner !== agent.current || (turn && turn !== owner.agent.turnId)) throw Error('Bu içerik yanıt bitince gönderilecek.');
+        const steered = await agent.steer(text, inputs, previews);
         return inputs.cut?.length ? { ...steered, cut: inputs.cut } : steered;
       });
       safeHandler('new-chat', (options) => agent.reset(options));

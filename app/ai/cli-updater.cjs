@@ -1,4 +1,4 @@
-// v1.0.9: Automatic, SHA-512-verified CLI updater for bundled AI CLIs (OpenAI Codex, Claude Code).
+// v1.0.9 / v1.0.10: Automatic, SHA-512-verified CLI updater for bundled AI CLIs (OpenAI Codex, Claude Code).
 //
 // Why this exists:
 // - `charles-update-*.zip` never ships `node_modules/` (hundreds of MB of binaries), so users who
@@ -6,20 +6,20 @@
 //   `claude.exe` originally came with their installer.
 // - OpenAI's Codex backend filters newly released models by `minimal_client_version` (the binary's
 //   own version), and Claude Code validates newer model IDs/flags in the CLI.
-// - On startup (and periodically while idle), Charles checks npm's `latest` metadata for each CLI.
-//   If a newer stable X.Y.Z version is available, Charles downloads the official Windows tarball
-//   from `https://registry.npmjs.org/`, verifies its exact SHA-512 integrity hash, unpacks it
+// - On every startup (and periodically while running), Charles checks npm's `latest` metadata for
+//   each CLI. If a newer stable X.Y.Z version is available, Charles downloads the official Windows
+//   tarball from `https://registry.npmjs.org/` (with safe redirect checks, HTTP Range resume across
+//   restarts, and a per-chunk stall timeout), verifies its exact SHA-512 integrity hash, unpacks it
 //   safely into `<userData>/providers/cli/<kind>/v-<version>/` (strict path/type/size checks, no
-//   shell, no visible console window), validates the PE header, and atomically updates
-//   `current.json`. `resolveCli()` always picks whichever executable (managed vs bundled) has the
-//   higher semver, while still honoring `CHARLES_CODEX_EXE`.
+//   shell, no visible console window, EPERM/EBUSY retry for Windows Defender), validates the PE
+//   header, and atomically updates `current.json`. `resolveCli()` always picks whichever executable
+//   (managed vs bundled) has the higher semver, while still honoring `CHARLES_CODEX_EXE`.
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const { Readable } = require('node:stream');
 
 const ALLOWED_HOST = 'registry.npmjs.org';
 const PLAIN_SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -29,9 +29,13 @@ const MAX_COMPRESSED_BYTES = 600 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
 const MAX_FILES = 2000;
 const MAX_TAR_META_BYTES = 1024 * 1024;
-const FAIL_BACKOFF_MS = 60 * 60 * 1000;
+const MAX_REDIRECTS = 5;
+const DEFAULT_STALL_MS = 60 * 1000;
+// In-memory only: avoids hammering npm within the same session, while a fresh restart always retries.
+const IN_MEMORY_BACKOFF_MS = 5 * 60 * 1000;
 
 const inFlight = new Map();
+const recentFailures = new Map();
 
 function parseSemver(v) {
   const m = PLAIN_SEMVER.exec(String(v || '').trim());
@@ -142,21 +146,23 @@ function isInsideDir(parent, target) {
 function readManagedInfo(kind, userData, arch = process.arch) {
   const dir = managedRoot(userData, kind);
   const cfg = kindConfig(kind, arch);
-  if (!dir || !cfg) return { version: null, exe: null };
+  if (!dir || !cfg) return { version: null, exe: null, dirName: null };
   try {
     const raw = fs.readFileSync(path.join(dir, 'current.json'), 'utf8');
-    if (raw.length > 16384) return { version: null, exe: null };
+    if (raw.length > 16384) return { version: null, exe: null, dirName: null };
     const data = JSON.parse(raw);
     const version = parseSemver(data?.version) ? String(data.version).trim() : null;
-    if (!version) return { version: null, exe: null };
-    if (data.arch && data.arch !== arch) return { version: null, exe: null };
+    if (!version) return { version: null, exe: null, dirName: null };
+    if (data.arch && data.arch !== arch) return { version: null, exe: null, dirName: null };
     const exe = typeof data.exe === 'string' && path.isAbsolute(data.exe)
       ? path.resolve(data.exe)
       : path.resolve(dir, `v-${version}`, cfg.tarExeRel);
-    if (!isInsideDir(dir, exe) || !isFile(exe)) return { version: null, exe: null };
-    return { version, exe };
+    if (!isInsideDir(dir, exe) || !isFile(exe)) return { version: null, exe: null, dirName: null };
+    const rel = path.relative(dir, exe);
+    const dirName = rel.split(/[\\/]/)[0] || `v-${version}`;
+    return { version, exe, dirName };
   } catch {
-    return { version: null, exe: null };
+    return { version: null, exe: null, dirName: null };
   }
 }
 
@@ -169,15 +175,15 @@ function resolveCli(kind, { root, userData = null, platform = process.platform, 
   const bundled = readBundledInfo(kind, root, arch);
   const managed = readManagedInfo(kind, userData, arch);
   if (managed.exe && (!bundled.exe || compareSemver(managed.version, bundled.version) > 0)) {
-    return { exe: managed.exe, version: managed.version, source: 'managed' };
+    return { exe: managed.exe, version: managed.version, source: 'managed', dirName: managed.dirName };
   }
   if (bundled.exe) {
-    return { exe: bundled.exe, version: bundled.version, source: 'bundled' };
+    return { exe: bundled.exe, version: bundled.version, source: 'bundled', dirName: null };
   }
   if (managed.exe) {
-    return { exe: managed.exe, version: managed.version, source: 'managed' };
+    return { exe: managed.exe, version: managed.version, source: 'managed', dirName: managed.dirName };
   }
-  return { exe: null, version: null, source: 'missing' };
+  return { exe: null, version: null, source: 'missing', dirName: null };
 }
 
 function assertAllowedNpmUrl(rawUrl, requiredPrefix = '/') {
@@ -219,11 +225,51 @@ function parseIntegrity(integrity) {
   return expected;
 }
 
-async function fetchJson(url, fetchImpl, timeoutMs = 15000) {
-  assertAllowedNpmUrl(url);
-  const res = await fetchImpl(url, {
+function sha512File(file) {
+  const hash = crypto.createHash('sha512');
+  const fd = fs.openSync(file, 'r');
+  const buf = Buffer.alloc(1024 * 1024);
+  try {
+    let n;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      hash.update(buf.subarray(0, n));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest();
+}
+
+async function fetchSafe(url, { requiredPrefix = '/', headers = {}, fetchImpl, signal } = {}) {
+  let current = assertAllowedNpmUrl(url, requiredPrefix);
+  let res = null;
+  for (let hop = 0; ; hop++) {
+    res = await fetchImpl(current, {
+      headers,
+      redirect: 'manual',
+      signal,
+    });
+    if (![301, 302, 303, 307, 308].includes(res.status)) break;
+    if (hop >= MAX_REDIRECTS) throw new Error('Çok fazla yönlendirme.');
+    const loc = res.headers?.get?.('location') || '';
+    const next = new URL(loc, current).toString();
+    current = assertAllowedNpmUrl(next, requiredPrefix);
+    try {
+      await res.body?.cancel?.();
+    } catch {}
+  }
+  if (res.type === 'opaqueredirect' || res.status === 0) {
+    res = await fetchImpl(current, { headers, redirect: 'follow', signal });
+  }
+  if (res.url) assertAllowedNpmUrl(res.url, requiredPrefix);
+  return res;
+}
+
+async function fetchJson(url, fetchImpl, timeoutMs = 20000) {
+  const res = await fetchSafe(url, {
+    requiredPrefix: '/',
     headers: { accept: 'application/json', 'user-agent': 'ProjectCharles-CLIUpdater' },
-    redirect: 'error',
+    fetchImpl,
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -232,50 +278,129 @@ async function fetchJson(url, fetchImpl, timeoutMs = 15000) {
   return JSON.parse(text);
 }
 
-async function downloadAndVerify(url, requiredPrefix, expectedSha512, destFile, fetchImpl, timeoutMs = 5 * 60 * 1000) {
+/**
+ * Downloads `url` into `partFile` with HTTP Range resume across restarts and a per-chunk stall
+ * timeout. Verifies exact SHA-512 of the completed file before returning. Keeps `partFile` on
+ * transient network interruptions so the next launch resumes; deletes `partFile` on hash mismatch.
+ */
+async function downloadAndVerify(
+  url,
+  requiredPrefix,
+  expectedSha512,
+  partFile,
+  fetchImpl,
+  { stallMs = DEFAULT_STALL_MS, onNote = () => {} } = {},
+) {
   assertAllowedNpmUrl(url, requiredPrefix);
-  const res = await fetchImpl(url, {
-    headers: { 'user-agent': 'ProjectCharles-CLIUpdater' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`Tarball HTTP ${res.status}`);
-  if (!res.body) throw new Error('Boş indirme akışı.');
-  const cl = Number(res.headers?.get?.('content-length') || 0);
-  if (cl > MAX_COMPRESSED_BYTES) throw new Error('Paket boyutu sınırı aşıldı.');
 
-  const hash = crypto.createHash('sha512');
-  let total = 0;
-  const out = fs.createWriteStream(destFile);
-  const nodeStream = typeof res.body.getReader === 'function' ? Readable.fromWeb(res.body) : res.body;
-
+  // If a prior run already finished downloading this exact tarball, reuse it after SHA-512 check.
+  let existingSize = 0;
   try {
-    for await (const chunk of nodeStream) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      total += buf.length;
-      if (total > MAX_COMPRESSED_BYTES) throw new Error('Paket boyutu sınırı aşıldı.');
-      hash.update(buf);
-      if (!out.write(buf)) {
-        await new Promise((resolve, reject) => {
-          out.once('drain', resolve);
-          out.once('error', reject);
-        });
+    const st = fs.statSync(partFile);
+    if (st.isFile() && st.size > 0 && st.size <= MAX_COMPRESSED_BYTES) {
+      const digest = sha512File(partFile);
+      if (crypto.timingSafeEqual(digest, expectedSha512)) {
+        onNote(`reused verified tarball (${st.size} B)`);
+        return { bytes: st.size, resumed: true, reused: true };
       }
+      existingSize = st.size;
+    } else if (st.isFile() && st.size > MAX_COMPRESSED_BYTES) {
+      fs.rmSync(partFile, { force: true });
     }
-    await new Promise((resolve, reject) => {
-      out.end(resolve);
-      out.once('error', reject);
-    });
-  } catch (e) {
-    out.destroy();
-    throw e;
+  } catch {}
+
+  const runDownload = async (resumeFrom) => {
+    const controller = new AbortController();
+    let stallTimer = setTimeout(() => controller.abort(new Error('İndirme zaman aşımına uğradı.')), stallMs);
+    const bumpStall = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => controller.abort(new Error('İndirme zaman aşımına uğradı.')), stallMs);
+    };
+    const headers = { 'user-agent': 'ProjectCharles-CLIUpdater' };
+    if (resumeFrom > 0) headers.range = `bytes=${resumeFrom}-`;
+
+    try {
+      const res = await fetchSafe(url, {
+        requiredPrefix,
+        headers,
+        fetchImpl,
+        signal: controller.signal,
+      });
+
+      if (res.status === 416 && resumeFrom > 0) {
+        try {
+          await res.body?.cancel?.();
+        } catch {}
+        fs.rmSync(partFile, { force: true });
+        return { retryFromZero: true };
+      }
+      if (!res.ok && res.status !== 206) throw new Error(`Tarball HTTP ${res.status}`);
+      if (!res.body) throw new Error('Boş indirme akışı.');
+
+      let append = false;
+      if (res.status === 206 && resumeFrom > 0) {
+        const cr = String(res.headers?.get?.('content-range') || '');
+        if (!cr || cr.startsWith(`bytes ${resumeFrom}-`)) {
+          append = true;
+          onNote(`resuming download from ${resumeFrom} B`);
+        }
+      }
+
+      const cl = Number(res.headers?.get?.('content-length') || 0);
+      if (cl > 0 && (append ? resumeFrom + cl : cl) > MAX_COMPRESSED_BYTES) {
+        throw new Error('Paket boyutu sınırı aşıldı.');
+      }
+
+      let total = append ? resumeFrom : 0;
+      const fd = fs.openSync(partFile, append ? 'a' : 'w');
+      try {
+        if (typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bumpStall();
+            const buf = Buffer.isBuffer(value) ? value : Buffer.from(value);
+            total += buf.length;
+            if (total > MAX_COMPRESSED_BYTES) {
+              try {
+                await reader.cancel();
+              } catch {}
+              throw new Error('Paket boyutu sınırı aşıldı.');
+            }
+            fs.writeSync(fd, buf);
+          }
+        } else {
+          for await (const chunk of res.body) {
+            bumpStall();
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            total += buf.length;
+            if (total > MAX_COMPRESSED_BYTES) throw new Error('Paket boyutu sınırı aşıldı.');
+            fs.writeSync(fd, buf);
+          }
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+      return { retryFromZero: false, bytes: total, resumed: append };
+    } finally {
+      clearTimeout(stallTimer);
+    }
+  };
+
+  let dl = await runDownload(existingSize);
+  if (dl.retryFromZero) {
+    dl = await runDownload(0);
   }
 
-  const actual = hash.digest();
+  const actual = sha512File(partFile);
   if (!crypto.timingSafeEqual(actual, expectedSha512)) {
+    try {
+      fs.rmSync(partFile, { force: true });
+    } catch {}
     throw new Error('SHA-512 doğrulaması başarısız.');
   }
-  return total;
+  return { bytes: dl.bytes, resumed: dl.resumed, reused: false };
 }
 
 // ── Streaming, hardened USTAR/PAX/GNU-LongName .tgz extractor ─────────────────────────────────────
@@ -288,7 +413,6 @@ function readString(buf, start, len) {
 
 function readTarSize(buf, start, len) {
   if (buf[start] & 0x80) {
-    // GNU base-256 big-endian integer (positive only)
     let val = BigInt(buf[start] & 0x7f);
     for (let i = start + 1; i < start + len; i++) {
       val = (val << 8n) | BigInt(buf[i]);
@@ -340,6 +464,21 @@ function sanitizeTarPath(rawName, destDir) {
   return target;
 }
 
+function waitDrain(stream) {
+  return new Promise((resolve, reject) => {
+    const onDrain = () => {
+      stream.off('error', onErr);
+      resolve();
+    };
+    const onErr = (err) => {
+      stream.off('drain', onDrain);
+      reject(err);
+    };
+    stream.once('drain', onDrain);
+    stream.once('error', onErr);
+  });
+}
+
 async function extractTgzSafe(tgzFile, destDir, { maxFiles = MAX_FILES, maxUnpackedBytes = MAX_UNPACKED_BYTES } = {}) {
   fs.mkdirSync(destDir, { recursive: true });
   const gunzip = zlib.createGunzip();
@@ -348,7 +487,7 @@ async function extractTgzSafe(tgzFile, destDir, { maxFiles = MAX_FILES, maxUnpac
   src.pipe(gunzip);
 
   let carry = Buffer.alloc(0);
-  let state = 'header'; // 'header' | 'file' | 'meta' | 'skip' | 'pad' | 'done'
+  let state = 'header';
   let remaining = 0;
   let padAfter = 0;
   let metaKind = '';
@@ -365,16 +504,21 @@ async function extractTgzSafe(tgzFile, destDir, { maxFiles = MAX_FILES, maxUnpac
       if (!outStream) return resolve();
       const s = outStream;
       outStream = null;
-      s.once('error', reject);
-      s.end(resolve);
+      const onDone = () => {
+        s.off('error', onErr);
+        resolve();
+      };
+      const onErr = (err) => {
+        s.off('finish', onDone);
+        reject(err);
+      };
+      s.once('error', onErr);
+      s.end(onDone);
     });
 
   const writeOut = async (slice) => {
     if (!outStream.write(slice)) {
-      await new Promise((resolve, reject) => {
-        outStream.once('drain', resolve);
-        outStream.once('error', reject);
-      });
+      await waitDrain(outStream);
     }
   };
 
@@ -540,6 +684,18 @@ async function extractTgzSafe(tgzFile, destDir, { maxFiles = MAX_FILES, maxUnpac
   }
 }
 
+async function renameWithRetry(src, dest, { tries = 15, delayMs = 300 } = {}) {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(src, dest);
+      return;
+    } catch (e) {
+      if (i >= tries - 1 || !['EPERM', 'EBUSY', 'EACCES'].includes(e?.code)) throw e;
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+}
+
 function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
@@ -554,11 +710,11 @@ function writeJsonAtomic(file, data) {
   }
 }
 
-function cleanupOldVersions(baseDir, keepVersion) {
+function cleanupOldVersions(baseDir, keepDirName, keepPartName = '') {
   try {
     for (const entry of fs.readdirSync(baseDir)) {
-      if (entry === `v-${keepVersion}` || entry === 'current.json' || entry === 'state.json') continue;
-      if (entry.startsWith('v-') || entry.startsWith('.tmp-') || entry.endsWith('.tgz')) {
+      if (entry === keepDirName || entry === keepPartName || entry === 'current.json' || entry === 'state.json') continue;
+      if (entry.startsWith('v-') || entry.startsWith('.tmp-') || entry.endsWith('.tgz') || entry.endsWith('.tgz.part')) {
         try {
           fs.rmSync(path.join(baseDir, entry), { recursive: true, force: true });
         } catch {}
@@ -581,10 +737,18 @@ function appendLog(userData, line, logFn = null) {
   } catch {}
 }
 
+function describeError(e) {
+  const parts = [String(e?.message || e)];
+  const code = e?.cause?.code || e?.code;
+  if (code && !parts[0].includes(String(code))) parts.push(`code=${code}`);
+  return parts.join(' ').slice(0, 220);
+}
+
 /**
  * Checks npm for a newer stable Windows CLI package for `kind` ('codex' | 'claude').
- * Downloads, SHA-512 verifies, extracts safely into `<userData>/providers/cli/<kind>/v-<ver>`,
- * validates PE header, and atomically updates `current.json`.
+ * Downloads (resuming across restarts), SHA-512 verifies, extracts safely into
+ * `<userData>/providers/cli/<kind>/v-<ver>`, validates PE header, retries rename on Defender locks,
+ * and atomically updates `current.json`.
  */
 async function checkAndUpdate(
   kind,
@@ -599,6 +763,7 @@ async function checkAndUpdate(
     force = false,
     log = null,
     verifyPe = true,
+    stallMs = DEFAULT_STALL_MS,
   } = {},
 ) {
   if (platform !== 'win32') return { ok: false, skipped: 'unsupported-platform' };
@@ -621,10 +786,11 @@ async function checkAndUpdate(
     const active = resolveCli(kind, { root, userData, platform, arch });
     let meta;
     try {
-      meta = await fetchJson(`https://${ALLOWED_HOST}/${cfg.metaPkg}/latest`, fetchImpl, 15000);
+      meta = await fetchJson(`https://${ALLOWED_HOST}/${cfg.metaPkg}/latest`, fetchImpl, 20000);
     } catch (e) {
-      appendLog(userData, `${kind} check failed: ${String(e?.message || e).slice(0, 160)}`, log);
-      return { ok: false, error: String(e?.message || e) };
+      const msg = describeError(e);
+      appendLog(userData, `${kind} check failed: ${msg}`, log);
+      return { ok: false, error: msg };
     }
 
     const latestVersion = parseSemver(meta?.version) ? String(meta.version).trim() : null;
@@ -633,16 +799,12 @@ async function checkAndUpdate(
     }
 
     if (active.version && compareSemver(latestVersion, active.version) <= 0) {
-      cleanupOldVersions(baseDir, active.source === 'managed' ? active.version : '');
+      cleanupOldVersions(baseDir, active.source === 'managed' ? active.dirName : '');
       return { ok: true, updated: false, version: active.version, latest: latestVersion };
     }
 
-    if (
-      !force &&
-      state.failedVersion === latestVersion &&
-      Number(state.failedAt) > 0 &&
-      now - Number(state.failedAt) < FAIL_BACKOFF_MS
-    ) {
+    const memFail = recentFailures.get(lockKey);
+    if (!force && memFail && memFail.version === latestVersion && now - memFail.at < IN_MEMORY_BACKOFF_MS) {
       return { ok: false, skipped: 'backoff', latest: latestVersion };
     }
 
@@ -652,21 +814,28 @@ async function checkAndUpdate(
 
     const stamp = `${process.pid}-${now}`;
     const stageDir = path.join(baseDir, `.tmp-stage-${stamp}`);
-    const tgzFile = path.join(baseDir, `.tmp-pkg-${stamp}.tgz`);
-    const finalDir = path.join(baseDir, `v-${latestVersion}`);
+    const partName = `pkg-${latestVersion}.tgz.part`;
+    const partFile = path.join(baseDir, partName);
+    let finalDir = path.join(baseDir, `v-${latestVersion}`);
     fs.mkdirSync(baseDir, { recursive: true });
+    // Remove stale downloads for older versions before starting this version.
+    cleanupOldVersions(baseDir, active.source === 'managed' ? active.dirName : '', partName);
 
+    let extractedOk = false;
     try {
       const plat = resolvePlatformSpec(cfg, meta, latestVersion);
       if (!cfg.allowedPkgs.has(plat.pkg)) throw new Error('İzin verilmeyen platform paketi.');
-      const platMeta = await fetchJson(`https://${ALLOWED_HOST}/${plat.pkg}/${plat.ver}`, fetchImpl, 15000);
+      const platMeta = await fetchJson(`https://${ALLOWED_HOST}/${plat.pkg}/${plat.ver}`, fetchImpl, 20000);
       const tarballUrl = assertAllowedNpmUrl(platMeta?.dist?.tarball, cfg.allowedTarballPrefix);
       const expectedSha512 = parseIntegrity(platMeta?.dist?.integrity);
 
-      await downloadAndVerify(tarballUrl, cfg.allowedTarballPrefix, expectedSha512, tgzFile, fetchImpl);
+      await downloadAndVerify(tarballUrl, cfg.allowedTarballPrefix, expectedSha512, partFile, fetchImpl, {
+        stallMs,
+        onNote: (note) => appendLog(userData, `${kind} ${latestVersion}: ${note}`, log),
+      });
       if (isBusy()) return { ok: false, skipped: 'busy', latest: latestVersion };
 
-      await extractTgzSafe(tgzFile, stageDir);
+      await extractTgzSafe(partFile, stageDir);
       const stagedExe = path.join(stageDir, cfg.tarExeRel);
       if (!isFile(stagedExe)) throw new Error(`Beklenen dosya arşivde bulunamadı: ${cfg.tarExeRel}`);
       if (verifyPe && !validPeHeader(stagedExe)) throw new Error('Çıkarılan program geçerli bir Windows PE dosyası değil.');
@@ -676,11 +845,10 @@ async function checkAndUpdate(
           fs.rmSync(finalDir, { recursive: true, force: true });
         } catch {}
       }
-      if (!fs.existsSync(finalDir)) {
-        fs.renameSync(stageDir, finalDir);
-      } else {
-        throw new Error('Hedef sürüm klasörü şu anda kullanımda.');
+      if (fs.existsSync(finalDir)) {
+        finalDir = path.join(baseDir, `v-${latestVersion}-${now}`);
       }
+      await renameWithRetry(stageDir, finalDir);
 
       const finalExe = path.join(finalDir, cfg.tarExeRel);
       if (!isFile(finalExe)) throw new Error('Güncellenen program dosyası doğrulanamadı.');
@@ -692,21 +860,26 @@ async function checkAndUpdate(
         exe: finalExe,
         updatedAt: now,
       });
+      extractedOk = true;
+      recentFailures.delete(lockKey);
       writeJsonAtomic(stateFile, { lastOkVersion: latestVersion, lastOkAt: now });
-      cleanupOldVersions(baseDir, latestVersion);
+      cleanupOldVersions(baseDir, path.basename(finalDir));
       appendLog(userData, `${kind} updated ${active.version || 'none'} -> ${latestVersion}`, log);
       return { ok: true, updated: true, previous: active.version, version: latestVersion, exe: finalExe };
     } catch (e) {
-      const msg = String(e?.message || e).slice(0, 200);
+      const msg = describeError(e);
+      recentFailures.set(lockKey, { version: latestVersion, at: now });
       appendLog(userData, `${kind} update ${latestVersion} failed: ${msg}`, log);
       try {
         writeJsonAtomic(stateFile, { ...state, failedVersion: latestVersion, failedAt: now, lastError: msg });
       } catch {}
       return { ok: false, error: msg, latest: latestVersion };
     } finally {
-      try {
-        fs.rmSync(tgzFile, { force: true });
-      } catch {}
+      if (extractedOk) {
+        try {
+          fs.rmSync(partFile, { force: true });
+        } catch {}
+      }
       try {
         fs.rmSync(stageDir, { recursive: true, force: true });
       } catch {}
@@ -721,6 +894,10 @@ async function checkAndUpdate(
   }
 }
 
+function clearBackoff() {
+  recentFailures.clear();
+}
+
 module.exports = {
   ALLOWED_HOST,
   parseSemver,
@@ -732,4 +909,6 @@ module.exports = {
   assertAllowedNpmUrl,
   sanitizeTarPath,
   parseIntegrity,
+  renameWithRetry,
+  clearBackoff,
 };

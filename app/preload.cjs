@@ -415,6 +415,9 @@ contextBridge.exposeInMainWorld('charles', {
   modulesLook: () => invoke('modules-look'),
   historySearch: (q) => invoke('history-search', q),
   historyImage: (name) => invoke('history-image', name),
+  // v1.1.0: a chat out to a .charles-chat file and back in (app/ai/chat-transfer.cjs)
+  chatExport: (id) => invoke('chat-export', id),
+  chatImport: () => invoke('chat-import'),
   onModuleReact: (cb) => ipcRenderer.on('module-react', (_e, v) => cb(v)),
   onModuleWear: (cb) => ipcRenderer.on('module-wear', (_e, v) => cb(v)),
   onModulesChanged: (cb) => {

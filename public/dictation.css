@@ -5,7 +5,7 @@ body {
   margin: 0;
   overflow: hidden;
   background: transparent;
-  color: #f5eee5;
+  color: #efefef;
   font: 13px 'Segoe UI', sans-serif;
 }
 #card {
@@ -18,7 +18,7 @@ body {
   padding: 8px 16px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--r-lg);
-  background: #161513;
+  background: #151515;
 }
 .row {
   display: flex;
@@ -56,7 +56,7 @@ body {
 .hint {
   flex: none;
   margin-left: auto;
-  color: rgba(245, 238, 229, 0.55);
+  color: rgba(239, 239, 239, 0.55);
   font-size: var(--fs-i2);
 }
 .result {
@@ -64,7 +64,7 @@ body {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: rgba(245, 238, 229, 0.8);
+  color: rgba(239, 239, 239, 0.8);
   font-size: var(--fs-i3);
 }
 .actions {

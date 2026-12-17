@@ -84,10 +84,17 @@ export function effortPicker(select: HTMLSelectElement) {
 
   function close() {
     menu.hidden = true;
+    menu.classList.remove('ws-floating');
+    menu.style.position = '';
+    menu.style.left = '';
+    menu.style.top = '';
+    menu.style.right = '';
+    menu.style.bottom = '';
+    if (menu.parentElement !== panel) panel.append(menu);
     button.setAttribute('aria-expanded', 'false');
   }
 
-  function pick(effort: Effort | null) {
+  function pick(effort: Effort | null, restoreFocus = false) {
     const option = select.selectedOptions[0] as HTMLOptionElement | undefined;
     const model = chosen();
     if (!option || !model) return;
@@ -103,7 +110,8 @@ export function effortPicker(select: HTMLSelectElement) {
     select.dispatchEvent(new Event('change', { bubbles: true }));
     sync();
     close();
-    button.focus();
+    if (restoreFocus) button.focus();
+    else if (document.activeElement === button) button.blur();
   }
 
   function row(label: string, on: boolean, effort: Effort | null) {
@@ -112,8 +120,27 @@ export function effortPicker(select: HTMLSelectElement) {
     item.textContent = label;
     item.setAttribute('role', 'option');
     item.setAttribute('aria-selected', String(on));
-    item.onclick = () => pick(effort);
+    item.onclick = (e) => pick(effort, e.detail === 0);
     menu.append(item);
+  }
+
+  function placeFloating() {
+    menu.classList.add('ws-floating');
+    if (menu.parentElement !== document.body) document.body.append(menu);
+    menu.style.position = 'fixed';
+    menu.style.right = 'auto';
+    menu.style.bottom = 'auto';
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    const rect = button.getBoundingClientRect();
+    const pad = 8;
+    const mw = menu.offsetWidth || 170;
+    const mh = menu.offsetHeight || 160;
+    const left = Math.max(pad, Math.min(rect.right - mw, window.innerWidth - pad - mw));
+    const above = rect.top - 6 - mh;
+    const top = above >= pad ? above : Math.max(pad, Math.min(rect.bottom + 6, window.innerHeight - pad - mh));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
   }
 
   // Rebuilt on every open like the model menu: "Otomatik" first, then exactly the levels the
@@ -125,7 +152,8 @@ export function effortPicker(select: HTMLSelectElement) {
     row('Otomatik', !current, null);
     for (const effort of model?.efforts || []) row(effort.label || effort.value, current?.value === effort.value, effort);
     menu.hidden = false;
-    clampMenu(menu);
+    if (document.body.classList.contains('workspace')) placeFloating();
+    else clampMenu(menu);
     button.setAttribute('aria-expanded', 'true');
     (menu.querySelector('[aria-selected=true]') as HTMLElement)?.focus();
   }
@@ -166,8 +194,20 @@ export function effortPicker(select: HTMLSelectElement) {
     } else if (e.key === 'Tab') close();
   });
   document.addEventListener('pointerdown', (e) => {
-    if (!panel.contains(e.target as Node)) close();
+    const target = e.target as Node;
+    if (!panel.contains(target) && !menu.contains(target)) close();
   });
+  window.addEventListener('resize', () => {
+    if (!menu.hidden) close();
+  });
+  let wasWs = document.body.classList.contains('workspace');
+  new MutationObserver(() => {
+    const nowWs = document.body.classList.contains('workspace');
+    if (nowWs !== wasWs) {
+      wasWs = nowWs;
+      if (!menu.hidden) close();
+    }
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(sync).observe(select, { childList: true, subtree: true, attributes: true });
   select.addEventListener('change', sync);
   // Programmatic selection changes do not fire DOM events (session restore, default load).

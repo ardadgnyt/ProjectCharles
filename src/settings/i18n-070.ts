@@ -2,13 +2,10 @@
 export const english070: Record<string, string> = {
   // extra instructions while the AI works
   Sırada: 'Queued',
-  'Düzenlemek için tıkla': 'Click to edit',
   'Sıradan çıkar': 'Remove from queue',
   'Ek talimat sıraya alındı; yanıt bitince gönderilecek.':
     'Extra instruction queued; it will be sent when the answer is finished.',
   'Ek talimat': 'Extra instruction',
-  'Sıradaki talimat mesaj kutusuna eklendi; hazır olunca gönder.': 'The queued instruction was added to the message box; send it when ready.',
-  'Ek talimat gönder · Ctrl+Enter': 'Send extra instruction · Ctrl+Enter',
   // v1.0.8: short, so it is never cut off in the narrow message box
   'Ek talimat yaz…': 'Add an instruction…',
   // Cursor quota

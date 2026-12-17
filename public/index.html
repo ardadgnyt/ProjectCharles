@@ -4,7 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Charles · Kişisel</title>
-    <script src="palette-boot.js"></script>
     <link rel="stylesheet" href="styles/00-tokens.css" />
     <link rel="stylesheet" href="styles/01-base.css" />
     <link rel="stylesheet" href="styles/02-island.css" />
@@ -15,6 +14,7 @@
     <link rel="stylesheet" href="styles/07-workspace.css" />
     <link rel="stylesheet" href="styles/08-tour.css" />
     <link rel="stylesheet" href="styles/09-notify.css" />
+    <link rel="stylesheet" href="styles/10-panel.css" />
   </head>
   <body>
     <button id="skip-to-prompt" class="skip-link" type="button">Mesaj kutusuna geç</button>
@@ -51,7 +51,7 @@
         </button>
         <button id="toggle" class="identity" >
           <strong>Charles</strong
-          ><small class="version-label">v1.0.9 Stable</small><small id="status">Senin küçük kod arkadaşın.</small>
+          ><small class="version-label">v1.1.0 Stable</small><small id="status">Senin küçük kod arkadaşın.</small>
         </button>
         <aside id="mini-music" aria-label="Spotify">
           <strong id="music-title">Spotify</strong
@@ -311,7 +311,7 @@
           </div>
           <button id="folder" class="folder" hidden>
             <svg class="project-folder-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v12H3Z"/></svg
-            ><span id="folder-name">Proje klasörü seç</span
+            ><span id="folder-name">Klasör seç · isteğe bağlı</span
             ><span class="project-folder-action" aria-hidden="true">›</span>
           </button>
           <button id="open-project" class="text-button" hidden>

@@ -105,20 +105,35 @@ export function attachmentNames(box: HTMLElement) {
   tip.setAttribute('translate', 'no');
   tip.hidden = true;
   box.parentElement!.append(tip);
+  let shown: HTMLElement | null = null;
   const show = (e: Event) => {
     const card = (e.target as Element).closest<HTMLElement>('.attachment-card');
     if (!card) return;
     const frame = box.parentElement!.getBoundingClientRect();
     tip.textContent = card.dataset.name || '';
     tip.hidden = false;
+    shown = card;
     const left = card.getBoundingClientRect().left - frame.left;
     tip.style.left = Math.max(0, Math.min(left, frame.width - tip.offsetWidth)) + 'px';
   };
-  const hide = () => (tip.hidden = true);
+  const hide = () => {
+    tip.hidden = true;
+    shown = null;
+  };
   box.addEventListener('pointerover', show);
   box.addEventListener('focusin', show);
   box.addEventListener('pointerleave', hide);
   box.addEventListener('focusout', hide);
+  // v1.1.0: the name stayed on screen, a lone bubble over the chat, when its card went while the pointer
+  // was on it (the message was sent, × removed it, the box was emptied or moved into the app window):
+  // a removed element sends no pointerleave. It now goes with its card, and with the box hidden.
+  new MutationObserver(() => {
+    if (!tip.hidden && (!shown || !shown.isConnected || !box.contains(shown) || box.hidden)) hide();
+  }).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  window.addEventListener('blur', hide);
+  document.addEventListener('pointerdown', (e) => {
+    if (!tip.hidden && !box.contains(e.target as Node)) hide();
+  }, true);
   return hide;
 }
 

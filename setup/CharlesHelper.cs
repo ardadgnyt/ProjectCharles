@@ -329,15 +329,28 @@ class ForegroundWorker : Worker {
   if ((GetWindowLongPtr(h, -20).ToInt64() & 0x0008L) != 0)
    SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200 | 0x0400);
  }
+ /**
+  * v1.1.0: puts h right under fg. A window placed after a TOPMOST window becomes topmost itself, so the
+  * app window (an ordinary window) stayed on top of every other program afterwards. Under a topmost fg,
+  * leaving the band is already enough: HWND_NOTOPMOST puts h at the top of the normal band, which is
+  * under every topmost window, fg included.
+  */
+ static void PutUnder(IntPtr h, IntPtr fg) {
+  DropTopmost(h);
+  if ((GetWindowLongPtr(fg, -20).ToInt64() & 0x0008L) != 0) return;
+  // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+  SetWindowPos(h, fg, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+ }
  bool LowerProcessWindows(uint owner, IntPtr fg, IntPtr fgMon) {
   var moved = false;
   try {
    EnumWindows((h, _) => {
     uint pid; GetWindowThreadProcessId(h, out pid);
     if (pid != owner || !IsWindowVisible(h) || MonitorFromWindow(h, 2) != fgMon) return true;
-    if (!IsTopmostOrAbove(h, fg)) return true;
-    DropTopmost(h);
-    SetWindowPos(h, fg, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+    // v1.1.0: only windows in the always-on-top band (the island, the cards); an ordinary window of
+    // Charles (the app window) is left where Windows put it
+    if ((GetWindowLongPtr(h, -20).ToInt64() & 0x0008L) == 0) return true;
+    PutUnder(h, fg);
     moved = true;
     return true;
    }, IntPtr.Zero);
@@ -376,9 +389,7 @@ class ForegroundWorker : Worker {
    uint pid; GetWindowThreadProcessId(h, out pid);
    if (pid != owner || !IsWindowVisible(h) || MonitorFromWindow(h, 2) != fgMon) continue;
    var needed = IsTopmostOrAbove(h, fg);
-   DropTopmost(h);
-   // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-   SetWindowPos(h, fg, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+   PutUnder(h, fg);
    if (needed) moved = true;
   }
   if (LowerProcessWindows(owner, fg, fgMon)) moved = true;
