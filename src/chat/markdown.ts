@@ -22,7 +22,7 @@ markdown.validateLink = (href: string) => {
 // Display alt text without fetching remote content from a model response.
 markdown.renderer.rules.image = (tokens: any[], index: number) =>
   markdown.utils.escapeHtml(tokens[index].content || '[Görsel]');
-const copyIcon =
+export const copyIcon =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg>';
 const codeIcon =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5"/></svg>';
@@ -165,7 +165,7 @@ if (typeof document !== 'undefined') document.addEventListener('charles-language
     }
   }
   // the answer's own Kopyala / Seslendir row
-  for (const b of document.querySelectorAll<HTMLElement>('.answer-tools button[data-answer-action]')) {
+  for (const b of document.querySelectorAll<HTMLElement>('.answer-tools button[data-answer-action], .copy-user')) {
     const word = b.dataset.answerAction === 'copy' ? 'Kopyala' : b.dataset.answerAction === 'speak' ? 'Seslendir' : '';
     if (!word) continue;
     b.setAttribute('aria-label', t(word));

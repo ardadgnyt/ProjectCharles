@@ -332,6 +332,14 @@ function iconButton(g, label, fn, cls = '') {
 function avatar(item, small = false) {
   const a = element('span', 'wa-avatar' + (small ? ' small' : ''), initials(item.name));
   a.setAttribute('translate', 'no');
+  if (/^data:image\/(jpeg|png|webp|gif);base64,/.test(item.avatar || '')) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    img.onerror = () => img.remove();
+    img.src = item.avatar;
+    a.append(img);
+  }
   if (item.unread) a.append(element('i', 'wa-dot'));
   return a;
 }

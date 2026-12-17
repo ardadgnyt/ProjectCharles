@@ -1,6 +1,6 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.0 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.1 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 
@@ -128,9 +128,10 @@ menu has more tools:
 | Deep research | A longer, multi-source report |
 
 You can also drop text or files onto Slime, or press **Ctrl + Shift + S** to capture an area of
-the screen and ask about it. Your own message is as wide as its text. To change a message after
-sending it, use the edit pencil beside it, which shows when you rest the pointer on the message or
-reach it with the keyboard. It opens in its own bubble, and what you were writing in the message box stays there.
+the screen and ask about it. In the app window, the date and time appear above your message.
+Use **Copy** below the bubble to copy your original text, including Markdown and formulas.
+Choose **Edit** beside it to revise the message. On the island, hover over the message or
+use the keyboard to reach the pencil. It opens in its own bubble, and what you were writing in the message box stays there.
 **Save** (Enter; Shift+Enter starts a new line) sends it again from that point, and **Cancel** (Esc)
 leaves everything as it was. The earlier conversation stays one ‹ › away; file changes are not undone.
 While an answer is being written a message cannot be edited.

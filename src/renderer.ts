@@ -41,7 +41,7 @@ import { BotEngine } from './vendor/slime/engine';
 import { Sound } from './vendor/core/sound';
 import type { BotStateName } from './vendor/core/layout';
 import { extraUI } from './settings/extras';
-import { updateMarkdown, messageSource, setQuestionHandler, renderMarkdown } from './chat/markdown';
+import { copyIcon, updateMarkdown, messageSource, setQuestionHandler, renderMarkdown } from './chat/markdown';
 import { formulaClip, copySelection } from './chat/math-copy';
 import { promptMath } from './chat/prompt-math';
 import { questionCard } from './chat/ai-questions';
@@ -565,7 +565,8 @@ let roomBranches: any = {};
 function tooLong(cut?: string[]) {
   if (cut?.length) notice(t('Bu dosyaların metni bu mesaja tam sığmadı:') + ' ' + cut.slice(0, 3).join(', ') + (cut.length > 3 ? ' +' + (cut.length - 3) : ''));
 }
-function row(text: string, className = '', attachments: any[] = []) {
+const userSources = new WeakMap<HTMLElement, string>();
+function row(text: string, className = '', attachments: any[] = [], sentAt = Date.now()) {
   $('welcome')?.remove();
   const el = document.createElement('div');
   el.className = `message ${className}`;
@@ -584,6 +585,18 @@ function row(text: string, className = '', attachments: any[] = []) {
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/></svg>';
     edit.onclick = () => void editor.start(el, text);
     el.replaceChildren(copy, edit);
+    if (sentAt > 0 && Number.isFinite(sentAt)) el.dataset.sentAt = String(sentAt);
+    if (text.trim()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'copy-user';
+      button.dataset.answerAction = 'copy';
+      button.dataset.tip = t('Kopyala');
+      button.setAttribute('aria-label', button.dataset.tip);
+      button.innerHTML = copyIcon;
+      userSources.set(el, text);
+      el.append(button);
+    }
     if (attachments.length) {
       const gallery = document.createElement('div');
       gallery.className = 'message-attachments';
@@ -744,7 +757,7 @@ feed.addEventListener('click', (e) => {
     const text =
       action.dataset.answerAction === 'code' || action.dataset.answerAction === 'code-panel'
         ? (block || action.closest('pre'))?.querySelector('code')?.textContent || ''
-        : messageSource(message);
+        : userSources.get(message) ?? messageSource(message);
     if (action.dataset.answerAction === 'code-panel') {
       document.dispatchEvent(
         new CustomEvent('charles-code-panel', { detail: { code: text, language: block?.dataset.language || '' } }),
@@ -1091,7 +1104,7 @@ function event(e: any) {
       break;
     case 'history-user':
       if (typeof e.model === 'string' && e.model) historyModel = e.model;
-      markSteer(row(e.data, 'user', e.attachments || []), !!e.steer);
+      markSteer(row(e.data, 'user', e.attachments || [], Number(e.at) || 0), !!e.steer);
       break;
     case 'history-local':
       // answered by Charles himself, not by an AI: no model on its line

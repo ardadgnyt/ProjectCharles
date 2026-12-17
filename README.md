@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.0%20stable-e8e8e8?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.1%20stable-e8e8e8?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2b2f3a?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square"></a>
   <img alt="Electron" src="https://img.shields.io/badge/Electron-44-47848f?style=flat-square">
@@ -287,7 +287,7 @@ one status line: a green dot, **Connected** and what the last check said (for ex
 ready.”). A sign-in error stays on the card until you act on it.
 
 <p align="center">
-  <img src="docs/images/settings-models.png" alt="Settings, AI models: the default model list open with a search field, models grouped by AI, and the chosen model marked" width="640">
+  <img src="docs/images/settings-models.png" alt="AI model settings with the default model and connection controls" width="640">
 </p>
 
 | Connection | How it connects |
@@ -331,8 +331,9 @@ In the chat:
   the line says how it ended: Done, Partly done (a failed step was never made up for), Not finished,
   or Stopped. A failed step keeps its error when opened.
 - **While the AI works:** add an instruction to the running answer, or stop it.
-- **Editing:** your own message is as wide as its text, and its edit pencil shows beside it on hover
-  or keyboard focus. Edit a message you sent; the chat branches and the older branch is kept.
+- **Editing and copying** — In the app window, each message shows its date and time above the
+  bubble. Use **Copy** or **Edit** below your message. On the island, hover over the message or
+  focus it with the keyboard to reveal the pencil. Editing keeps the earlier conversation as a branch.
 - **History:** chats live in folders and projects; long chats keep their whole history, also on
   models without a thread of their own. The history header is one row: search, new chat, new folder
   and an **Edit** menu (**Edit with AI** and the **Automatic with AI** switch).
@@ -382,6 +383,10 @@ The same Charles in a normal window, for longer work.
 <p align="center">
   <img src="docs/images/workspace-editors.png" alt="The calendar editor over the app window" width="49%">
   <img src="docs/images/workspace-home.png" alt="The smart home layout editor over the app window" width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/images/workspace-chat.png" alt="A conversation with timestamps, provider and model names, and copy and edit buttons under the user messages" width="100%">
 </p>
 
 ### Voice
@@ -496,7 +501,7 @@ Keep files on the island until you need them. Open **Files → File shelf**, the
 Files stay on the shelf after a restart, until you remove them.
 
 <p align="center">
-  <img src="docs/images/file-shelf.png" alt="File shelf with sample files: each row shows a preview, the file name and its size" width="560">
+  <img src="docs/images/file-shelf.png" alt="The file shelf with three sample documents and their sizes" width="560">
 </p>
 
 #### Share with Quick Share and LocalSend
@@ -548,7 +553,7 @@ Settings.
 
 <p align="center">
   <img src="docs/images/tool-colors.png" alt="Color picker: saturation and hue, the selected color with four shades, HEX RGB HSL and recent colors" width="49%">
-  <img src="docs/images/tool-timer.png" alt="Timer: a 50 minute focus with a 10 minute break, task name, sound and quiet switches" width="49%">
+  <img src="docs/images/tool-timer.png" alt="A 50 minute focus session with timer controls and notification settings" width="49%">
 </p>
 <p align="center">
   <img src="docs/images/tool-reminders.png" alt="Reminders: upcoming reminders with check boxes and times" width="49%">
@@ -579,7 +584,7 @@ and power is a percentage rather than watts. CPU temperature has no reliable sou
 **No data**. Tested on one NVIDIA GPU; several GPUs and other vendors have not been tested.
 
 <p align="center">
-  <img src="docs/images/system-monitor.png" alt="System monitor: CPU, GPU and RAM charts with the Average view selected, the 1 minute range and the background measuring switch. Real values from a test machine; the process list is hidden." width="640">
+  <img src="docs/images/system-monitor.png" alt="System monitor with sample CPU, GPU and memory charts and a process list" width="640">
 </p>
 
 ### AI usage, weather and the usage summary
@@ -600,11 +605,11 @@ Charles is open, and sleep and lock time are left out. The summary reads its dat
 on screen, and can open by itself on Monday morning.
 
 <p align="center">
-  <img src="docs/images/tool-usage.png" alt="Usage summary: last week's range in the title, time at the computer per day, and the AI request totals. Sample data." width="49%">
+  <img src="docs/images/tool-usage.png" alt="Weekly computer time and AI requests with sample data" width="49%">
   <img src="docs/images/usage.png" alt="AI usage panel: seven connected AIs, each with its remaining-usage rings and reset times. Sample data." width="49%">
 </p>
 <p align="center">
-  <img src="docs/images/weekly-summary.png" alt="Settings, Weekly summary: last week's range in the title, the main numbers, and daily charts with an axis and a legend for computer time and AI requests. Sample data." width="640">
+  <img src="docs/images/weekly-summary.png" alt="Weekly summary with daily computer time and AI request charts using sample data" width="640">
 </p>
 <p align="center">
   <img src="docs/images/weather.png" alt="Weather panel: current conditions, the hourly forecast and six days" width="49%">
@@ -621,7 +626,8 @@ Connect these in **Settings → Plugins**; [PLUGINS-SETUP.md](docs/PLUGINS-SETUP
 - **Calendar:** Google and Outlook events in the month view; with Google Calendar connected, events
   you add are saved there. A date in an important mail can become an event after you say yes.
 - **WhatsApp in Charles:** link WhatsApp once with a QR code. New messages appear under the island,
-  with quick replies and a reply box; nothing is sent until you press send. The card in Settings
+  with quick replies and a reply box. Muted and archived chats stay quiet. Cards show the
+  profile picture when available and initials otherwise. Nothing is sent until you press send. The card in Settings
   shows the connection state in one place: off, waiting, the QR code, an error, or connected with
   the number. It uses an unofficial open-source bridge, so use it with your own account only.
 - **Smart home:** Home Assistant lights, plugs, sensors and scenes, on a card and by voice or text.

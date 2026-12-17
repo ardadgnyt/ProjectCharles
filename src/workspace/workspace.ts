@@ -140,8 +140,8 @@ export function workspaceUI(d: WorkspaceDeps) {
 
   // left column
   const petSlot = el('div', 'ws-pet-slot');
-  // v1.1.0: Slime alone; his name and the version number are no longer written beside him
-  const profile = el('section', 'ws-card ws-profile', petSlot);
+  const profile = el('section', 'ws-card ws-profile', petSlot,
+    el('div', 'ws-name', 'Charles'), el('div', 'ws-version', d.version));
   const sidebar = workspaceSidebar({ api, notice: d.notice, opened: () => showChat(), refreshed: () => on && chatInfo() });
   // Settings stays reachable when the chat list scrolls.
   const settingsB = el('button', 'ws-settings', icon('gear'), el('span', '', 'Ayarlar'));
@@ -425,30 +425,25 @@ export function workspaceUI(d: WorkspaceDeps) {
     }
   };
 
-  // v1.1.0: the line above an answer is "provider · model · date time" (no avatar, no "Charles");
-  // new messages of the user get the time. renderer.ts puts the model and the time on the answer.
   const feed = $('feed');
-  const stamp = (m: HTMLElement, live: boolean) => {
-    if (m.dataset.wsMeta !== undefined) return;
-    if (m.classList.contains('agent')) {
-      if (m.dataset.answerModel === undefined) return;
+  function stamp(m: HTMLElement) {
+    if (m.classList.contains('agent') && m.dataset.answerModel !== undefined)
       m.dataset.wsMeta = answerLine(m.dataset.answerModel, Number(m.dataset.answerAt) || 0);
-    } else m.dataset.wsMeta = live ? clock(new Date()) : '';
-  };
+    else if (m.classList.contains('user'))
+      m.dataset.wsMeta = answerLine('', Number(m.dataset.sentAt) || 0);
+  }
   new MutationObserver((records) => {
-    const added: HTMLElement[] = [];
+    let added = false;
     for (const r of records)
       for (const n of r.addedNodes)
-        if (n instanceof HTMLElement && n.classList.contains('message')) added.push(n);
-    // A whole chat being redrawn (switching chats) is not "now": no times on the user's old messages.
-    const live = added.length <= 2;
-    for (const m of added) stamp(m, live);
-    if (added.length && on) chatInfo();
+        if (n instanceof HTMLElement && n.classList.contains('message')) {
+          stamp(n);
+          added = true;
+        }
+    if (added && on) chatInfo();
   }).observe(feed, { childList: true });
-  // the language changed: the month names of the lines follow it
   document.addEventListener('charles-language', () => {
-    for (const m of feed.querySelectorAll<HTMLElement>('.message.agent[data-answer-model]'))
-      m.dataset.wsMeta = answerLine(m.dataset.answerModel || '', Number(m.dataset.answerAt) || 0);
+    for (const m of feed.querySelectorAll<HTMLElement>('.message[data-ws-meta]')) stamp(m);
   });
 
   // ── Settings: a roomier window with a side menu ───────────────────────────
@@ -527,6 +522,8 @@ export function workspaceUI(d: WorkspaceDeps) {
       return;
     }
     if (!document.body.classList.contains('ws-switching')) switching();
+    document.body.classList.remove('keyboard-nav');
+    $('skip-to-prompt').blur();
     on = next;
     document.body.classList.toggle('workspace', on);
     root.hidden = !on;

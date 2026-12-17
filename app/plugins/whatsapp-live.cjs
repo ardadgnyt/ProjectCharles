@@ -153,7 +153,14 @@ function parseWebhook(body) {
     kind: media || null,
     at: Number.isFinite(at) ? at : now(),
     mine: p.is_from_me === true,
+    ...((p.is_muted === true || p.muted === true || p.is_archived === true || p.archived === true) ? { silent: true } : {}),
   };
+}
+// A linked device may report 123.0:7@lid or 905:3@c.us instead of the bare chat JID.
+function bareJid(value) {
+  return String(value || '').trim().toLowerCase()
+    .replace(/(?:\.\d+)?(?::\d+)?@(?:c\.us|s\.whatsapp\.net)$/, '@s.whatsapp.net')
+    .replace(/(?:\.\d+)?(?::\d+)?@lid$/, '@lid');
 }
 /** v0.9.13: muted / archived chats from whatsmeow_chat_settings rows ({ chat_jid, muted, archived }). */
 function chatFlagsFrom(rows) {
@@ -161,7 +168,7 @@ function chatFlagsFrom(rows) {
   const archived = new Set();
   const on = (v) => v === 1 || v === true || v === 1n || v === '1';
   for (const r of Array.isArray(rows) ? rows : []) {
-    const jid = typeof r?.chat_jid === 'string' ? r.chat_jid : '';
+    const jid = bareJid(r?.chat_jid);
     if (!jid) continue;
     if (on(r.muted)) muted.add(jid);
     if (on(r.archived)) archived.add(jid);
@@ -470,6 +477,11 @@ class WhatsAppLive extends EventEmitter {
   }
   async stop() {
     ++this.photoGeneration;
+    for (const c of this.chats.values()) {
+      delete c.avatar;
+      delete c.avatarUntil;
+      delete c.avatarJid;
+    }
     this.photoJobs.clear();
     clearInterval(this.pollTimer);
     this.pollTimer = null;
@@ -645,6 +657,7 @@ class WhatsAppLive extends EventEmitter {
     if (m.group || isGroup(m.chat) || !isPerson(m.chat)) {
       if (!this.settings.groups || !/@g\.us$/.test(m.chat)) return;
     }
+    m.chat = bareJid(m.chat);
     let c = this.chats.get(m.chat);
     if (!c) {
       c = { jid: m.chat, name: '', messages: [], unread: 0, wrote: false };
@@ -653,80 +666,104 @@ class WhatsAppLive extends EventEmitter {
     if (c.messages.some((x) => x.id === m.id)) return;
     c.messages.push(m);
     c.messages = c.messages.slice(-20);
-    // v0.8.11: a photo shows in the card once the gateway hands it over
-    // v0.8.13: these later refreshes are marked `update`: they never reopen a card the user closed
-    if (!m.mine && PHOTO_KINDS.includes(m.kind)) void this.photo(c, m).then((ok) => ok && this.emit('message', { ...this.preview(c), update: true }));
     if (!m.mine) {
       if (!isGroup(m.chat) && m.name) c.name = m.name;
       c.unread++;
       c.wrote = true;
       // v0.9.13: muted or archived chats are kept (the chat still shows them) but never notify
-      if (this.silenced(m.chat)) return;
+      c.silent = !!m.silent;
+      c.sender = m.from;
+      if (c.silent || this.silenced(m.chat, m.from)) return;
+      const generation = this.photoGeneration;
+      const refresh = () => {
+        if (generation !== this.photoGeneration || c.silent || this.silenced(c.jid, c.sender)) return;
+        if (isGroup(c.jid) && !this.settings.groups) return;
+        this.emit('message', { ...this.preview(c), update: true });
+      };
+      if (PHOTO_KINDS.includes(m.kind)) void this.photo(c, m).then((ok) => ok && refresh());
+      if (this.port && !(c.avatarUntil > now())) void this.loadAvatar(c).then((ok) => ok && refresh());
       const quiet = !this.startedAt || m.at < this.startedAt - 1000;
       // v0.8.9: a group shows as the group (its name), with who wrote in the line below
       if (isGroup(m.chat) && !c.name) void this.groupName(m.chat).then((name) => {
         if (name && !c.name) {
           c.name = name;
-          this.emit('message', { ...this.preview(c), update: true });
+          refresh();
         }
       });
       this.emit('message', { ...this.preview(c), ...(quiet ? { quiet: true } : {}) });
     } else c.unread = 0; // answered on the phone
   }
-  /**
-   * v0.9.13: whether a chat is muted or archived on the phone. WhatsApp keeps these settings in
-   * the linked device's app state; the gateway's own database (whatsmeow_chat_settings) holds
-   * them. Read-only, refreshed at most every 20 seconds; anything unreadable counts as "not".
-   */
-  silenced(jid) {
-    const flags = this.chatFlags();
-    return flags.muted.has(jid) || flags.archived.has(jid);
+  // Check current settings before every notification, including late photo updates.
+  // Never apply a group member's personal mute to the group.
+  silenced(jid, sender) {
+    const ids = [bareJid(jid)];
+    if (isPerson(jid) && isPerson(sender)) ids.push(bareJid(sender));
+    const flags = this.chatFlags(ids);
+    return flags.unavailable || ids.some((id) => flags.muted.has(id) || flags.archived.has(id));
   }
-  chatFlags() {
-    if (this.flags && now() - this.flags.at < 20000) return this.flags;
-    const flags = { at: now(), muted: new Set(), archived: new Set() };
+  chatFlags(ids = []) {
+    const flags = { muted: new Set(), archived: new Set() };
     const file = this.binary ? path.join(path.dirname(this.binary), 'storages', 'whatsapp.db') : '';
     if (file && fs.existsSync(file)) {
       let db = null;
       try {
         const { DatabaseSync } = require('node:sqlite');
         db = new DatabaseSync(file, { readOnly: true });
+        db.exec('PRAGMA busy_timeout = 40');
         // compared inside SQLite: "muted for ever" is a 64-bit number JavaScript cannot hold
         const rows = db
-          .prepare('SELECT chat_jid, CASE WHEN muted_until < 0 OR muted_until > ? THEN 1 ELSE 0 END AS muted, CASE WHEN archived THEN 1 ELSE 0 END AS archived FROM whatsmeow_chat_settings')
+          .prepare('SELECT chat_jid, CASE WHEN muted_until < 0 OR CASE WHEN muted_until >= 100000000000 THEN muted_until / 1000 ELSE muted_until END > ? THEN 1 ELSE 0 END AS muted, CASE WHEN archived THEN 1 ELSE 0 END AS archived FROM whatsmeow_chat_settings')
           .all(Math.floor(now() / 1000));
         Object.assign(flags, chatFlagsFrom(rows));
         // a person's chat may be stored under the phone number or the newer LID: both count
         try {
-          const pairs = db.prepare('SELECT lid, pn FROM whatsmeow_lid_map').all();
+          // Match just the incoming chat and sender instead of reading the whole address book.
+          const lookup = db.prepare('SELECT lid, pn FROM whatsmeow_lid_map WHERE lid = ? OR pn = ?');
+          const pairs = ids.length ? [...new Set(ids)].filter(isPerson).flatMap((id) => {
+            const user = id.split('@')[0];
+            return lookup.all(user, user);
+          }) : db.prepare('SELECT lid, pn FROM whatsmeow_lid_map').all();
+          const chat = this.chats.get(ids[0]);
+          if (chat) chat.avatarJid = pairs.find((p) => p.lid + '@lid' === ids[0])?.pn;
           for (const set of [flags.muted, flags.archived]) addLinkedJids(set, pairs);
         } catch {}
       } catch {
-        // an older gateway database or no SQLite in this runtime: the archived list from the API
-        for (const jid of this.archivedApi || []) flags.archived.add(jid);
-        void this.refreshArchived();
+        // A locked database is not evidence of an unmuted chat. Retry on the next message.
+        return { ...flags, unavailable: true };
       } finally {
         try {
           db?.close();
         } catch {}
       }
     }
-    flags.at = now();
-    this.flags = flags;
     return flags;
   }
-  async refreshArchived() {
-    if (!this.port || this.archivedBusy || (this.archivedAt && now() - this.archivedAt < 60000)) return;
-    this.archivedBusy = true;
+  // The gateway returns a signed CDN URL. Never forward its Basic credentials
+  // or let the notification renderer load remote content.
+  async loadAvatar(c) {
+    const generation = this.photoGeneration;
+    const jid = bareJid(c.jid);
+    c.avatarUntil = now() + 5 * 60000;
+    delete c.avatar;
     try {
-      const r = await this.api('GET', '/chats?archived=true&limit=500');
-      const list = Array.isArray(r?.data) ? r.data : [];
-      this.archivedApi = new Set(list.filter((c) => c && typeof c.jid === 'string' && c.archived !== false).map((c) => c.jid));
-      this.archivedAt = now();
-      this.flags = null;
+      const phone = c.avatarJid ? c.avatarJid + '@s.whatsapp.net' : jid;
+      const info = await this.api('GET', '/user/avatar?is_preview=true&phone=' + encodeURIComponent(phone), null, { timeout: 6000 });
+      if (generation !== this.photoGeneration) return false;
+      const url = new URL(info?.url || info?.URL);
+      if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+          !/(^|\.)(whatsapp\.net|whatsapp\.com|fbcdn\.net)$/i.test(url.hostname)) return false;
+      const res = await this.fetchImpl(url.href, { redirect: 'error', signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return false;
+      const bytes = await limitedBody(res, 512 * 1024);
+      const type = photoType(bytes);
+      if (!type || generation !== this.photoGeneration) return false;
+      const avatar = this.thumbnail ? this.thumbnail(bytes, type) : 'data:' + type + ';base64,' + bytes.toString('base64');
+      if (!avatar) return false;
+      c.avatar = avatar;
+      c.avatarUntil = now() + 30 * 60000;
+      return true;
     } catch {
-    } finally {
-      this.archivedBusy = false;
+      return false; // hidden, missing, or offline: show initials
     }
   }
   /**
@@ -813,6 +850,7 @@ class WhatsAppLive extends EventEmitter {
       sender: group && last && !last.mine ? last.name || '+' + String(last.from || '').split('@')[0].split(':')[0] : '',
       text: group && last && !last.mine && (last.name || last.from) ? `${last.name || '+' + String(last.from).split('@')[0].split(':')[0]}: ${body}` : body,
       media: last?.media || null,
+      avatar: c.avatar || null,
       image: last?.image || null,
       at: last?.at || now(),
       unread: c.unread,

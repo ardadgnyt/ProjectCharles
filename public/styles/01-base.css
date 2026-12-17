@@ -2154,7 +2154,7 @@ body:not(.keyboard-nav) [role='button']:focus-visible {
 }
 
 /* ── from 52-v100-dchat.css ── */
-.skip-link:focus-visible {
+body.keyboard-nav:not(.ws-switching) .skip-link:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }

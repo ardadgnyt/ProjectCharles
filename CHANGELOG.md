@@ -4,6 +4,21 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.1 Stable - December 17, 2026
+
+**App window**
+- Conversations and the message box expand together. The controls stay at the edges.
+- Your messages show the date and time above the bubble and Copy and Edit below it. Copy keeps the original formatting.
+- Provider and model names wrap without clipping. Slime is larger, with Charles and the current version underneath.
+- Returning to the island no longer reveals the skip button unless you use keyboard navigation.
+
+**WhatsApp**
+- Muted and archived chats stay quiet across linked phone and device IDs, including late photo updates.
+- Notification cards show available profile pictures and fall back to initials.
+
+**Documentation**
+- Refreshed the screenshots and added an example conversation in the app window.
+
 ## v1.1.0 Stable — December 17, 2026
 **Look**
 - Charles is now black, grey and white everywhere: the app window, the island, Settings and the notification cards. The cream and blue colour choices are gone from Settings → Appearance.
