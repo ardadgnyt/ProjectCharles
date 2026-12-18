@@ -4,6 +4,10 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.4 Stable - December 18, 2026
+
+- Windows taskbar and shortcut icons now use the embedded Charles launcher icon to prevent blank document icons.
+
 ## v1.1.3 Stable — December 18, 2026
 
 - Opening the sidebar resizes the dashboard and chat in narrow windows. Chat tools wrap when space is limited.

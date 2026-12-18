@@ -1,6 +1,6 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.3 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.4 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 

@@ -441,7 +441,7 @@ function taskbarIcon(w) {
   const image = nativeImage.createFromPath(fs.existsSync(saved) ? saved : path.join(root, 'dist/icon.png'));
   if (!image.isEmpty()) w.setIcon(image);
   if (process.platform !== 'win32' || typeof w.setAppDetails !== 'function') return;
-  const ico = iconResource(app.getPath('userData'), root);
+  const ico = iconResource(root);
   const entry = launcher(root);
   if (!demo && registeredTaskbarIcon !== ico) {
     try { registerShortcuts({ app, shell, root, icon: ico }); registeredTaskbarIcon = ico; }
@@ -459,7 +459,7 @@ function taskbarIcon(w) {
 }
 function createAppWindow() {
   if (!demo && !registeredTaskbarIcon) {
-    const ico = iconResource(app.getPath('userData'), root);
+    const ico = iconResource(root);
     try { registerShortcuts({ app, shell, root, icon: ico }); registeredTaskbarIcon = ico; }
     catch (error) { console.warn('Charles taskbar identity:', error.message); }
   }
@@ -609,6 +609,7 @@ function setWorkspace(on) {
     const area = workspaceArea();
     const restore = workspaceBounds(v2?.data.workspace, area);
     createAppWindow();
+    taskbarIcon(appWin);
     appWin.setSkipTaskbar(false);
     if (!demo && agent?.providers?.auth?.gemini) void agent.providers.usage(true).then(() => {
       if (win && !win.isDestroyed()) win.webContents.send('agent-event', {type:'usage-changed',provider:'gemini'});

@@ -7,24 +7,10 @@ function launcher(root, executable = process.execPath) {
   const branded = path.join(root, 'Charles.exe');
   return fs.existsSync(branded) ? { target: branded, args: '' } : { target: executable, args: '"' + root + '"' };
 }
-function iconResource(userData, root) {
-  // Do not overwrite a file Explorer has already cached. The content address also
-  // avoids a blank icon cached against charles.ico by an older release.
-  for (const source of [path.join(userData, 'charles.ico'), path.join(root, 'public', 'charles.ico')]) {
-    try {
-      const data = fs.readFileSync(source);
-      if (data.length < 22 || data.readUInt16LE(0) !== 0 || data.readUInt16LE(2) !== 1 || !data.readUInt16LE(4)) continue;
-      const dir = path.join(userData, 'icons');
-      const file = path.join(dir, 'slime-' + createHash('sha256').update(data).digest('hex').slice(0, 24) + '.ico');
-      fs.mkdirSync(dir, { recursive: true });
-      if (!fs.existsSync(file)) {
-        fs.writeFileSync(file + '.tmp', data);
-        fs.renameSync(file + '.tmp', file);
-      }
-      return file;
-    } catch {}
-  }
-  return path.join(root, 'Charles.exe');
+function iconResource(root) {
+  // Explorer caches the relaunch icon by path. Keep it stable across Slime colour changes.
+  const exe = path.join(root, 'Charles.exe');
+  return fs.existsSync(exe) ? exe : path.join(root, 'public', 'charles.ico');
 }
 function shortcutOptions(root, icon, executable) {
   return { ...launcher(root, executable), cwd: root, description: 'Charles', icon, iconIndex: 0, appUserModelId: APP_ID };
