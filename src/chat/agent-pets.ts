@@ -58,6 +58,9 @@ function makePet() {
   const button = document.createElement('button');
   button.className = 'sa-pet';
   button.type = 'button';
+  // Keep the accessible name, but never turn it into a hover/focus tooltip.
+  // The global tooltip delegate also derives tips from icon-only aria-labels.
+  button.setAttribute('data-no-tip', '');
   button.append(source);
   let last = 0;
   let state: ReturnType<typeof petState> = 'thinking';

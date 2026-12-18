@@ -1522,20 +1522,10 @@ personalUI(api, notice, attempt, () => {
 enhanceSettingsSelects();
 
 const features = extraUI(api, bot, notice, attempt, switchRoom);
-// v1.0.2 / v1.0.3: In-Charles Subagent Tracker mounted at the TOP of island chat (above #feed,
-// never obstructing steps.ts or pushing #composer) and in workspace panel (shared state, zero dup)
+// v1.1.5: track subagents in both modes, but mount their UI only in the workspace panel.
+// Island tasks keep running and updating the shared state without adding a visible section.
 const subagentsTracker = createSubagentsView(api, syncAgentPets, agentDetail(api));
 {
-  const conversationEl = document.querySelector<HTMLElement>('main.island > .content > .conversation') || document.querySelector<HTMLElement>('.content > .conversation');
-  const islandSlot = document.createElement('div');
-  islandSlot.id = 'subagents-island';
-  if (conversationEl?.parentElement) {
-    conversationEl.parentElement.insertBefore(islandSlot, conversationEl);
-  } else {
-    const composerEl = document.getElementById('composer');
-    if (composerEl?.parentElement) composerEl.parentElement.insertBefore(islandSlot, composerEl);
-  }
-  subagentsTracker.mountIsland(islandSlot);
   // v1.1.2: in the app window subagents live in the right-side column (.ws-subagents-pane > #subagents-panel),
   // never above #composer. workspaceUI creates that slot right before this block runs.
   const mountWorkspaceSubagents = () => {

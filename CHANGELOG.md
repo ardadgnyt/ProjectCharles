@@ -9,6 +9,7 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 - Panel windows use native Windows dragging so Snap layouts appear when dragging to the top edge.
 - The narrower subagent panel shares the chat background. Compact cards vertically centre the agent name, full provider and model, and assignment beside the Slime. Status labels replace the expand arrow beside the text; response snippets remain in the task conversation.
 - The panel header shows only its title and controls, without an aggregate status count. Cancelled tasks use orange status text; running tasks use grey.
+- Subagents are shown only in the panel. In island mode they continue running in the background; switch to the panel to view their progress and results.
 - Interactive, accessory-free Slimes use each provider's colour and remain beside completed, failed and cancelled tasks with green, red and orange status animations. Three quick clicks trigger a whole-body dizzy spin, then restore the current task animation. Hover boxes and tooltips have been removed.
 - Open a task to follow its request, public activity and response in a compact chat view. Tool images appear in activity steps and open at full size when clicked.
 - Subagent timeouts are reported separately from user cancellations.
