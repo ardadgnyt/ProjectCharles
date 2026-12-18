@@ -564,7 +564,8 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
 
     const expandBtn = makeEl('button', 'sa-expand-btn');
     expandBtn.type = 'button';
-    expandBtn.innerHTML = CHEVRON_SVG;
+    if (mode === 'panel') expandBtn.append(badgeEl);
+    else expandBtn.innerHTML = CHEVRON_SVG;
     const toggleExpand = () => {
       const id = card.dataset.taskId || '';
       if (!id) return;
@@ -591,12 +592,15 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
       meta.append(modelEl);
 
       const foot = makeEl('div', 'sa-panel-foot');
-      foot.append(titleEl, actionEl, badgeEl);
+      foot.append(titleEl, actionEl);
+
+      const copy = makeEl('div', 'sa-panel-copy');
+      copy.append(roleEl, meta, foot);
 
       const actionsCol = makeEl('div', 'sa-panel-actions');
-      actionsCol.append(cancelBtn, expandBtn);
+      actionsCol.append(expandBtn, cancelBtn);
 
-      top.append(statusIcon, roleEl, actionsCol, meta, foot);
+      top.append(statusIcon, copy, actionsCol);
     } else {
       top.append(statusIcon, roleEl, titleEl, modelEl, badgeEl, cancelBtn, expandBtn);
     }

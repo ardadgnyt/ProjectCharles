@@ -218,7 +218,6 @@ export function workspaceUI(d: WorkspaceDeps) {
   const subagentsSplit = el('div', 'ws-panel-split');
   subagentsSplit.setAttribute('role', 'separator');
   subagentsSplit.setAttribute('aria-orientation', 'vertical');
-  const subagentsTotal = el('span', 'ws-subagents-total');
   const subagentsClearB = el('button', 'ws-subagents-clear', 'Bitenleri temizle');
   subagentsClearB.type = 'button';
   subagentsClearB.hidden = true;
@@ -228,7 +227,6 @@ export function workspaceUI(d: WorkspaceDeps) {
     'div',
     'ws-subagents-bar',
     el('strong', '', 'Alt ajanlar'),
-    subagentsTotal,
     el('span', 'ws-subagents-bar-actions', subagentsClearB, subagentsCloseB),
   );
   const subagentsSlot = el('div', 'ws-subagents-slot');
@@ -299,8 +297,6 @@ export function workspaceUI(d: WorkspaceDeps) {
     const total = Number(detail.total) || 0;
     const active = Number(detail.active) || 0;
     const hasFinished = Boolean(detail.hasFinished);
-    subagentsTotal.textContent = total ? String(detail.summary || '') : '';
-    subagentsTotal.dataset.tone = detail.tone || '';
     subagentsClearB.hidden = !hasFinished;
     subagentsEmpty.hidden = total > 0;
     agentsB.classList.toggle('has-active', active > 0);

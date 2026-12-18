@@ -456,19 +456,6 @@ body.workspace #workspace .ws-subagents-bar > strong {
   font-weight: var(--fw-strong);
   letter-spacing: -0.01em;
 }
-body.workspace #workspace .ws-subagents-total {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ws-muted);
-  font-size: var(--fs-a1);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-body.workspace #workspace .ws-subagents-total[data-tone='error'] {
-  color: var(--danger);
-}
 body.workspace #workspace .ws-subagents-bar-actions {
   flex-shrink: 0;
   display: flex;
@@ -681,7 +668,10 @@ body.workspace #workspace .sa-card-panel .sa-badge {
   font-size: var(--fs-a1);
 }
 body.workspace #workspace .sa-card-panel .sa-badge[data-status='running'] {
-  color: var(--ws-body);
+  color: var(--ws-muted);
+}
+body.workspace #workspace .sa-card-panel .sa-badge[data-status='cancelled'] {
+  color: var(--warn);
 }
 body.workspace #workspace .sa-card-panel .sa-badge[data-status='completed'] {
   color: var(--ok);
@@ -1582,15 +1572,25 @@ body.workspace #workspace .sa-card-panel .sa-card-top:has(.sa-pet) {
 }
 body.workspace #workspace .sa-card-top:has(.sa-pet) .sa-status-icon { display:none; }
 body.workspace #workspace .sa-pet {
-  grid-column:1; grid-row:1 / 4; align-self:center; width:50px; padding:0; display:grid; place-items:center;
+  grid-column:1; grid-row:1; align-self:center; width:50px; padding:0; display:grid; place-items:center;
   border:0; border-radius:var(--r-md); background:transparent; cursor:pointer;
 }
 body.workspace #workspace .sa-pet:is(:hover, :active) { background:transparent; box-shadow:none; }
 body.workspace #workspace .sa-pet canvas { width:100%; height:auto; pointer-events:none; }
 body.workspace #workspace .sa-card-panel { padding:9px 10px; }
 body.workspace #workspace .sa-card-panel .sa-card-top {
-  grid-template-columns:12px minmax(0,1fr) auto; gap:1px 7px;
+  grid-template-columns:12px minmax(0,1fr) auto; gap:0 7px; align-items:center;
 }
+body.workspace #workspace .sa-card-panel .sa-panel-copy {
+  grid-column:2; grid-row:1; min-width:0; display:flex; flex-direction:column; gap:2px;
+}
+body.workspace #workspace .sa-card-panel .sa-panel-actions {
+  grid-column:3; grid-row:1; margin:0; flex-direction:column; align-self:center; gap:3px;
+}
+body.workspace #workspace .sa-card-panel .sa-expand-btn {
+  width:auto; height:auto; padding:2px 0; border-radius:0; transform:none; text-align:right;
+}
+body.workspace #workspace .sa-card-panel .sa-expand-btn:hover { background:transparent; }
 body.workspace #workspace .sa-card-panel .sa-role {
   grid-column:2; grid-row:1; color:var(--ws-text); font-size:var(--fs-a2);
   font-weight:600; line-height:1.4;
@@ -1605,7 +1605,9 @@ body.workspace #workspace .sa-card-panel :is(.sa-role,.sa-model-pill,.sa-title) 
 body.workspace #workspace .sa-card-panel .sa-panel-foot .sa-title {
   color:var(--ws-muted); font-size:var(--fs-a1); font-weight:var(--fw-regular);
 }
-body.workspace #workspace .sa-card-panel .sa-badge { align-self:flex-end; }
+body.workspace #workspace .sa-card-panel .sa-badge {
+  align-self:center; margin:0; white-space:normal; overflow:visible; text-overflow:clip;
+}
 
 /* Task drill-down shares the message typography and never attaches to the island. */
 body.workspace #workspace .ws-subagents-pane:not(.sa-reading) :is(.sa-detail-head,.sa-transcript),
