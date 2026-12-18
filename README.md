@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.4%20stable-e8e8e8?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.5%20stable-e8e8e8?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2b2f3a?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square"></a>
   <img alt="Electron" src="https://img.shields.io/badge/Electron-44-47848f?style=flat-square">
@@ -720,11 +720,11 @@ These work from any app and can be changed in **Settings → Shortcuts**.
   <img src="docs/images/modules.png" alt="Three modules in their own windows: Study with Charles, FRP and Charles Download" width="100%">
 </p>
 
-Modules add whole new tools to Charles, each in its own window: **Study with Charles** (courses,
-sources, a tutor that reads them, focus timer, exam countdown), **FRP** (Charles runs your
-tabletop game or helps the GM) and **Charles Download** (videos, audio or just the part you
-want). Install them from a `.zip` in **Settings → Modules**; the open ones are one click away on
-the **Modules** card of the app window’s home.
+The island's **Tools → Download Manager** now handles video, audio and time ranges directly.
+Select **Tools → Clipboard** to copy an item from the current Charles session again.
+
+**Study with Charles** and **FRP** are optional modules. Install their ZIP files under
+**Settings → Modules**. Any old Download module can be removed there without affecting the built-in manager.
 
 **Get the official modules:** [**Releases → Modules**](https://github.com/ardadgnyt/ProjectCharles/releases#release-Modules)
 

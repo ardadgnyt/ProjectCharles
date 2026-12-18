@@ -1931,6 +1931,7 @@ export const spanish: Record<string, string> = {
   "Review started": "Revisión iniciada",
   "Review finished": "Revisión terminada",
   "Helper agent": "Agente auxiliar",
+  "Image preview": "Vista previa de la imagen",
   "Picture viewed": "Imagen revisada",
   "File read": "Lectura de archivo",
   "Plan": "Plan",

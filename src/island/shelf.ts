@@ -9,6 +9,7 @@
 // Existing parts of the island (quota gauges, weather line, Spotify controls) keep working as
 // they did; the cards read their state and use their buttons.
 import { el, icon } from '../workspace/icons';
+import { historyTool, downloadTool } from './desktop-tools';
 import { systemMonitor } from './system-monitor';
 import { converterSheet } from './converter';
 import { bindFileDropTargets } from './drop-target';
@@ -480,6 +481,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   }
   function closePanel() {
     if (!openKind) return;
+    if (openKind === 'tools' && toolsSub === 'clipboard') history.hide();
     openKind = null;
     panel.hidden = true;
     delete panel.dataset.kind;
@@ -731,7 +733,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   }
 
   // ── Araçlar: Renk seçici, Zamanlayıcı, the v0.9.14 tools and the installed modules ──
-  type ToolsSub = 'home' | 'colors' | 'timer' | 'reminders' | 'calendar' | 'mail' | 'usage' | 'home-assistant' | 'monitor';
+  type ToolsSub = 'clipboard' | 'downloads' | 'home' | 'colors' | 'timer' | 'reminders' | 'calendar' | 'mail' | 'usage' | 'home-assistant' | 'monitor';
   let toolsSub: ToolsSub = 'home';
   // v0.9.14: Hatırlatıcılar, Takvim, E-postalar and Akıllı ev are the app window's own cards
   // (borrowed from src/workspace/dashboard.ts); Kullanım özeti is Ayarlar → Haftalık özet.
@@ -764,6 +766,8 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     true,
   );
   const TOOLS: [Exclude<ToolsSub, 'home'>, string, string][] = [
+    ['clipboard', 'copy', 'Pano'],
+    ['downloads', 'download', 'İndirme Yöneticisi'],
     ['colors', 'pipette', 'Renk seçici'],
     ['timer', 'timer', 'Zamanlayıcı'],
     ['reminders', 'checklist', 'Hatırlatıcılar'],
@@ -774,6 +778,11 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     ['monitor', 'pulse', 'Sistem izleyici'],
   ];
   const monitor = systemMonitor(api);
+  const history = historyTool(api);
+  const downloads = downloadTool(api);
+  api.onDownloadOffer?.((offer: {url: string; clip: boolean}) => {
+    openTools('downloads',offer);
+  });
   // v1.0.0: icon and name on one line where it fits (a long name takes a second line)
   const toolTile = (sub: Exclude<ToolsSub, 'home'>, name: string, title: string) => {
     const t = el('button', 'h13-tt', el('span', 'h13-tt-icon', svg(name)), el('span', 'h13-tt-name', title));
@@ -831,7 +840,9 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   const toolsBody = el('div', 'h13-tools-body');
   const toolsView = el('div', 'h13-files h13-tools', el('div', 'h13-files-head', toolsBack, toolsTitle, toolsSlot), toolsBody);
   toolsView.dataset.kind = 'tools';
-  function openTools(sub: ToolsSub) {
+  function openTools(sub: ToolsSub, offer?: {url: string;clip: boolean}) {
+    if (toolsSub === 'clipboard') history.hide();
+    const inline = sub === 'clipboard' ? history : sub === 'downloads' ? downloads : null;
     toolsSub = sub;
     if (sub === 'home') {
       openPanel('tools', toolsHome);
@@ -847,13 +858,15 @@ export function islandShelf({ api, notice, attempt }: Deps) {
       card.load();
     }
     if (sub === 'usage') void weekly.load();
-    toolsSlot.replaceChildren(...(card || sub === 'usage' ? [] : [sub === 'monitor' ? monitor.action : sub === 'colors' ? color.action : timer.tabs]));
-    toolsBody.replaceChildren(card ? cardHost : sub === 'monitor' ? monitor.root : sub === 'usage' ? weeklyHost : sub === 'colors' ? color.root : timer.root);
+    toolsSlot.replaceChildren(...(inline || card || sub === 'usage' ? [] : [sub === 'monitor' ? monitor.action : sub === 'colors' ? color.action : timer.tabs]));
+    toolsBody.replaceChildren(inline ? inline.root : card ? cardHost : sub === 'monitor' ? monitor.root : sub === 'usage' ? weeklyHost : sub === 'colors' ? color.root : timer.root);
     toolsView.dataset.sub = sub;
     toolsView.classList.toggle('with-card', !!card);
     if (sub === 'timer') timer.open();
     if (openKind !== 'tools' || panelBody.firstElementChild !== toolsView) openPanel('tools', toolsView);
     else sendHeight();
+    if (sub === 'clipboard') history.refresh();
+    if (sub === 'downloads') void downloads.refresh(offer);
   }
 
   // ── the closed island shows a running timer, a colour just taken, a finished timer ──

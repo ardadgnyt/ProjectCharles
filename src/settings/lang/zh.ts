@@ -1931,6 +1931,7 @@ export const chinese: Record<string, string> = {
   "Review started": "审查已开始",
   "Review finished": "审查已完成",
   "Helper agent": "辅助代理",
+  "Image preview": "图片预览",
   "Picture viewed": "已查看图片",
   "File read": "读取文件",
   "Plan": "计划",

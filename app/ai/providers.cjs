@@ -1486,11 +1486,14 @@ class Providers {
     );
   }
   async send(agent, args) {
+    const signal = args.subagent ? args.signal : null;
+    signal?.throwIfAborted();
     if (!this.allModels().some(([id]) => id === args.model)) throw Error('Model bulunamadı.');
     const cut = args.model.indexOf(':');
     const provider = args.model.slice(0, cut),
       model = args.model.slice(cut + 1);
     await this.refreshAuth();
+    signal?.throwIfAborted();
     if (!this.auth[provider]) throw Error('Önce ayarlardan bu sağlayıcıyı bağla.');
     // v0.9.25: the + menu's choices work on every connection that can do them (provider-drawing.cjs)
     const task = String(args.task || '');
@@ -1512,6 +1515,7 @@ class Providers {
     if (agent.busy) throw Error('Önce etkin yanıtı durdur.');
     // v0.9.26: Charles' own Antigravity update (updateAgy) finishes before agy starts again
     if (provider === 'gemini' && this.agyUpdatePending) await this.agyUpdatePending;
+    signal?.throwIfAborted();
     if (agent.busy) throw Error('Önce etkin yanıtı durdur.');
     const spec = this.spec(provider);
     const isHttp = !!spec.http;
@@ -1532,6 +1536,10 @@ class Providers {
     const workspace = path.join(this.dir, 'workspace');
     // Antigravity, Cursor and Abacus open the pictures from a folder of their own
     const staged = (['gemini', 'cursor', 'abacus'].includes(provider) || kit) && images.length ? await imagesKit.stageImages(workspace, id, images) : null;
+    if (signal?.aborted) {
+      if (staged) imagesKit.removeStaged(staged.dir);
+      signal.throwIfAborted();
+    }
     // copying many pictures takes a moment: nothing may have started meanwhile
     if (staged && agent.busy) {
       imagesKit.removeStaged(staged.dir);
@@ -2078,10 +2086,12 @@ class Providers {
       };
       tail().catch(() => afterPictures());
     };
+    // The manager owns the task deadline. Do not let a short chat timeout cancel a long review.
+    const responseTimeout = args.subagent === true ? Math.max(plan.timeoutMs || 0, 20 * 60 * 1000) : plan.timeoutMs;
     const timeout = setTimeout(() => {
       child.kill();
       finish('Yanıt zaman aşımına uğradı.');
-    }, plan.timeoutMs);
+    }, responseTimeout);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (s) => {

@@ -1,6 +1,6 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.4 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.5 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 
@@ -166,6 +166,11 @@ sends the part that fits, tells the AI, and names the file for you. Claude takes
 in a message and Antigravity up to 1000. With many pictures, each one is sent smaller. The limits of
 your AI account still apply. Cursor, Abacus AI and GitHub Copilot take up to 20 pictures in a
 message and EVREN up to 8.
+
+**Image previews.** When a tool returns an image, open the steps in the chat and click its thumbnail
+for a full-size view. In the app window, each running task has a small Slime in the provider's
+colour in the right column. Click the Slime for a reaction or the task title to see the prompt,
+activity, images and reply. The arrow returns to the task list.
 
 **Subagents.** OpenAI Codex (GPT), EVREN, Claude Code, Antigravity, Cursor (Chat mode), and GitHub
 Copilot have direct subagent tools (`list_subagent_providers` and `run_subagents`) so the main AI
@@ -466,9 +471,22 @@ lost quality.
 
 ## Download with Charles
 
-When you copy a link to a video or a file, a small card offers to download it with Charles. It
-appears under the island, or in the top-right corner of the screen when the island is hidden, and
-stays away while a full-screen app is open.
+Open **Tools → Download Manager** in the island. Paste a link, inspect it, choose MP4 or MP3
+and select a quality. For a clip, check **Cut** and enter start and end times in seconds or
+minutes and seconds. Charles requests the section from the source. A direct media server that
+does not honor byte ranges is refused for clips. **File** saves an ordinary direct link.
+
+Media detection starts enabled. Copying a supported media link offers a shortcut on a notification
+card. Charles requests metadata from recognized media services to show a title and thumbnail.
+Other direct links display a file name until you request an inspection. Turn off link detection
+in the tool to stop offers. The old Download module can be removed through **Settings → Modules**.
+
+### Clipboard
+
+**Tools → Clipboard** keeps recent copies of text, images and file selections in memory while
+Charles runs (up to 100 items or 64 MiB of content). Click an entry to copy it again. Files must
+still exist in their original locations. Clear the list to forget the entries without clearing
+the Windows clipboard. Quitting Charles also clears the list.
 
 ## Moving the character
 

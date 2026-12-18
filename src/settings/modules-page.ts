@@ -89,7 +89,7 @@ export function modulesPage(api: any, notice: (s: string) => void) {
 
   async function refresh() {
     try {
-      state = await api.modulesList();
+      state = await api.modulesList(true);
     } catch (e) {
       notice((e as Error).message);
     }
@@ -162,6 +162,12 @@ export function modulesPage(api: any, notice: (s: string) => void) {
     const removeB = button('Kaldır', 'danger', () => askRemove());
     const actions = h('div', 'module-actions', openB, swLabel, removeB);
     const box = h('section', 'setting-section module-card' + (m.enabled ? '' : ' off'), head, desc, tags(m.permissions), actions);
+    if (m.id === 'download') {
+      desc.textContent = 'İndirme Yöneticisi artık Araçlar içinde. Eski modülü kaldırman yerleşik yöneticiyi etkilemez.';
+      actions.replaceChildren(removeB);
+      box.replaceChildren(head,desc,actions);
+      return box;
+    }
     if (m.dev && m.devPath) {
       const p = h('small', 'module-path', m.devPath);
       p.setAttribute('translate', 'no');

@@ -296,6 +296,11 @@ contextBridge.exposeInMainWorld('charles', {
   // v1.0.0 (perf2 P10): Settings → Performance → Düşük bellek modu
   lowMemoryActive: () => invoke('low-memory-active'),
   appRestart: () => invoke('app-restart'),
+  historyItems: (action, id) => invoke('history-items', action, id),
+  onHistoryChanged: (cb) => ipcRenderer.on('history-changed', () => cb()),
+  downloads: (action, args) => invoke('downloads', action, args),
+  onDownloadsChanged: (cb) => ipcRenderer.on('downloads-changed', () => cb()),
+  onDownloadOffer: (cb) => ipcRenderer.on('download-offer', (_e, msg) => cb(msg)),
   copy: (text, html) => invoke('clipboard-copy', text, html),
   editPaste: () => invoke('edit-paste'),
   onReleaseNotes: (cb) => ipcRenderer.on('release-notes', (_e, v) => cb(v)),
@@ -402,7 +407,7 @@ contextBridge.exposeInMainWorld('charles', {
   systemInfo: () => invoke('system-info'),
   workspaceDash: (patch) => invoke('workspace-dash', patch),
   // v0.8.0: modules
-  modulesList: () => invoke('modules-list'),
+  modulesList: (manage = false) => invoke('modules-list', manage),
   modulesPick: (kind) => invoke('modules-pick', kind),
   modulesInstall: (token) => invoke('modules-install', token),
   modulesCancel: (token) => invoke('modules-cancel', token),
@@ -414,7 +419,7 @@ contextBridge.exposeInMainWorld('charles', {
   // v0.8.8: Slime for modules
   modulesLook: () => invoke('modules-look'),
   historySearch: (q) => invoke('history-search', q),
-  historyImage: (name) => invoke('history-image', name),
+  historyImage: (name, thumbnail = false) => invoke('history-image', name, thumbnail),
   // v1.1.0: a chat out to a .charles-chat file and back in (app/ai/chat-transfer.cjs)
   chatExport: (id) => invoke('chat-export', id),
   chatImport: () => invoke('chat-import'),
@@ -452,6 +457,7 @@ contextBridge.exposeInMainWorld('charles', {
   subagentsRun: (opts) => invoke('subagents-run', opts),
   subagentsCancel: (id) => invoke('subagents-cancel', id),
   subagentsClear: (parentId) => invoke('subagents-clear', parentId),
+  onSubagentPreview: (cb) => ipcRenderer.on('subagent-preview', (_e, v) => cb(v)),
   onSubagents: (callback) => {
     const fn = (_e, value) => callback(value);
     ipcRenderer.on('subagents-updated', fn);

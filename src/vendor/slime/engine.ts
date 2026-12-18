@@ -934,8 +934,11 @@ export class BotEngine {
   }
 
   /** Wearing something visible: the body then turns as one piece when it rolls. */
+  /** Accessory-free task avatars also rotate as a whole, keeping their eyes on the face. */
+  wholeBodyRoll = false;
   private get rigidRoll(): boolean {
     return (
+      this.wholeBodyRoll ||
       !this.isMini &&
       ((this.outfit !== 'none' && this.outfitPresence > 0.05) ||
         Object.values(this.slots).some((s) => s.shown !== 'none' && s.presence > 0.05))
@@ -1363,7 +1366,7 @@ export class BotEngine {
       PAW.dark = '#e4ddd3';
       PAW.edge = null;
     }
-    const ownEyes = this.eyewear === 'none';
+    const ownEyes = !this.taskPalette && this.eyewear === 'none';
     const greeting =
       this.hands > 0.01 || (now() >= this.waveStart && this.waveStart > 0 && now() < this.waveUntil);
     // v0.9.6: while he waves, whatever he holds (the laptop, the book, the drawing board, a
@@ -1449,7 +1452,10 @@ export class BotEngine {
 
   // ── Slime body and face ───────────────────────────────────────────────────
 
+  // A task can have its own tint without changing the wardrobe or global palette.
+  taskPalette?: (typeof SLIME_COLORS)['green'];
   private get slimePalette() {
+    if (this.taskPalette) return this.taskPalette;
     return SLIME_COLORS[this.look.color] || SLIME_COLORS.green;
   }
 
@@ -2100,7 +2106,8 @@ export class BotEngine {
   }
 
   private drawBadge(x: CanvasRenderingContext2D, badge: Badge, R: number, cx: number, cy: number) {
-    const bs = this.badgeS * (this.isMini ? 1.25 : 1);
+    // Keep the outcome legible on the 50px agent canvases.
+    const bs = this.badgeS * (this.taskPalette && badge.kind === 'dot' ? 1.6 : this.isMini ? 1.25 : 1);
     const bx = cx - R * 0.72 * this.sx;
     const by = cy - R * 0.72 * this.sy;
     const t = now();

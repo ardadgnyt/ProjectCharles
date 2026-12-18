@@ -1931,6 +1931,7 @@ export const german: Record<string, string> = {
   "Review started": "Prüfung gestartet",
   "Review finished": "Prüfung abgeschlossen",
   "Helper agent": "Hilfsagent",
+  "Image preview": "Bildvorschau",
   "Picture viewed": "Bild angesehen",
   "File read": "Datei gelesen",
   "Plan": "Plan",

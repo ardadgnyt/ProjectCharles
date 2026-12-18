@@ -4,6 +4,16 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.5 Stable — December 18, 2026
+
+- Panel windows use native Windows dragging so Snap layouts appear when dragging to the top edge.
+- The narrower subagent panel shares the chat background. Cards show the agent name, full provider and model, then the assignment on separate wrapping lines; response snippets remain in the task conversation.
+- Interactive, accessory-free Slimes use each provider's colour and remain beside completed, failed and cancelled tasks with green, red and orange status animations. Three quick clicks trigger a whole-body dizzy spin, then restore the current task animation. Hover boxes and tooltips have been removed.
+- Open a task to follow its request, public activity and response in a compact chat view. Tool images appear in activity steps and open at full size when clicked.
+- Subagent timeouts are reported separately from user cancellations.
+- Tools → Clipboard shows text, images and file groups copied during the current Charles session in a grid, with copy, pin and remove controls.
+- Tools → Download Manager is built in, with refreshed controls and notification buttons. Link detection is on by default; download MP4 or MP3 from the notification, or choose a time range in the island to download a clip.
+
 ## v1.1.4 Stable - December 18, 2026
 
 - Windows taskbar and shortcut icons now use the embedded Charles launcher icon to prevent blank document icons.

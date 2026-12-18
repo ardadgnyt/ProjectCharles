@@ -6627,3 +6627,95 @@ body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plu
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+/* Clipboard and downloads live inside the tools sheet. */
+#shelf .desktop-tool {
+  display:grid; gap:10px; container-type:inline-size; min-width:0; grid-template-columns:minmax(0,1fr);
+  color:var(--v10-ink); font-size:var(--fs-i3); text-align:left;
+}
+#shelf .desktop-tool :is([hidden],.dt-note:empty,.dt-preview:empty,.dt-list:empty) {display:none}
+#shelf .desktop-tool .dt-row {display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+#shelf .desktop-tool :is(button,select,input:not([type=checkbox])) {
+  color:inherit; background:var(--h13-well); border:1px solid var(--cream-12); border-radius:var(--r-md);
+  font:inherit; padding:6px 9px; min-height:32px; min-width:0;
+}
+#shelf .desktop-tool :is(button,select,.dt-check) {cursor:pointer}
+#shelf .desktop-tool select {color-scheme:dark}
+#shelf .desktop-tool option {background:var(--h13-panel);color:var(--v10-ink)}
+#shelf .desktop-tool input:not([type=checkbox]) {flex:1 1 110px;user-select:text}
+#shelf .desktop-tool .dt-check {display:flex;align-items:center;gap:5px;margin-right:auto}
+#shelf .desktop-tool .dt-check input {accent-color:var(--accent);margin:0}
+#shelf .desktop-tool button:not(:disabled):hover {background:var(--cream-12)}
+#shelf .desktop-tool button.dt-primary {background:var(--v10-ink);color:var(--h13-panel);font-weight:var(--fw-strong)}
+#shelf .desktop-tool button.dt-primary:hover {background:var(--v10-ink);filter:brightness(.88)}
+#shelf .desktop-tool :focus-visible {outline:1px solid var(--v10-ink)}
+#shelf .desktop-tool .dt-list {display:grid;gap:5px;max-height:248px;overflow:auto;overscroll-behavior:contain;grid-template-columns:minmax(0,1fr)}
+#shelf .desktop-tool .dt-entry {display:flex;align-items:center;gap:10px;text-align:left;width:100%}
+#shelf .desktop-tool img {width:60px;height:39px;object-fit:cover;border-radius:var(--r-sm)}
+#shelf .desktop-tool .dt-entry svg {width:17px;height:17px;opacity:.75}
+#shelf .desktop-tool .dt-details {display:grid;min-width:0;flex:1;gap:3px;grid-template-columns:minmax(0,1fr)}
+#shelf .desktop-tool .dt-cut {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shelf .desktop-tool :is(small,.dt-note) {font-size:var(--fs-i2);opacity:.76;overflow-wrap:anywhere}
+#shelf .desktop-tool .dt-jobs {max-height:138px}
+#shelf .desktop-tool .dt-error {color:var(--danger)}
+#shelf .desktop-tool svg {width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#shelf .desktop-tool button {display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;transition:background .14s,color .14s}
+#shelf .desktop-tool button:disabled {opacity:.45;cursor:default}
+#shelf .desktop-tool .dt-input {
+  flex:1 1 160px;min-width:0;display:flex;gap:5px;align-items:center;
+  border:1px solid var(--cream-12);background:var(--h13-well);padding:4px 5px 4px 12px;border-radius:var(--r-lg)
+}
+#shelf .desktop-tool .dt-input:focus-within {border-color:var(--cream-35)}
+#shelf .desktop-tool .dt-input > svg {opacity:.62}
+#shelf .desktop-tool .dt-input input:not([type=checkbox]) {border:0;outline:0;background:none;padding:3px;min-width:0}
+#shelf .desktop-tool button.dt-icon {background:transparent;border:0;padding:0;width:30px;min-height:30px;flex:none;opacity:.73}
+#shelf .desktop-tool button.dt-icon:hover {opacity:1}
+#shelf .desktop-tool .dt-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,222px),1fr));gap:9px;max-height:270px;padding:2px}
+#shelf .desktop-tool .dt-grid > small {grid-column:1/-1}
+#shelf .desktop-tool .dt-tile {position:relative;min-width:0;overflow:hidden;border-radius:var(--r-lg);background:var(--cream-04);border:1px solid var(--cream-08)}
+#shelf .desktop-tool .dt-tile .dt-entry {
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
+  height:120px;padding:12px 40px 10px 13px;gap:5px;white-space:normal;border:0;background:none;border-radius:inherit
+}
+#shelf .desktop-tool .dt-entry:hover {background:var(--cream-08)}
+#shelf .desktop-tool .dt-entry:focus-visible {outline-offset:-2px}
+#shelf .desktop-tool .dt-excerpt {display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+#shelf .desktop-tool .dt-entry img {width:100%;height:75px;object-fit:contain;object-position:left center}
+#shelf .desktop-tool .dt-caption {display:flex;align-items:center;gap:6px;opacity:.63}
+#shelf .desktop-tool .dt-caption svg {width:14px;height:14px}
+#shelf .desktop-tool .dt-tools {display:flex;flex-direction:column;justify-content:space-between;position:absolute;inset:6px 6px 6px auto}
+#shelf .desktop-tool .dt-icon[aria-pressed=true] {opacity:1;background:var(--cream-12)}
+#shelf .desktop-tool .dt-icon[aria-pressed=true] svg {fill:currentColor}
+#shelf .desktop-tool .dt-preview:not(:empty) {padding:3px}
+#shelf .desktop-tool .dt-preview .dt-row {gap:12px}
+#shelf .desktop-tool .dt-preview img {width:92px;height:54px;border-radius:var(--r-md)}
+#shelf .desktop-tool .dt-preview strong {font-size:var(--fs-i4)}
+#shelf .desktop-tool .dt-formats {display:flex;gap:2px;padding:3px;border-radius:var(--r-lg);background:var(--cream-04);border:1px solid var(--cream-08)}
+#shelf .desktop-tool .dt-formats button {border:0;background:transparent;opacity:.66;padding:5px 10px;min-height:30px}
+#shelf .desktop-tool .dt-formats button[aria-pressed=true] {background:var(--cream-12);opacity:1;font-weight:var(--fw-strong)}
+#shelf .desktop-tool .dt-controls {gap:9px}
+#shelf .desktop-tool .dt-controls select {height:36px;min-width:92px}
+#shelf .desktop-tool .dt-check {gap:8px;position:relative}
+#shelf .desktop-tool .dt-check input {appearance:none;cursor:pointer;flex:none;width:32px;height:18px;background:var(--cream-12);border-radius:var(--r-pill);padding:3px}
+#shelf .desktop-tool .dt-check input::before {content:'';display:block;width:12px;height:12px;border-radius:50%;background:var(--v10-ink);transition:transform .15s}
+#shelf .desktop-tool .dt-check input:checked {background:var(--v10-ink)}
+#shelf .desktop-tool .dt-check input:checked::before {background:var(--h13-panel);transform:translateX(14px)}
+#shelf .desktop-tool .dt-trim {height:36px;padding:0 12px;border:1px solid var(--cream-12);border-radius:var(--r-md)}
+#shelf .desktop-tool .dt-trim input {position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#shelf .desktop-tool .dt-trim:has(:checked) {background:var(--cream-12);border-color:var(--cream-35)}
+#shelf .desktop-tool .dt-trim:has(:focus-visible) {outline:1px solid currentColor}
+#shelf .desktop-tool button.dt-primary {min-height:37px;margin-left:auto;min-width:104px;padding:6px 16px}
+#shelf .desktop-tool .dt-range {background:var(--cream-04);padding:8px 12px;border-radius:var(--r-md);gap:10px}
+#shelf .desktop-tool .dt-range input:not([type=checkbox]) {flex:0 1 90px;text-align:center;font-variant-numeric:tabular-nums}
+#shelf .desktop-tool .dt-settings {padding-top:7px;border-top:1px solid var(--cream-08)}
+#shelf .desktop-tool .dt-settings button {border:0;background:none}
+#shelf .desktop-tool .dt-jobs .dt-row {padding:10px 12px;background:var(--cream-04);border:0;border-radius:var(--r-md);gap:6px}
+#shelf .desktop-tool progress {margin-top:4px;appearance:none;width:100%;height:3px;border-radius:var(--r-pill);overflow:hidden}
+#shelf .desktop-tool progress::-webkit-progress-bar {background:var(--cream-12)}
+#shelf .desktop-tool progress::-webkit-progress-value {background:var(--v10-ink)}
+@container (max-width:535px) {
+  #shelf .desktop-tool .dt-controls {gap:6px}
+  #shelf .desktop-tool .dt-formats button {padding:4px 7px}
+  #shelf .desktop-tool .dt-formats svg {display:none}
+  #shelf .desktop-tool .dt-settings button {padding-inline:5px}
+}

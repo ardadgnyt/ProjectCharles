@@ -35,6 +35,8 @@ function imageNames(events) {
   for (const e of events) {
     if (e?.type === 'history-user') for (const a of e.attachments || []) if (IMAGE_NAME.test(String(a?.preview || ''))) names.add(a.preview);
     const item = e?.data?.params?.item;
+    if (Array.isArray(item?.stepImages)) for (const file of item.stepImages.slice(0,12))
+      if (typeof file === 'string' && IMAGE_NAME.test(file)) names.add(file);
     if (item && IMAGE_NAME.test(String(item.resultFile || ''))) names.add(item.resultFile);
   }
   return [...names];
@@ -103,6 +105,8 @@ function cleanEvents(list) {
         // the item as JSON data (the page draws it as text); a picture result only as a picture
         const item = JSON.parse(JSON.stringify(e.data.params.item));
         if (item.type === 'userMessage') continue;
+        if (item.stepImages) item.stepImages = Array.isArray(item.stepImages)
+          ? item.stepImages.filter(n=>typeof n === 'string' && IMAGE_NAME.test(n)).slice(0,12) : [];
         if (item.type === 'imageGeneration') {
           if (typeof item.result === 'string' && item.result && !/^(data:image\/(png|jpeg|webp);base64,)?[A-Za-z0-9+/=\r\n]+$/.test(item.result)) item.result = '';
           if (item.resultFile !== undefined && !IMAGE_NAME.test(String(item.resultFile))) delete item.resultFile;

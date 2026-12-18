@@ -39,6 +39,7 @@ export const english0927: Record<string, string> = {
   'İnceleme başladı': 'Review started',
   'İnceleme tamamlandı': 'Review finished',
   'Yardımcı ajan': 'Helper agent',
+  'Görsel önizleme': 'Image preview',
   'Görsel incelendi': 'Picture viewed',
   'Dosya okuma': 'File read',
   Plan: 'Plan',

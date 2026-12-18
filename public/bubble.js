@@ -26,6 +26,10 @@ function element(tag, className, ...content) {
 // v1.0.0: line icons on a 24 px grid, drawn like the app window's (src/workspace/icons.ts); a card
 // names one (app/plugins/notice-cards.cjs). An unknown name, an emoji included, draws nothing.
 const ICONS = {
+  mp4: 'M4 5h16v14H4zM10 9l5 3-5 3z',
+  mp3: 'M9 17V6l11-2v11M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 15a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  clip: 'M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 8l12 12M8 16 20 4',
+  open: 'M13 4h7v7M20 4 10 14M9 5H4v15h15v-5',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15L6 16zM10 20.5a2 2 0 0 0 4 0',
   timer: 'M12 21a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM12 9.5v4l2.5 1.5M10 2.5h4M12 2.5V6',
   check: 'M5 12.5 9.5 17 19 7.5',
@@ -84,7 +88,12 @@ function mailCard(item) {
   card.setAttribute('role', 'button');
   const title = field(item, 'title') || T('(Konusuz)');
   card.setAttribute('aria-label', title);
-  if (icon) card.append(lineIcon(icon, 'n-icon'));
+  if (item.downloadOffer && /^data:image\/(jpeg|png|webp);base64,/.test(item.thumb)) {
+    const thumb = element('img', 'dl-thumb');
+    thumb.alt = '';
+    thumb.src = item.thumb;
+    card.append(thumb);
+  } else if (icon) card.append(lineIcon(icon, 'n-icon'));
   const text = element('div', 'text');
   const source = field(item, 'source') || (mailKind ? T(SOURCES[item.kind]) : '');
   const meta = [source, item.from ? String(item.from) : ''].filter(Boolean).join(' · ');
@@ -102,14 +111,16 @@ function mailCard(item) {
     for (const choice of item.choices) {
       const b = element('button', 'choice' + (choice.primary ? ' primary' : ''), T(choice.label));
       b.type = 'button';
+      if (item.downloadOffer && ICONS[choice.id]) b.prepend(lineIcon(choice.id, 'dl-glyph'));
       actOnPress(b, () => {
         for (const x of row.querySelectorAll('button')) x.disabled = true;
         window.bubble.choice(item.id, choice.id);
       });
       row.append(b);
     }
-    text.append(row);
-    return card;
+    (item.downloadOffer ? card : text).append(row);
+    if (!item.downloadOffer) return card;
+    card.classList.add('dl-offer');
   }
   // the action says what a click on the card does, and does the same
   const action = field(item, 'action');
@@ -134,6 +145,7 @@ function mailCard(item) {
     window.bubble.dismiss(item.id);
   });
   card.append(close);
+  if (item.downloadOffer) return card;
   let lastOpen = 0;
   const openCard = () => {
     const now = Date.now();

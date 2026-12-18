@@ -26,7 +26,8 @@ const MAX_RETRIES = 1;
 const MAX_TASKS_PER_RUN = 6;
 const MAX_STORED_TASKS = 120;
 const MAX_LOGS_PER_TASK = 50;
-const DEFAULT_TIMEOUT_MS = 180000;
+// Long code reviews (especially xHigh) often exceed the former three-minute limit.
+const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const RESTART_CANCEL_REASON = 'Uygulama yeniden başlatıldığı için durduruldu';
 const SHUTDOWN_CANCEL_REASON = 'Uygulama kapatıldığı için durduruldu';
 
@@ -77,11 +78,13 @@ function cloneTask(task) {
     parentId: task.parentId,
     role: task.role,
     title: task.title,
+    prompt: task.prompt || task.title,
     status: task.status,
     provider: task.provider,
     model: task.model,
     lastAction: task.lastAction,
     logs: Array.isArray(task.logs) ? task.logs.map((l) => ({ at: l.at, text: l.text, kind: l.kind })) : [],
+    stepImages: (task.stepImages || []).slice(-12),
     result: task.result ?? null,
     error: task.error ?? null,
     createdAt: task.createdAt,
@@ -310,6 +313,7 @@ class SubagentManager extends EventEmitter {
         parentId: String(raw.parentId || 'default'),
         role: String(raw.role || 'Alt Ajan').slice(0, 60),
         title: String(raw.title || 'Görev').slice(0, 160),
+        prompt: stripSensitiveContext(raw.prompt || raw.title || 'Görev').slice(0, 12000),
         status: String(raw.status || 'cancelled'),
         provider: VALID_PROVIDERS.includes(raw.provider) ? raw.provider : 'gpt',
         model: String(raw.model || 'gpt'),
@@ -321,6 +325,7 @@ class SubagentManager extends EventEmitter {
               kind: String(l?.kind || 'info'),
             }))
           : [],
+        stepImages: Array.isArray(raw.stepImages) ? raw.stepImages.filter(n=>typeof n === 'string' && /^[a-f0-9]{40}\.(png|jpg|webp|gif)$/.test(n)).slice(-12) : [],
         result: typeof raw.result === 'string' ? raw.result : null,
         error: typeof raw.error === 'string' ? raw.error : null,
         createdAt: Number(raw.createdAt) || ts,
@@ -549,7 +554,9 @@ class SubagentManager extends EventEmitter {
         id,
         parentId: String(parentId || 'default'),
         role,
-        title,
+        title: stripSensitiveContext(title),
+        // Never expose the internal instructions, shared context or upstream answers in the UI.
+        prompt: stripSensitiveContext(spec.prompt || title).trim().slice(0, 12000),
         status: 'created',
         provider: taskProvider,
         model: taskModel || 'gpt',
@@ -667,19 +674,17 @@ class SubagentManager extends EventEmitter {
 
       const controller = new AbortController();
       let activeAgent = null;
-      let timedOut = false;
+      // A provider may reject with "cancelled" on *any* abort, or never return from send().
+      // Resolve the cause here before propagating the signal, even during connection setup.
+      let onAbort;
+      const interrupted = new Promise((_, reject) => {
+        onAbort = () => reject(controller.signal.reason);
+        controller.signal.addEventListener('abort', onAbort, {once:true});
+      });
+      interrupted.catch(() => {});
 
       const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-        if (activeAgent) {
-          try {
-            this.resolveProviders()?.interrupt?.(activeAgent);
-          } catch {}
-          try {
-            activeAgent.stop?.();
-          } catch {}
-        }
+        controller.abort(Error('Alt ajan yanıtı zaman aşımına uğradı.'));
       }, timeoutMs);
       timer.unref?.();
 
@@ -690,15 +695,7 @@ class SubagentManager extends EventEmitter {
           return activeAgent;
         },
         cancel: () => {
-          controller.abort();
-          if (activeAgent) {
-            try {
-              this.resolveProviders()?.interrupt?.(activeAgent);
-            } catch {}
-            try {
-              activeAgent.stop?.();
-            } catch {}
-          }
+          controller.abort(Object.assign(Error(task.error || 'Alt ajan durduruldu.'), { cancelled: true }));
         },
       };
       this.active.set(task.id, handle);
@@ -711,9 +708,10 @@ class SubagentManager extends EventEmitter {
           this.notify(task);
         };
 
+        const bounded = operation => Promise.race([interrupted, operation]);
         let answer;
         if (typeof this.runner === 'function') {
-          answer = await this.runner({
+          answer = await bounded(this.runner({
             task: cloneTask(task),
             prompt,
             rawPrompt: spec.prompt || task.title,
@@ -726,9 +724,9 @@ class SubagentManager extends EventEmitter {
             attachments,
             signal: controller.signal,
             onAction: stepLogger,
-          });
+          }));
         } else {
-          answer = await this.executeWithProvider({
+          answer = await bounded(this.executeWithProvider({
             task,
             prompt,
             cwd,
@@ -741,11 +739,11 @@ class SubagentManager extends EventEmitter {
               activeAgent = a;
             },
             onAction: stepLogger,
-          });
+          }));
         }
 
         if (controller.signal.aborted || task.status === 'cancelled') {
-          if (timedOut) throw Error('Alt ajan yanıtı zaman aşımına uğradı.');
+          if (controller.signal.aborted) throw controller.signal.reason;
           throw Object.assign(Error(task.error || 'Kullanıcı tarafından durduruldu'), { cancelled: true });
         }
 
@@ -754,9 +752,13 @@ class SubagentManager extends EventEmitter {
           throw Error('Alt ajan boş yanıt döndürdü.');
         }
         return cleanAnswer;
+      } catch (err) {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        throw err;
       } finally {
         clearTimeout(timer);
-        if (activeAgent) {
+        controller.signal.removeEventListener('abort',onAbort);
+        if (activeAgent && !controller.signal.aborted) {
           try {
             activeAgent.stop?.();
           } catch {}
@@ -808,8 +810,10 @@ class SubagentManager extends EventEmitter {
     const providers = this.resolveProviders();
     setAgent(agent);
     let answer = '';
+    let lastPreview = -Infinity;
     let settled = false;
 
+    let interrupt;
     const done = new Promise((resolve, reject) => {
       const fail = (err) => {
         if (settled) return;
@@ -822,21 +826,15 @@ class SubagentManager extends EventEmitter {
         resolve(val);
       };
 
-      signal?.addEventListener?.(
-        'abort',
-        () => {
-          try {
-            providers?.interrupt?.(agent);
-          } catch {}
-          try {
-            agent.stop?.();
-          } catch {}
-          fail(Object.assign(Error('Kullanıcı tarafından durduruldu'), { cancelled: true }));
-        },
-        { once: true },
-      );
+      interrupt = () => {
+        try { providers?.interrupt?.(agent); } catch {}
+        try { agent.stop?.(); } catch {}
+        fail(signal.reason || Object.assign(Error('Alt ajan durduruldu.'), { cancelled: true }));
+      };
+      signal?.addEventListener('abort',interrupt,{once:true});
 
       agent.on('event', (e) => {
+        if (settled || signal?.aborted) return;
         if (e.type === 'error' || e.type === 'disconnected') {
           return fail(Error(typeof e.data === 'string' && e.data ? e.data : 'AI bağlantısı kurulamadı.'));
         }
@@ -849,12 +847,28 @@ class SubagentManager extends EventEmitter {
         }
         if (e.type !== 'agent') return;
         const { method, params } = e.data || {};
+        if (method === 'item/completed' && params?.item && this.userData) {
+          const item = require('./step-images.cjs').capture(params.item,{
+            dir:path.join(this.userData,'history-images'), roots:[cwd,...folders], seen:new Set(task.stepImages || []),
+            store:require('./sessions.cjs').storeImage,
+          });
+          if (item.stepImages?.length) {
+            task.stepImages = [...(task.stepImages || []), ...item.stepImages].slice(-12);
+            onAction('Görsel incelendi','step');
+          }
+        }
         if (method === 'item/started' && params?.item) {
           const desc = describeAgentItem(params.item);
           if (desc) onAction(desc, 'step');
         } else if (method === 'item/agentMessage/delta' && params?.delta) {
           if (!answer) onAction('Yanıt yazılıyor…', 'step');
           answer += String(params.delta);
+          // Only public assistant text. Stream to the view without rewriting the history on each token.
+          const now = this.now();
+          if (now - lastPreview >= 150) {
+            lastPreview = now;
+            this.emit('preview', { id:task.id, parentId:task.parentId, text:defuse(answer,40000) });
+          }
         } else if (method === 'item/completed' && params?.item?.type === 'agentMessage') {
           answer = params.item.text || answer;
         } else if (method === 'turn/completed') {
@@ -881,6 +895,8 @@ class SubagentManager extends EventEmitter {
       attachments,
       stream: false,
       background: true,
+      subagent: true,
+      signal,
     };
 
     const PROVIDER_DISPLAY = {
@@ -894,16 +910,22 @@ class SubagentManager extends EventEmitter {
     };
     const providerLabel = PROVIDER_DISPLAY[task.provider] || task.provider;
 
-    if (SUBSCRIPTION_PREFIX.test(modelArg || '')) {
-      if (!providers) throw Error('Sağlayıcı yöneticisi hazır değil.');
-      onAction(`${providerLabel} çalışıyor…`, 'step');
-      await providers.send(agent, sendArgs);
-    } else {
-      onAction('Codex çalışıyor…', 'step');
-      await agent.connect();
-      await agent.send(sendArgs);
+    try {
+      signal?.throwIfAborted();
+      if (SUBSCRIPTION_PREFIX.test(modelArg || '')) {
+        if (!providers) throw Error('Sağlayıcı yöneticisi hazır değil.');
+        onAction(`${providerLabel} çalışıyor…`, 'step');
+        await providers.send(agent, sendArgs);
+      } else {
+        onAction('Codex çalışıyor…', 'step');
+        await agent.connect();
+        signal?.throwIfAborted();
+        await agent.send(sendArgs);
+      }
+      return await done;
+    } finally {
+      signal?.removeEventListener('abort',interrupt);
     }
-    return done;
   }
 
   /** Cancels a single queued or running subagent task without affecting sibling tasks. */

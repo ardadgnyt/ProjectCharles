@@ -1931,6 +1931,7 @@ export const french: Record<string, string> = {
   "Review started": "Revue commencée",
   "Review finished": "Revue terminée",
   "Helper agent": "Agent auxiliaire",
+  "Image preview": "Aperçu de l’image",
   "Picture viewed": "Image consultée",
   "File read": "Lecture de fichier",
   "Plan": "Plan",

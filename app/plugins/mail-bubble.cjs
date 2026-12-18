@@ -124,7 +124,8 @@ class MailBubble {
         const item = this.items.find((i) => i.id === id);
         if (!item?.choices?.some((c) => c.id === choice)) return;
         this.remove(id);
-        this.onChoice?.(item, choice);
+        if (item.downloadOffer) this.onDownloadChoice?.(item, choice);
+        else this.onChoice?.(item, choice);
       },
       'bubble-size': (event, height) => {
         if (!own(event) || !Number.isFinite(height)) return;

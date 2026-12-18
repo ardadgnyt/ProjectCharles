@@ -27,8 +27,24 @@ class Rpc extends EventEmitter {
     );
   }
   receive(chunk) {
+    // A raw tool preview can contain a batch of pictures. Discard oversized optional
+    // notifications at a line boundary without losing the turn or relaxing the RPC limit.
+    if (this.skippingPreview) {
+      const nl = chunk.indexOf('\n');
+      if (nl < 0) return;
+      this.skippingPreview = false;
+      chunk = chunk.slice(nl + 1);
+    }
     this.buffer += chunk;
     if (Buffer.byteLength(this.buffer) > 16 * 1024 * 1024) {
+      if (/^\s*\{[^{}\n]{0,300}"method"\s*:\s*"rawResponseItem\/completed"/.test(this.buffer.slice(0,400))) {
+        const nl = this.buffer.indexOf('\n');
+        const rest = nl < 0 ? '' : this.buffer.slice(nl + 1);
+        this.buffer = '';
+        this.skippingPreview = nl < 0;
+        if (rest) this.receive(rest);
+        return;
+      }
       this.finish(new Error('Codex mesaj boyutu sınırı aşıldı.'));
       this.child.kill();
       return;

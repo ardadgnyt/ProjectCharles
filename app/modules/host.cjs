@@ -152,15 +152,8 @@ function createModuleHost(o) {
   const busy = new Set(); // "id ai.chat"
   let wearer = null; // v0.8.8: the module whose accessories the desktop Slime wears
   const allow = rateLimiter();
-  // Charles Download optional bridge.
-  let downloadBridge = null;
-  if (fs.existsSync(path.join(__dirname, 'download', 'config.json')))
-    try {
-      downloadBridge = require('./download/bridge.cjs').createDownloadBridge({ registry, owners, sessionFor, open, deps });
-    } catch (e) {
-      // outside Electron (tests) or a broken install: the other modules keep working
-      console.warn('Charles Download:', e.message);
-    }
+  // Third-party callers retain their permission checks, but use the one built-in queue.
+  const downloadBridge = o.downloads && require('./download/bridge.cjs').createDownloadBridge({ registry, downloads: o.downloads });
 
   const changed = () => deps.onChange?.();
   const folderBase = registry.userData || (registry.file ? path.dirname(registry.file) : require('node:os').tmpdir());
@@ -233,6 +226,7 @@ function createModuleHost(o) {
     if (r.response === 0) await shell.openExternal(url);
   }
   function open(id) {
+    if (id === 'download' && o.downloads) return o.downloads.call('open');
     const m = registry.get(id);
     if (!m) throw Error('Bu modül yüklü değil.');
     if (m.enabled === false) throw Error('Bu modül kapalı. Ayarlar’daki Modüller sayfasından aç.');
@@ -355,7 +349,7 @@ function createModuleHost(o) {
     if (need && !(m.permissions || []).includes(need)) throw Error(`Bu modülün “${need}” izni yok (manifest.json → permissions).`);
     if (!allow(id, method)) throw Error('Çok sık istek gönderildi; biraz bekleyip tekrar dene.');
     if (method.startsWith('download.')) {
-      if (!downloadBridge) throw Error('Charles Download host eklentisi kurulu değil.');
+      if (!downloadBridge) throw Error('İndirme Yöneticisi kullanılamıyor.');
       return downloadBridge.call(id, method, args);
     }
     const s = () => storage(id);
@@ -564,7 +558,6 @@ function createModuleHost(o) {
       for (const w of windows.values()) if (!w.isDestroyed()) w.webContents.send('charles-module:slime-look', value);
     },
     language(lang) {
-      downloadBridge?.language?.(lang);
       for (const w of windows.values()) if (!w.isDestroyed()) w.webContents.send('charles-module:language', lang);
     },
     closeAll() {

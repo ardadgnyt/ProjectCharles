@@ -400,7 +400,17 @@ class Sessions extends EventEmitter {
       agent: new Agent(this.root, undefined, this.userData),
     };
     this.rooms.set(id, r);
+    const seenPictures = new Set();
     r.agent.on('event', (e) => {
+      if (e.type === 'agent' && e.data?.method === 'turn/started') seenPictures.clear();
+      if (e.type === 'agent' && e.data?.method === 'item/completed' && this.imageDir) {
+        const item = require('./step-images.cjs').capture(e.data.params?.item, {
+          store:storeImage, dir:this.imageDir, seen:seenPictures,
+          roots:[r.cwd, r.agent.cwd, path.join(this.userData,'chat-workspace'),path.join(this.userData,'inbox')],
+        });
+        if (item?.type === 'toolImages' && !item.stepImages?.length) return;
+        e = {...e,data:{...e.data,params:{...e.data.params,item}}};
+      }
       this.emit('telemetry', { room: r, event: e });
       if (e.type === 'agent') {
         e.at = Date.now();

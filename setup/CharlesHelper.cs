@@ -160,6 +160,50 @@ class QueueWorker : Worker {
  public override void Close() { base.Close(); queue.CompleteAdding(); }
 }
 
+static class DesktopTools {
+ [StructLayout(LayoutKind.Sequential)] struct Point { public int X,Y; }
+ [DllImport("user32.dll")] static extern bool GetCursorPos(out Point pt);
+ [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+ [DllImport("user32.dll")] static extern int GetSystemMetrics(int key);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+ [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
+ [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+ [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint fmt);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterClipboardFormat(string fmt);
+ static readonly uint Private = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+ static readonly uint History = RegisterClipboardFormat("CanIncludeInClipboardHistory");
+ public static void Move(QueueWorker w, string line) {
+  var parts = line.Split(' ');
+  var h = new IntPtr(long.Parse(parts[0]));
+  uint pid; Point p;
+  // SC_MOVE | HTCAPTION enters the native modal move loop, including Windows 11 Snap.
+  bool ok = GetWindowThreadProcessId(h, out pid) != 0 && pid == uint.Parse(parts[1])
+   && GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0 && GetCursorPos(out p)
+   && PostMessage(h, 0x0112, new IntPtr(0xF012), new IntPtr((p.X & 65535) | (p.Y << 16)));
+  w.Emit(Json.B(ok));
+ }
+ public static void Clipboard(QueueWorker w, string line) {
+  if (line.StartsWith("files ")) {
+   var names = new System.Collections.Specialized.StringCollection();
+   names.AddRange(Encoding.UTF8.GetString(Convert.FromBase64String(line.Substring(6))).Split('\0'));
+   System.Windows.Clipboard.SetFileDropList(names);
+   w.Emit("true"); return;
+  }
+  uint seq = GetClipboardSequenceNumber();
+  if (line == "seq" || line == seq.ToString()) { w.Emit(seq.ToString()); return; }
+  // Respect password managers and applications excluding an item from history.
+  if (IsClipboardFormatAvailable(Private) || IsClipboardFormatAvailable(History)) {
+   w.Emit("{\"seq\":" + seq + ",\"skip\":true}"); return;
+  }
+  var files = new List<string>();
+  if (IsClipboardFormatAvailable(15)) {
+   foreach (string file in System.Windows.Clipboard.GetFileDropList()) files.Add(Json.S(file));
+   if (files.Count == 0) { w.Emit("null"); return; }
+  }
+  w.Emit("{\"seq\":" + seq + ",\"files\":[" + string.Join(",",files) + "]}");
+ }
+}
+
 static class Hub {
  static Stream output; static readonly object Lock = new object();
  static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
@@ -175,6 +219,8 @@ static class Hub {
    case "metrics": return new QueueWorker(name, (w, l) => { if (l == "top") w.Emit("{\"top\":" + Metrics.Top() + "}"); else if (l == "sample") w.Emit(Metrics.Sample()); }, "{\"ok\":false}", ApartmentState.MTA, null);
    case "usage": return new QueueWorker(name, (w, l) => { if (l == "usage") w.Emit(Metrics.Usage()); }, "{\"failed\":true}", ApartmentState.MTA, null);
    case "keys": return Keys.Open();
+   case "panel": return new QueueWorker(name, DesktopTools.Move, "false", ApartmentState.MTA, null);
+   case "clipboard": return new QueueWorker(name, DesktopTools.Clipboard, "null", ApartmentState.STA, null);
    case "guard": return new QueueWorker(name, Guard.Handle, null, ApartmentState.MTA, null);
    default: return null;
   }

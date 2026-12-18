@@ -56,6 +56,7 @@ const LABELS: Record<string, string> = {
   collabAgentToolCall: 'Yardımcı ajan',
   subAgentActivity: 'Yardımcı ajan',
   imageView: 'Görsel incelendi',
+  toolImages: 'Görsel önizleme',
   sleep: 'Bekleme',
 };
 
@@ -152,7 +153,7 @@ export function describe(item: any, completed = false): StepView | null {
     detail = [argumentsText(item.arguments), resultText(item.result ?? item.contentItems), error].filter(Boolean).join('\n\n');
     // a closing event kept without its opening one (older history): a tool with no name and
     // nothing to show says nothing, unless it failed
-    if (!preview && !detail && status === 'done') return null;
+    if (!preview && !detail && !item.stepImages?.length && status === 'done') return null;
   } else if (type === 'webSearch') {
     const action = item.action && typeof item.action === 'object' ? item.action : {};
     const queries = Array.isArray(action.queries) ? action.queries.map(text).filter(Boolean) : [];
@@ -174,6 +175,8 @@ export function describe(item: any, completed = false): StepView | null {
     detail = [text(item.prompt), error].filter(Boolean).join('\n\n');
   } else if (type === 'subAgentActivity') {
     preview = oneLine(text(item.agentPath) || text(item.kind));
+  } else if (type === 'toolImages') {
+    if (!item.stepImages?.length) return null;
   } else if (type === 'imageView') {
     preview = oneLine(text(item.path).split(/[\\/]/).pop() || '');
   } else if (!label) {
@@ -244,7 +247,7 @@ export function listStateText(status: ListStatus, turn: TurnEnd | null) {
   return turn ? 'Tamamlandı' : '';
 }
 
-type Row = { item: any; view: StepView; el: HTMLElement; pre: HTMLElement | null; completed: boolean; group: Group };
+type Row = { gallery?: HTMLElement; item: any; view: StepView; el: HTMLElement; pre: HTMLElement | null; completed: boolean; group: Group };
 type Group = {
   el: HTMLDetailsElement;
   body: HTMLElement;
@@ -274,7 +277,10 @@ const setText = (n: HTMLElement, value: string) => {
  * The lists of one chat. `append` puts a new list at the end of the chat; `liveText` writes a row's
  * output so that a selection in it survives; `changed` is called after anything grew.
  */
-export function stepLists(deps: { append: (node: HTMLElement) => void; liveText: (box: HTMLElement, text: string) => void; changed: (pre?: HTMLElement | null) => void }) {
+export function stepLists(deps: {
+  images?: (files: string[]) => HTMLElement;
+  replaying?: () => boolean;
+  append: (node: HTMLElement) => void; liveText: (box: HTMLElement, text: string) => void; changed: (pre?: HTMLElement | null) => void }) {
   let group: Group | null = null;
   /** v1.0.1: the list whose turn ended last, until the next turn starts (late items go there) */
   let last: Group | null = null;
@@ -307,6 +313,7 @@ export function stepLists(deps: { append: (node: HTMLElement) => void; liveText:
   /** The collapsed line: the step that runs now, or what the whole list came to. */
   function paintHead(g: Group) {
     const n = g.rows.length;
+    const images = g.rows.reduce((sum,r)=>sum+(r.gallery?.childElementCount || 0),0);
     const lines = g.rows.map((r) => r.view);
     // a failed row that worked when it was run again says so; its error stays behind it
     const retried = retriedRows(lines);
@@ -328,7 +335,7 @@ export function stepLists(deps: { append: (node: HTMLElement) => void; liveText:
     else if (!g.listed) {
       // the second step: from here on it is a list, closed until somebody opens it
       g.listed = true;
-      g.el.open = false;
+      g.el.open = !!images && !deps.replaying?.();
     }
     const thinking = g.rows.some((r) => r.view.type === 'reasoning');
     const doing = g.rows.some((r) => r.view.type !== 'reasoning');
@@ -336,7 +343,7 @@ export function stepLists(deps: { append: (node: HTMLElement) => void; liveText:
     setText(g.title, shown ? shown.view.label : thinking && doing ? 'Düşünme ve işlem adımları' : thinking ? 'Düşünme özeti' : 'İşlem adımları');
     setText(g.preview, shown ? shown.view.preview : '');
     g.preview.hidden = !shown || !shown.view.preview;
-    setText(g.count, n > 1 ? n + ' adım' : '');
+    setText(g.count, n > 1 ? n + ' adım' + (images ? ' · ' + images + ' görsel' : '') : '');
     g.count.hidden = n < 2;
     const word = listStateText(status, g.turn);
     setText(g.state, word);
@@ -388,6 +395,17 @@ export function stepLists(deps: { append: (node: HTMLElement) => void; liveText:
     setText(q('step-preview'), v.preview);
     setText(q('step-state'), STATE_TEXT[v.status]);
     if (r.pre) deps.liveText(r.pre, v.detail);
+    const files = r.item.stepImages;
+    if (deps.images && Array.isArray(files) && files.length) {
+      const key = JSON.stringify(files);
+      if (r.gallery?.dataset.files === key) return;
+      r.gallery?.remove();
+      r.gallery = deps.images(files);
+      r.gallery.dataset.files = key;
+      // Stay visible even when the command's text and arguments are folded.
+      r.el.after(r.gallery);
+      if (r.gallery.childElementCount && !deps.replaying?.()) r.group.el.open = true;
+    }
   }
 
   /** One reported item, at its start or its end. Returns false when it is not drawn. */

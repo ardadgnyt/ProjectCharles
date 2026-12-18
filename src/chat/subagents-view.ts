@@ -22,6 +22,8 @@ export type SubagentTask = {
   roomId?: string;
   role?: string;
   title: string;
+  prompt?: string;
+  stepImages?: string[];
   status: SubagentStatus;
   provider?: string;
   model?: string;
@@ -217,6 +219,8 @@ export function normalizeTask(raw: any): SubagentTask | null {
     roomId: raw.roomId ? String(raw.roomId) : raw.sessionId ? String(raw.sessionId) : undefined,
     role: raw.role ? String(raw.role) : undefined,
     title: String(raw.title || raw.task || raw.prompt || 'Alt görev').replace(/\s+/g, ' ').trim(),
+    stepImages: Array.isArray(raw.stepImages) ? raw.stepImages.slice(-12) : [],
+    prompt: typeof raw.prompt === 'string' ? raw.prompt : undefined,
     status,
     provider: raw.provider ? String(raw.provider) : undefined,
     model: raw.model ? String(raw.model) : undefined,
@@ -264,7 +268,7 @@ const STOP_SVG =
 const STOP_SQUARE_SVG =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none"/></svg>';
 
-export function createSubagentsView(api?: any) {
+export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]) => void, detail?: ReturnType<typeof import('./agent-detail').agentDetail>) {
   let store: SubagentTask[] = [];
   let currentRoomId = '';
   // v1.0.4: the open chat was made in this run, so no task read back from disk can be its own
@@ -413,7 +417,7 @@ export function createSubagentsView(api?: any) {
 
   function syncCard(card: HTMLElement, task: SubagentTask, mode: 'island' | 'panel') {
     const active = isActiveStatus(task.status);
-    const expanded = expandedTasks.has(task.id);
+    const expanded = (mode === 'island' || !detail) && expandedTasks.has(task.id);
     const cancelling = cancellingTasks.has(task.id);
 
     card.dataset.taskId = task.id;
@@ -427,14 +431,11 @@ export function createSubagentsView(api?: any) {
 
     const titleEl = card.querySelector<HTMLElement>('.sa-title')!;
     titleEl.textContent = task.title;
-    titleEl.setAttribute('data-tip', task.title);
 
     const modelEl = card.querySelector<HTMLElement>('.sa-model-pill')!;
     const modelText = formatProviderModel(task.provider, task.model);
     modelEl.textContent = modelText;
     modelEl.hidden = !modelText;
-    if (modelText) modelEl.setAttribute('data-tip', modelText);
-    else modelEl.removeAttribute('data-tip');
 
     const modelSep = card.querySelector<HTMLElement>('.sa-model-sep');
     if (modelSep) modelSep.hidden = !(roleText && modelText);
@@ -461,7 +462,10 @@ export function createSubagentsView(api?: any) {
 
     const actionEl = card.querySelector<HTMLElement>('.sa-last-action')!;
     let actionText = '';
-    if (task.status === 'failed' && task.error) {
+    if (mode === 'panel') {
+      // The compact card shows identity and assignment; replies and activity live in the transcript.
+      actionText = '';
+    } else if (task.status === 'failed' && task.error) {
       actionText = task.error;
     } else if (task.status === 'completed') {
       const snippet = previewSnippet(task.result);
@@ -564,6 +568,11 @@ export function createSubagentsView(api?: any) {
     const toggleExpand = () => {
       const id = card.dataset.taskId || '';
       if (!id) return;
+      if (mode === 'panel' && detail) {
+        detail.open(id, () => requestCancel(id));
+        renderAll();
+        return;
+      }
       if (expandedTasks.has(id)) expandedTasks.delete(id);
       else expandedTasks.add(id);
       renderAll();
@@ -577,22 +586,17 @@ export function createSubagentsView(api?: any) {
     actionEl.setAttribute('translate', 'no');
 
     if (mode === 'panel') {
-      // Rigid 3-column × 3-row CSS Grid for the app window's right column:
-      // Row 1: [status dot/spinner] [title] [stop + expand]
-      // Row 2: [ ] [role · provider · model spanning to right edge]
-      // Row 3: [ ] [live activity ... right-aligned status spanning to right edge]
+      // Name, provider/model, assignment. Each field wraps fully in the narrow pane.
       const meta = makeEl('div', 'sa-panel-meta');
-      const modelSep = makeEl('span', 'sa-meta-sep sa-model-sep', '·');
-      modelSep.setAttribute('aria-hidden', 'true');
-      meta.append(roleEl, modelSep, modelEl);
+      meta.append(modelEl);
 
       const foot = makeEl('div', 'sa-panel-foot');
-      foot.append(actionEl, badgeEl);
+      foot.append(titleEl, actionEl, badgeEl);
 
       const actionsCol = makeEl('div', 'sa-panel-actions');
       actionsCol.append(cancelBtn, expandBtn);
 
-      top.append(statusIcon, titleEl, actionsCol, meta, foot);
+      top.append(statusIcon, roleEl, actionsCol, meta, foot);
     } else {
       top.append(statusIcon, roleEl, titleEl, modelEl, badgeEl, cancelBtn, expandBtn);
     }
@@ -761,6 +765,8 @@ export function createSubagentsView(api?: any) {
   function renderAll(meta?: { autoOpen?: boolean; roomChanged?: boolean }) {
     renderHost(islandHost, 'island');
     renderHost(panelHost, 'panel');
+    detail?.sync(visibleTasks(), cancellingTasks);
+    syncPets?.(visibleTasks());
     emitWorkspaceState(meta);
   }
 
@@ -831,12 +837,15 @@ export function createSubagentsView(api?: any) {
       container.append(panelHost);
     }
     renderHost(panelHost, 'panel');
+    detail?.sync(visibleTasks(), cancellingTasks);
+    syncPets?.(visibleTasks());
     return panelHost;
   }
 
   let roomSeq = 0;
   function setRoom(roomId?: string | null, info?: SubagentRoomInfo | null) {
     const seq = ++roomSeq;
+    if (currentRoomId !== String(roomId || '').trim()) detail?.close();
     currentRoomId = String(roomId || '').trim();
     currentRoomNew = Boolean(info?.newThisRun);
     listCollapsed = true;

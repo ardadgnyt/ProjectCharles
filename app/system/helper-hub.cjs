@@ -13,7 +13,7 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { PassThrough } = require('node:stream');
 
-const CHANNELS = new Set(['fg', 'media', 'metrics', 'usage', 'keys', 'guard']);
+const CHANNELS = new Set(['fg', 'media', 'metrics', 'usage', 'keys', 'guard', 'panel', 'clipboard']);
 const CRASH_LIMIT = 4;
 const CRASH_WINDOW_MS = 60000;
 const CRASH_REST_MS = 5 * 60000;

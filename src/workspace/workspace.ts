@@ -241,12 +241,13 @@ export function workspaceUI(d: WorkspaceDeps) {
   const subagentsBody = el('div', 'ws-subagents-body', subagentsSlot, subagentsEmpty);
   subagentsPane.append(subagentsSplit, subagentsBar, subagentsBody);
 
-  let subagentsWidth = 380;
+  let subagentsWidth = 288;
   try {
-    subagentsWidth = Number(localStorage.getItem('charles-subagents-panel')) || 380;
+    // New compact default also applies to existing installations.
+    subagentsWidth = Number(localStorage.getItem('charles-subagents-panel-compact')) || 288;
   } catch {}
   const setSubagentsWidth = (w: number) => {
-    subagentsWidth = Math.max(300, Math.min(Math.round(window.innerWidth * 0.52), Math.round(w)));
+    subagentsWidth = Math.max(248, Math.min(Math.round(window.innerWidth * 0.52), Math.round(w)));
     chat.style.setProperty('--subagents-w', subagentsWidth + 'px');
   };
   let subagentsPinnedManual = false;
@@ -288,7 +289,7 @@ export function workspaceUI(d: WorkspaceDeps) {
       subagentsSplit.onpointermove = null;
       subagentsSplit.onpointerup = null;
       try {
-        localStorage.setItem('charles-subagents-panel', String(subagentsWidth));
+        localStorage.setItem('charles-subagents-panel-compact', String(subagentsWidth));
       } catch {}
     };
   };

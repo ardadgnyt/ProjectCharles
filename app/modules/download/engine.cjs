@@ -19,7 +19,9 @@ function time(value) {
   }
   const s = String(value ?? '').trim();
   if (!/^\d+(?::[0-5]?\d){0,2}(?:\.\d{1,3})?$/.test(s)) throw Error('Zamanı saniye veya SS:DD:SN biçiminde yaz.');
-  return s.split(':').reduce((n, part) => n * 60 + Number(part), 0);
+  const seconds = s.split(':').reduce((n, part) => n * 60 + Number(part), 0);
+  if (!Number.isFinite(seconds)) throw Error('Zaman değeri çok büyük.');
+  return seconds;
 }
 function clipRange(start, end, duration) {
   const a = time(start), b = time(end);
@@ -35,13 +37,29 @@ function safeName(value) {
 function fileName(url) {
   try { return safeName(decodeURIComponent(new URL(url).pathname.split('/').pop()) || 'dosya'); } catch { return 'dosya'; }
 }
+const SERVICE = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|soundcloud\.com|tiktok\.com|instagram\.com|twitch\.tv|dailymotion\.com|facebook\.com|x\.com|twitter\.com|reddit\.com|bilibili\.com)$/i;
 function candidateURL(value) {
   try {
     const url = validURL(value), u = new URL(url);
-    const known = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|soundcloud\.com|tiktok\.com|instagram\.com|twitch\.tv|dailymotion\.com|facebook\.com|x\.com|twitter\.com|reddit\.com|bilibili\.com)$/i.test(u.hostname);
-    const file = /\.(mp4|mp3|m4a|webm|mov|mkv|wav|ogg|flac|zip|7z|rar|pdf|exe|msi|iso)(?:$)/i.test(u.pathname);
+    const known = SERVICE.test(u.hostname);
+    const file = /\.(mp4|mp3|m4a|m4v|webm|mov|mkv|wav|ogg|flac|opus|aac|m3u8|zip|7z|rar|pdf|exe|msi|iso)(?:$)/i.test(u.pathname);
     return known || file ? url : null;
   } catch { return null; }
+}
+// A direct, non-seekable file can make FFmpeg read up to the requested start
+// sequentially. Refuse that case rather than silently downloading the entire source.
+async function requireRange(url, signal) {
+  const {pathname,hostname} = new URL(url);
+  // A service page is resolved by yt-dlp. HTTP media endpoints may have no file extension.
+  const direct = /\.(mp4|mp3|m4a|m4v|webm|mov|mkv|wav|ogg|flac|opus|aac)$/i.test(pathname);
+  if (!direct && (/\.(m3u8|mpd)$/i.test(pathname) || SERVICE.test(hostname))) return;
+  const response = await fetch(url, {headers:{Range:'bytes=1-1','Accept-Encoding':'identity'},
+    signal: AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+  await response.body?.cancel();
+  const mime = response.headers.get('content-type') || '';
+  if (!direct && /^(?:text\/html|application\/(?:xhtml\+xml|dash\+xml|(?:vnd\.apple\.|x-)mpegurl)|audio\/(?:x-)?mpegurl)\b/i.test(mime)) return;
+  if (response.status !== 206 || !/^bytes 1-\d+\//i.test(response.headers.get('content-range') || ''))
+    throw Error('Kaynak kısmi indirmeyi desteklemiyor. Dosyanın tamamını indirmemek için işlem durduruldu.');
 }
 function atomicJSON(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -93,10 +111,20 @@ async function thumbnail(info) {
   const pick = sized[0]?.url || (typeof info.thumbnail === 'string' && /^https:/i.test(info.thumbnail) ? info.thumbnail : '');
   if (!pick) return '';
   try {
-    const r = await fetch(pick, { signal: AbortSignal.timeout(6000), redirect: 'follow' });
+    const cover = new URL(pick);
+    if (cover.port || cover.username || cover.password ||
+        !/(^|\.)(ytimg\.com|ggpht\.com|vimeocdn\.com|sndcdn\.com|tiktokcdn\.com|cdninstagram\.com|fbcdn\.net|twimg\.com|ttvnw\.net|jtvnw\.net|dmcdn\.net|redd\.it|bilivideo\.com|hdslb\.com)$/i.test(cover.hostname)) return '';
+    const r = await fetch(cover, { signal: AbortSignal.timeout(6000), redirect: 'error' });
     const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!r.ok || !/^image\/(jpeg|png|webp)$/.test(type) || Number(r.headers.get('content-length')) > 400 * 1024) { await r.body?.cancel(); return ''; }
-    const buf = Buffer.from(await r.arrayBuffer());
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of r.body) {
+      total += chunk.length;
+      if (total > 400 * 1024) return '';
+      chunks.push(chunk);
+    }
+    const buf = Buffer.concat(chunks);
     return buf.length && buf.length <= 400 * 1024 ? `data:${type};base64,${buf.toString('base64')}` : '';
   } catch { return ''; }
 }
@@ -115,7 +143,8 @@ class DownloadEngine extends EventEmitter {
     const saved = readJSON(path.join(dataDir, 'settings.json'), {});
     this.settings = { watch: false, outputDir, ...saved };
     if (saved.watchChosen !== true) this.settings.watch = false;
-    this.jobs = readJSON(path.join(dataDir, 'jobs.json'), []).filter(j => j && typeof j.id === 'string' && /^[a-f0-9-]{36}$/.test(j.id)).slice(-200);
+    const savedJobs = readJSON(path.join(dataDir, 'jobs.json'), []);
+    this.jobs = (Array.isArray(savedJobs) ? savedJobs : []).filter(j => j && typeof j.id === 'string' && /^[a-f0-9-]{36}$/.test(j.id)).slice(-200);
     for (const j of this.jobs) if (['queued', 'downloading', 'processing', 'pausing'].includes(j.status)) j.status = 'paused';
     this.active = new Map(); this.metadata = new Map(); this.inflight = new Map(); this.candidate = null; this.probing = false;
     this.saving = null; this.closing = false; this.save();
@@ -246,6 +275,7 @@ class DownloadEngine extends EventEmitter {
     const sourceRecord = path.join(work, job.clip ? 'section-v2.json' : 'source.json');
     let source = readJSON(sourceRecord, null);
     if (!source || !fs.existsSync(source) || path.dirname(source) !== work) {
+      if (job.clip) await requireRange(job.url,signal);
       let selector;
       if (job.format === 'mp3') selector = 'bestaudio/best';
       else selector = `bestvideo[height<=?${job.quality}]+bestaudio/best[height<=?${job.quality}]`;

@@ -3157,3 +3157,16 @@ body:not(.workspace) #subagents-panel,
     animation: none;
   }
 }
+
+/* Images returned by tools, in main chat and task transcripts. */
+.step-gallery:not(:empty) {
+  display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; padding-inline:4px;
+}
+.step-gallery button {
+  display:grid; place-items:center; width:128px; max-width:100%; height:84px; padding:3px;
+  border-radius:var(--r-md); border:1px solid var(--cream-12); background:var(--cream-04);
+  cursor:zoom-in; overflow:hidden; color:inherit; font-size:var(--fs-i3);
+}
+.step-gallery button:is(:hover,:focus-visible) {border-color:currentColor}
+.step-gallery button:disabled {opacity:.65;cursor:default}
+.step-gallery img {width:100%;height:76px;object-fit:contain;border-radius:var(--r-sm)}

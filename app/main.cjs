@@ -718,7 +718,7 @@ function workspaceWindow(action) {
 // The page only gets the press when Windows did not take it, so both never run together.
 let wsDrag = null,
   wsDragMoved = false;
-function startWorkspaceDrag() {
+function startWorkspaceDrag(fallback = false) {
   stopWorkspaceDrag();
   wsDragMoved = false;
   if (!appWin || appWin.isDestroyed()) return;
@@ -726,10 +726,23 @@ function startWorkspaceDrag() {
   const b0 = appWin.getBounds();
   let offset = { x: start.x - b0.x, y: start.y - b0.y };
   const until = Date.now() + 60000;
-  wsDrag = setInterval(() => {
+  wsDrag = setInterval(async () => {
     if (!appWin || appWin.isDestroyed() || !workspace || Date.now() > until) return stopWorkspaceDrag();
     const p = screen.getCursorScreenPoint();
     if (!wsDragMoved && Math.abs(p.x - start.x) + Math.abs(p.y - start.y) < 4) return; // a click
+    if (!fallback && !wsDragMoved && process.platform === 'win32') {
+      // Stop polling before handing control to DefWindowProc. Its move loop owns mouse-up.
+      const pending = wsDrag;
+      clearInterval(pending);
+      let moved = false;
+      try { moved = await require('./system/desktop-tools.cjs').nativeDrag(appWin); }
+      catch { /* window changed or the native helper could not start, fall back below */ }
+      if (wsDrag !== pending) return;
+      wsDrag = null;
+      if (moved || !workspace || !appWin || appWin.isDestroyed()) return;
+      startWorkspaceDrag(true);
+      return;
+    }
     if (appWin.isMaximized()) {
       // like Windows: the restored window comes away under the pointer at the same relative spot
       const ratio = b0.width ? (start.x - b0.x) / b0.width : 0.5;
@@ -2005,6 +2018,9 @@ else {
           if (win && !win.isDestroyed()) win.webContents.send('subagents-updated', { tasks, changed });
         },
       });
+      subagents.on('preview', (v) => {
+        if (win && !win.isDestroyed()) win.webContents.send('subagent-preview', v);
+      });
       plugins = new (require('./plugins/plugins.cjs').Plugins)(
         app.getPath('userData'),
         safeStorage,
@@ -2385,7 +2401,7 @@ else {
       trayMenu = () => {
         if (!tray || tray.isDestroyed()) return;
         const en = !!v2?.data?.language && v2.data.language !== 'tr';
-        const mods = (moduleRegistry?.list() || []).filter((m) => m.enabled && !m.error);
+        const mods = (moduleRegistry?.list() || []).filter((m) => m.id !== 'download' && m.enabled && !m.error);
         tray.setContextMenu(trayTemplate(mods, en));
       };
       const trayTemplate = (mods, en) =>
@@ -2780,9 +2796,14 @@ else {
       // v0.8.9: searching chats happens here (the list no longer carries every chat's text)
       safeHandler('history-search', (q) => agent.search(q));
       // v0.8.9: pictures Charles generated are kept as files next to the history
-      safeHandler('history-image', (name) => {
+      safeHandler('history-image', async (name, thumbnail = false) => {
         if (typeof name !== 'string' || !/^[0-9a-f]{40}\.(png|jpg|webp|gif)$/.test(name)) throw Error('Geçersiz görsel.');
         const file = path.join(app.getPath('userData'), 'history-images', name);
+        if (thumbnail === true) {
+          const source = await nativeImage.createThumbnailFromPath(file,{width:240,height:160});
+          if (source.isEmpty()) throw Error('Önizleme oluşturulamadı.');
+          return source.toDataURL();
+        }
         const ext = name.split('.').pop();
         return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + fs.readFileSync(file).toString('base64');
       });
@@ -4621,27 +4642,39 @@ else {
       win.webContents.on('render-process-gone', () => liveMetrics.watch(false));
       app.once('before-quit', () => liveMetrics.stop());
       safeHandler('system-info', () => require('./core/system-info.cjs').info(app, app.getVersion()));
+      const signalUi = (name, value) => {
+        if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(name, value);
+      };
+      const downloads = require('./files/downloads.cjs').createDownloads({
+        bubble: mailBubble,
+        changed: () => signalUi('downloads-changed'),
+        open: (offer) => {
+          if (workspace) setWorkspace(false);
+          expand(true, true, false);
+          signalUi('download-offer', offer);
+        },
+      });
+      safeHandler('downloads', (action, args) => downloads.call(action, args));
+      const history = require('./core/clipboard-history.cjs').createHistory({
+        native: require('./system/desktop-tools.cjs').clipboard,
+        clipboard, ClipboardItem: require('electron').ClipboardItem, nativeImage,
+        changed: () => signalUi('history-changed'),
+        onText: (text) => downloads.offer(text),
+      });
+      safeHandler('history-items', (action, id) => history.call(action, id));
+      if (!demo) history.start();
+      app.once('before-quit', () => { history.stop(); downloads.shutdown(); });
       // v0.8.0: modules (app/modules/*, Ayarlar → Modüller)
       moduleRegistry = new (require('./modules/registry.cjs').ModuleRegistry)({ userData: app.getPath('userData') });
       let moduleSpeaker = null;
       const chatWorkspace = path.join(app.getPath('userData'), 'chat-workspace');
       moduleHost = require('./modules/host.cjs').createModuleHost({
         registry: moduleRegistry,
+        downloads,
         electron: { BrowserWindow, session, ipcMain, dialog, shell, net, screen },
         deps: {
           charlesVersion: app.getVersion(),
           applyWindowIdentity: taskbarIcon,
-          // v1.0.0: nor under the island while a full-screen app is in front (the island has stepped
-          // back but is still "visible"; the card is topmost and would come up over the game)
-          islandAnchor: () => !fullscreenOther && !workspace && islandWin && !islandWin.isDestroyed() && islandWin.isVisible() ? (visibleBounds || islandWin.getBounds()) : null,
-          // v0.9.26: where the Download card goes when the compact island cannot hold it (the app
-          // window is open, or the panel is). It used to wait for the island, and the link's offer
-          // was over (30 s) before it ever showed. A full-screen game or film still keeps it away.
-          cardSpot: () => {
-            if (fullscreenOther) return null;
-            const p = screen.getCursorScreenPoint();
-            return { x: p.x, y: p.y, width: 1, height: 1 };
-          },
           language: () => v2?.data?.language || 'tr',
           askChat: async ({ prompt, model, images }) => {
             fs.mkdirSync(chatWorkspace, { recursive: true });
@@ -4849,15 +4882,15 @@ else {
       });
       safeHandler('runtime-restart', () => restartForRuntime());
       trayMenu();
-      const modulesState = () => ({
-        modules: moduleRegistry.list().map((m) => ({
+      const modulesState = (manage = false) => ({
+        modules: moduleRegistry.list().filter(m => manage || m.id !== 'download').map((m) => ({
           ...m,
           folders: moduleHost?.folders ? moduleHost.folders.granted(m.id) : [],
         })),
         dev: moduleRegistry.data.dev,
         open: moduleHost.openIds(),
       });
-      safeHandler('modules-list', () => modulesState());
+      safeHandler('modules-list', (manage) => modulesState(manage === true));
       safeHandler('modules-pick', async (kind) => {
         if (kind !== 'zip' && kind !== 'folder') throw Error('Geçersiz seçim.');
         if (kind === 'folder' && !moduleRegistry.data.dev) throw Error('Klasörden yüklemek için önce Geliştirici modunu aç.');
@@ -4881,6 +4914,7 @@ else {
           if (fs.statSync(file).size > pkgMod.LIMITS.totalBytes) throw Error('Paket çok büyük (en fazla 100 MB).');
           pkg = pkgMod.readZip(fs.readFileSync(file));
         } else pkg = pkgMod.readFolder(file);
+        if (pkg.manifest.id === 'download') throw Error('İndirme Yöneticisi artık Araçlar içinde.');
         return moduleRegistry.prepare(pkg, { kind, path: file });
       });
       safeHandler('modules-install', (token) => {
@@ -4891,7 +4925,7 @@ else {
         return r;
       });
       safeHandler('modules-cancel', (token) => moduleRegistry.cancel(String(token)));
-      safeHandler('modules-open', (id) => moduleHost.open(String(id)));
+      safeHandler('modules-open', (id) => id === 'download' ? downloads.call('open') : moduleHost.open(String(id)));
       safeHandler('modules-enable', (id, value) => {
         if (typeof value !== 'boolean') throw Error('Geçersiz değer.');
         if (!value) moduleHost.close(String(id));

@@ -45,7 +45,7 @@ export function quotaReadOnShow(base: number | undefined, sinceRead: number): nu
 }
 const MANUAL_REFRESH: Provider[] = ['gemini', 'claude', 'cursor', 'evren', 'copilot'];
 
-const COLORS: Record<Provider, string> = {
+export const COLORS: Record<Provider, string> = {
   gpt: '#f2f2f5',
   gemini: '#a8c7fa',
   claude: '#e8a27c',

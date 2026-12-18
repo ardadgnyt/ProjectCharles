@@ -28,6 +28,7 @@ import { tooltips } from './ui/tooltip';
 import { enhanceSettingsSelects } from './ui/custom-select';
 import { profileTransferUI } from './settings/profile-transfer';
 import { statusScroll } from './chat/status-scroll';
+import { stepGallery } from './chat/step-gallery';
 import { stepLists } from './chat/steps';
 import { stickToBottom, liveText, restore as restoreFeed, readerAtTop, keepPlace } from './chat/follow';
 import { companionUI } from './island/companion';
@@ -60,6 +61,8 @@ import { contentContext } from './chat/content-context';
 import { messageEditor } from './chat/message-editor';
 import { releaseNotes } from './chat/release-notes';
 import { showConnected } from './settings/connected-state';
+import { agentDetail } from './chat/agent-detail';
+import { syncAgentPets } from './chat/agent-pets';
 import { createSubagentsView } from './chat/subagents-view';
 
 declare global {
@@ -116,6 +119,8 @@ const requests = new Map<string | number, HTMLElement>();
 const messages = new Map<string, HTMLElement>();
 // v0.9.27: the steps of each answer (chat/steps.ts): one compact list per turn
 const steps = stepLists({
+  images: files => stepGallery(api,files),
+  replaying: () => replaying,
   append: (node) => {
     $('welcome')?.remove();
     feed.append(node);
@@ -1519,7 +1524,7 @@ enhanceSettingsSelects();
 const features = extraUI(api, bot, notice, attempt, switchRoom);
 // v1.0.2 / v1.0.3: In-Charles Subagent Tracker mounted at the TOP of island chat (above #feed,
 // never obstructing steps.ts or pushing #composer) and in workspace panel (shared state, zero dup)
-const subagentsTracker = createSubagentsView(api);
+const subagentsTracker = createSubagentsView(api, syncAgentPets, agentDetail(api));
 {
   const conversationEl = document.querySelector<HTMLElement>('main.island > .content > .conversation') || document.querySelector<HTMLElement>('.content > .conversation');
   const islandSlot = document.createElement('div');

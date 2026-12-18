@@ -201,7 +201,9 @@ class Agent extends EventEmitter {
     task = '',
     effort = '',
     subagentTools = null,
+    signal = null,
   }) {
+    signal?.throwIfAborted();
     this.requireReady();
     const selectedTask = require('../core/task-mode.cjs').taskMode(task);
     if (this.busy) throw new Error('Bir iş zaten çalışıyor.');
@@ -224,6 +226,7 @@ class Agent extends EventEmitter {
     this.busy = true;
     try {
       const a = await this.account();
+      signal?.throwIfAborted();
       this.hasAttachments = attachments.length > 0;
       if (!a.signedIn)
         throw new Error(
@@ -235,6 +238,7 @@ class Agent extends EventEmitter {
         if (!(this.effortsByModel?.get(model) || []).includes(level))
           throw new Error('Bu model için geçerli bir efor seçimi değil.');
       }
+      signal?.throwIfAborted();
       const wantsSubagentTools = Boolean(subagentTools?.specs?.length && typeof subagentTools?.execute === 'function');
       if (
         !this.threadId ||
@@ -248,6 +252,7 @@ class Agent extends EventEmitter {
           'thread/start',
           {
             ...threadParams(cwd, model, mode, access, { subagentTools: wantsSubagentTools }),
+            experimentalRawEvents: true,
             ...(wantsSubagentTools ? { dynamicTools: subagentTools.specs } : {}),
             ...(selectedTask.config ? { config: selectedTask.config } : {}),
           },
@@ -263,6 +268,7 @@ class Agent extends EventEmitter {
         this.items.clear();
         this.publish('thread', { id: this.threadId, cwd });
       }
+      signal?.throwIfAborted();
       this.subagentTools = wantsSubagentTools ? subagentTools : null;
       this.dynamicAbort?.abort?.();
       this.dynamicAbort = wantsSubagentTools ? new AbortController() : null;
@@ -353,6 +359,11 @@ class Agent extends EventEmitter {
   notification(msg) {
     const p = msg.params || {};
     if (p.threadId && p.threadId !== this.threadId) return;
+    if (msg.method === 'rawResponseItem/completed') {
+      const item = require('./step-images.cjs').rawPictures(p.item);
+      if (item) this.publish('agent', {method:'item/completed',params:{item}});
+      return;
+    }
     if (msg.method === 'account/login/completed') {
       this.loginId = null;
       this.publish('login', { success: p.success, error: p.error });
@@ -377,7 +388,10 @@ class Agent extends EventEmitter {
       this.turnId = p.turn.id;
     }
     if (msg.method === 'item/started' || msg.method === 'item/completed') {
-      this.items.set(p.item.id, p.item);
+      // The approval lookup only needs an in-progress request, never its binary output.
+      if (msg.method === 'item/completed' && ['mcpToolCall','dynamicToolCall','functionCallOutput'].includes(p.item.type))
+        this.items.delete(p.item.id);
+      else this.items.set(p.item.id, p.item);
       if (p.item?.type === 'commandExecution') {
         if (msg.method === 'item/started') this.running.set(p.item.id, Date.now());
         else this.running.delete(p.item.id);

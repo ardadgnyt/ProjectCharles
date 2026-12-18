@@ -331,3 +331,17 @@ body.notice-cards .wa-text {
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 0 0 12px transparent;
   }
 }
+
+body.notice-cards .bubble.dl-offer {grid-template-columns:20px minmax(0,1fr) 24px;padding:13px;column-gap:11px;align-items:center}
+body.notice-cards .bubble.dl-offer:has(.dl-thumb) {grid-template-columns:90px minmax(0,1fr) 24px}
+body.notice-cards .dl-offer .dl-thumb {width:90px;height:56px;object-fit:cover;border-radius:var(--r-md)}
+body.notice-cards .dl-offer .close {grid-column:3;grid-row:1;align-self:start}
+body.notice-cards .dl-offer .reason {-webkit-line-clamp:1}
+body.notice-cards .dl-offer .choices {grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:12px}
+body.notice-cards .dl-offer .choice {
+  display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;height:33px;
+  padding:0 3px;border-radius:var(--r-md);border:1px solid var(--line);font-weight:var(--fw-strong);
+}
+body.notice-cards .dl-offer .choice:not(.primary):hover {background:var(--cream-12)}
+body.notice-cards .dl-offer .choice.primary:hover {filter:brightness(.9)}
+body.notice-cards .dl-glyph {width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
