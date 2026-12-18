@@ -2,7 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const APP_ID = 'ProjectCharles.Desktop';
+// Keep obsolete Electron and charles-host shortcuts out of the launcher group.
+const APP_ID = 'ProjectCharles.Launcher.Desktop';
 function launcher(root, executable = process.execPath) {
   const branded = path.join(root, 'Charles.exe');
   return fs.existsSync(branded) ? { target: branded, args: '' } : { target: executable, args: '"' + root + '"' };
@@ -25,15 +26,17 @@ function registerShortcuts({ app, shell, root, icon, executable = process.execPa
   if (!old || Object.entries(options).some(([k,v]) => old[k] !== v)) {
     if (!shell.writeShortcutLink(canonical, 'create', options)) throw Error('Charles Başlat menüsü kimliği kaydedilemedi.');
   }
-  // v0.9.25: Electron run from a development copy leaves Start Menu\Programs\Electron.lnk with
-  // Charles' app id and no icon of its own; Windows then shows the Electron atom on Charles'
-  // taskbar button. Such a link gets Charles' icon (its target and arguments stay as they are).
-  try {
-    const stray = path.join(programs, '..', 'Electron.lnk');
-    const link = fs.existsSync(stray) ? shell.readShortcutLink(stray) : null;
-    if (link && link.appUserModelId === APP_ID && link.icon !== icon)
-      shell.writeShortcutLink(stray, 'update', { icon, iconIndex: 0 });
-  } catch {}
+  // Preserve the startup arguments and never enable startup implicitly.
+  const startup = path.join(programs, '..', 'Startup', 'ProjectCharles.lnk');
+  if (fs.existsSync(startup)) {
+    try {
+      const link = shell.readShortcutLink(startup);
+      const args = [options.args, '--autostart'].filter(Boolean).join(' ');
+      if (path.resolve(link.target).toLowerCase() === path.resolve(options.target).toLowerCase() &&
+          link.args === args && link.appUserModelId !== APP_ID)
+        shell.writeShortcutLink(startup, 'update', { appUserModelId: APP_ID });
+    } catch {}
+  }
   // Repair only this installation's existing shortcuts; never repoint another copy.
   for (const dir of [programs, app.getPath('desktop'), path.join(app.getPath('appData'), 'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')]) {
     let files;
