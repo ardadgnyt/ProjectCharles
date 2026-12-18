@@ -1,3 +1,4 @@
+import { promptMath } from '../chat/prompt-math';
 // v0.7.1 SpecialBeta: "Genel bakış" — the home page of the workspace window.
 // v1.0.0: the message box across the top; Spotify, reminders and a calendar in the first column;
 // important mail, Home Assistant and the remaining AI usage in the second. Every card reads data
@@ -337,7 +338,9 @@ export function workspaceDashboard(d: DashboardDeps) {
     d.showChat();
     window.setTimeout(() => document.getElementById('composer-plus')?.click(), 50);
   });
-  const askInput = el('input');
+  const askInput = el('textarea');
+  askInput.id = 'home-prompt';
+  askInput.rows = 1;
   askInput.placeholder = 'Charles’a bir şey sor…';
   askInput.setAttribute('aria-label', 'Charles’a bir şey sor');
   const askModel = el('button', 'ws-model', el('span', '', 'Model'), icon('chevronDown'));
@@ -357,6 +360,12 @@ export function workspaceDashboard(d: DashboardDeps) {
   const askSend = iconButton('arrowUp', 'Gönder', () => {}, 'ws-icon ws-send');
   askSend.type = 'submit';
   ask.append(askAttach, askInput, askModel, askMic, askLive, askSend);
+  promptMath(askInput, ask);
+  askInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    ask.requestSubmit();
+  });
   ask.onsubmit = (e) => {
     e.preventDefault();
     const text = askInput.value.trim();

@@ -4,6 +4,14 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.3 Stable — December 18, 2026
+
+- Opening the sidebar resizes the dashboard and chat in narrow windows. Chat tools wrap when space is limited.
+- Preview inline Markdown while typing. Sent messages support Discord-style underline and distinct heading sizes.
+- Enter still queues follow-ups. Ctrl+Enter retains its immediate intent during startup or a pending Codex instruction.
+- Follow-ups use a dashed bubble without an extra label. Pictures sit above the text.
+- Updated the screenshots and documented chat transfer, subagents and keyboard controls.
+
 ## v1.1.2 Stable — December 17, 2026
 
 **Subagents**

@@ -1,6 +1,6 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.2 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.3 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 
@@ -145,12 +145,16 @@ answer. After the last question, the answers are sent as your next message. Char
 AI to ask only when a wrong guess would really cost time, so ordinary chats are not
 interrupted.
 
-**Extra instructions while it works.** You do not have to wait for an answer to finish. Type
-in the message box and press **Ctrl + Enter** (or Enter). GPT receives the instruction inside
-the running task. Claude, Antigravity, Cursor and EVREN answer in one go, so the message waits in a small
-*Queued* row above the box and is sent as soon as the answer is done; click it to edit, or ×
-to remove it. You can add pictures and files to an extra instruction, even with no text. In the
-queue they wait with it, and clicking the row brings the text and the files back to the box.
+**Formatting a message.** The home and chat boxes preview `**bold**`, `*italics*`,
+`__underline__`, `~~strikethrough~~` and quotes starting with `> `. Combine styles with
+`__***all three***__`. Headings keep their literal `#`, `##` or `###` until you send the message.
+Press **Shift + Enter** to start a new line.
+
+**Extra instructions while Charles works.** Press **Enter** to queue your message for the
+next turn. You can edit or remove queued messages. **Ctrl + Enter** sends your draft immediately.
+Use **Send now** on a queued message for the same effect. Codex accepts an instruction in the
+running turn. Other providers stop the current response before starting the follow-up.
+Images and files travel with the instruction. Pictures appear above the dashed bubble.
 
 **Attachments.** Add files with **+**, drag them in, or paste a picture. A file has no size limit,
 and one message can carry 1000 files. A GIF can be up to 256 MB and a presentation up to 500 MB.
@@ -285,7 +289,7 @@ In the Turkish interface, Slime holds a Turkish flag on 19 May, 30 August, 29 Oc
 | --- | --- |
 | **General** | Language (Türkçe, English, Deutsch, Français, Español, 中文), start with Windows, sounds and volume, auto-hide and collapse, read aloud, Hey Charles, weather location (search a city or district and pick it from the list), welcome tour |
 | **AI models** | Sign in to ChatGPT/Codex, Claude, Antigravity and Cursor; connect Abacus AI through its own command line tool; connect GitHub Copilot through its own command line tool, which you install yourself or get with VS Code (**Set up with Charles** opens the setup page and walks through the sign-in; the model list is the one your Copilot plan has, and it follows the plan when the plan changes); add an EVREN API key (**Key settings → Save and connect** checks the key against EVREN at once; if EVREN asks an account to accept its own usage terms, the card shows EVREN’s text and an **Accept and connect** button). Every card has **Set up with Charles**, a sign-in button (EVREN: the key settings) and **Check connection**. While an account is connected, its sign-in button is hidden and one status line under the buttons shows a green dot, **Connected** and what the last check said (for example *Models are ready.*); not connected, checking and errors are that line’s text alone, and a sign-in error stays until you act. **Default model**: a list of Charles’ own, grouped by AI, with the chosen AI and model shown together, a search field when there are many models and full keyboard use (arrows, Enter, Esc); *The model I used last* is one of the choices, and a saved model that is no longer offered is shown as unavailable with the reason. Gemini Live has the same status line, and its voice and key settings |
-| **Appearance** | **Colour palette** (**Cream** default or **Blue**, applied live across the island, app window, chat bubbles, controls and notification cards without restarting), text size, panel size, character size, **Island size** (Large is the usual size; Small shows the whole island at 3/4 of its width and height, for a laptop screen; the app window keeps its size), screen choice, Slime studio |
+| **Appearance** | Text size, panel size, character size, **Island size** (Large is the usual size; Small shows the whole island at 3/4 of its width and height, for a laptop screen; the app window keeps its size), screen choice, Slime studio |
 | **Memory** | Things Charles should remember; **Get to know me from the AI I use**: pick ChatGPT, Claude or Antigravity, paste its answer and choose what to keep |
 | **Access** | How much the AI may do without asking, as three short lines (see [Project mode](#project-mode)) |
 | **Plugins** | **Notifications** (show important mail and calendar reminders on the island, words that are always important to you, and **Let the AI decide what is important**), Google (Gmail, Calendar, Drive), Microsoft (Outlook, Calendar), Home Assistant, POP3/IMAP mail, Google Calendar (add events), WhatsApp and its contacts. A connected account shows the same status line as the AI cards; **Check connection** and the button that removes the connection appear while it is connected, and the sign-in button comes back after you remove it. The WhatsApp card shows its connection state in one place: off, waiting, the QR code, an error, or connected with the number |

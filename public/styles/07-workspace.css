@@ -985,7 +985,7 @@ body.workspace #mini-music {
   border: 1px solid var(--ws-line-2);
   border-radius: 50%;
 }
-.ws-ask input {
+.ws-ask :is(textarea, .prompt-rich) {
   flex: 1;
   height: 46px;
   padding: 0 14px !important;
@@ -997,7 +997,7 @@ body.workspace #mini-music {
   font-size: var(--fs-a3);
   outline: 0;
 }
-.ws-ask input:focus {
+.ws-ask :is(textarea, .prompt-rich):focus {
   border-color: var(--cream-45) !important;
 }
 .ws-model {
@@ -1314,7 +1314,8 @@ body.workspace #feed .message.user[data-ws-meta]::after {
   color: var(--ws-muted);
   font-size: var(--fs-a1);
 }
-body.workspace #feed .message.user.steer {
+body.workspace #feed .message.user.steer:not(.with-files),
+body.workspace #feed .message.user.steer.with-files > .user-text {
   background: var(--cream-18) !important;
   color: var(--ws-text) !important;
   border: 1px dashed var(--cream-45) !important;
@@ -5033,7 +5034,7 @@ body.workspace #workspace .ws-chat-body > .content {
 .ws-ask {
   gap: 6px;
 }
-.ws-ask input {
+.ws-ask :is(textarea, .prompt-rich) {
   min-width: 160px;
 }
 .ws-model {
@@ -6857,7 +6858,7 @@ body.workspace #workspace .ws-ask .ws-send {
   width: 42px;
   height: 42px;
 }
-body.workspace #workspace .ws-ask input {
+body.workspace #workspace .ws-ask :is(textarea, .prompt-rich) {
   height: 42px;
   border-radius: var(--pn-radius-ctl) !important;
 }

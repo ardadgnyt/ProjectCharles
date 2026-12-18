@@ -1,9 +1,10 @@
+import { decorateDraft } from './draft-markdown';
 // v1.1.0: formulas in the message box. A formula pasted into the box (one copied from an answer, or
 // any "$…$" / "$$…$$" LaTeX) is drawn as a formula there too, not left as "\frac{…}" source.
 //
 // The box is a <textarea> (#prompt), and much of Charles reads and writes it (sending, the queue of
 // extra instructions, dictation, quotes from the right-click menu). It stays the one source of the
-// text. While the draft holds a formula, an editable box (#prompt-rich) takes its place on screen: plain
+// text. For math and inline Markdown, an editable box takes its place on screen: plain
 // text plus formulas as single pieces (a formula is removed whole with Backspace). Every change there is
 // written back into the textarea as text with the formulas as $…$, so what is sent is unchanged. When no
 // formula is left (or the box is emptied after sending) the textarea is back.
@@ -77,9 +78,13 @@ function pastedTex(data: DataTransfer | null): string {
 const hasImageFile = (data: DataTransfer | null) =>
   Array.from(data?.items || []).some((item) => item.kind === 'file' && item.type.startsWith('image/'));
 
+function needsEditor(text: string) {
+  return hasMath(text) || /[`*_~]|^>+ /m.test(text);
+}
+
 export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
   const rich = document.createElement('div');
-  rich.id = 'prompt-rich';
+  rich.id = prompt.id + '-rich';
   rich.className = 'prompt-rich';
   rich.contentEditable = 'plaintext-only';
   rich.spellcheck = false;
@@ -149,7 +154,7 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
     const sources: string[] = [];
     let index = 0;
     for (const p of mathPieces(src, sources)) {
-      if ('text' in p) frag.append(document.createTextNode(p.text));
+      if ('text' in p) frag.append(decorateDraft(p.text));
       else {
         const source = sources[index++];
         frag.append(index <= 128 ? formulaNode(p.tex, p.display, source) : document.createTextNode(source));
@@ -248,12 +253,17 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
   // A late KaTeX result must neither revive a sent draft nor steal focus from another control.
   function start(src: string) {
     const ticket = ++revision;
+    const wasOn = on;
     const go = () => {
       if (ticket !== revision || composing || read() !== src) return;
       const focused = document.activeElement === prompt || document.activeElement === rich;
       const caret = prompt.selectionEnd;
       const frag = nodesOf(src);
-      if (!frag.querySelector('.prompt-formula')) return stop(caret);
+      if (!frag.querySelector('.prompt-formula, .draft-marker')) {
+        stop(caret);
+        if (wasOn) changed();
+        return;
+      }
       on = true;
       lastSnap = { text: src, caret };
       composer.classList.add('math-draft');
@@ -264,9 +274,17 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
       if (focused) {
         rich.focus({ preventScroll: true });
         place(caret);
+        // Replacing styled nodes can leave the cursor outside a long, scrolled draft.
+        const selection = window.getSelection();
+        if (selection?.rangeCount && rich.scrollHeight > rich.clientHeight) {
+          const rect = selection.getRangeAt(0).getBoundingClientRect();
+          const box = rich.getBoundingClientRect();
+          if (rect.height && rect.bottom > box.bottom) rich.scrollTop += rect.bottom - box.bottom + 6;
+          else if (rect.height && rect.top < box.top) rich.scrollTop -= box.top - rect.top + 6;
+        }
       }
     };
-    if (on) go();
+    if (!hasMath(src)) go();
     else void mathReady().then(go);
   }
   function stop(caret = read().length) {
@@ -306,8 +324,8 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
       const text = read();
       const wasRich = on;
       if (!text) clearHistory();
-      else if (prev !== text && (wasRich || hasMath(text))) pushUndo({ text: prev, caret: prevCaret });
-      if (hasMath(text)) start(text);
+      else if (prev !== text && (wasRich || needsEditor(text))) pushUndo({ text: prev, caret: prevCaret });
+      if (needsEditor(text)) start(text);
       else {
         stop();
         if (text) lastSnap = { text, caret: text.length };
@@ -327,7 +345,7 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
     lastSnap = snap;
     field.set!.call(prompt, snap.text);
     prompt.setSelectionRange(snap.caret, snap.caret);
-    if (hasMath(snap.text)) start(snap.text);
+    if (needsEditor(snap.text)) start(snap.text);
     else stop(snap.caret);
     changed();
   }
@@ -361,7 +379,7 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
   prompt.addEventListener('compositionstart', () => { composing = true; });
   prompt.addEventListener('compositionend', () => {
     composing = false;
-    if (hasMath(read())) start(read());
+    if (needsEditor(read())) start(read());
   });
   prompt.addEventListener('keydown', (e) => {
     if (!on && undoStack.length) handleUndoKey(e);
@@ -370,7 +388,7 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
     if (on || composing || internalInput) return;
     ++revision;
     const text = read();
-    if (hasMath(text)) {
+    if (needsEditor(text)) {
       if (lastSnap && lastSnap.text !== text) pushUndo(lastSnap);
       start(text);
     } else if (undoStack.length || redoStack.length) {
@@ -388,7 +406,7 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
     if (read().length + tex.length - (prompt.selectionEnd - prompt.selectionStart) > limit) return;
     pushUndo({ text: read(), caret: prompt.selectionEnd });
     prompt.setRangeText(tex, prompt.selectionStart, prompt.selectionEnd, 'end');
-    if (hasMath(read())) start(read());
+    if (needsEditor(read())) start(read());
     changed();
   });
   function selected() {
@@ -420,7 +438,9 @@ export function promptMath(prompt: HTMLTextAreaElement, composer: HTMLElement) {
     lastSnap = { text, caret };
     write(text);
     prompt.setSelectionRange(caret, caret);
-    if (!composing && !rich.querySelector('.prompt-formula')) {
+    if (composing) return;
+    if (needsEditor(text)) start(text);
+    else {
       stop(caret);
       changed();
     }

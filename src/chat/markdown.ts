@@ -22,6 +22,40 @@ markdown.validateLink = (href: string) => {
 // Display alt text without fetching remote content from a model response.
 markdown.renderer.rules.image = (tokens: any[], index: number) =>
   markdown.utils.escapeHtml(tokens[index].content || '[Görsel]');
+// Discord reserves double underscores for underline in messages written by the user.
+const userMarkdown = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(mathPlugin);
+userMarkdown.validateLink = markdown.validateLink;
+userMarkdown.renderer.rules.image = markdown.renderer.rules.image;
+for (const type of ['strong_open', 'strong_close']) {
+  userMarkdown.renderer.rules[type] = (tokens, i, options, env, renderer) => {
+    if (tokens[i].markup === '__') return type === 'strong_open' ? '<u>' : '</u>';
+    return renderer.renderToken(tokens, i, options);
+  };
+}
+// Discord ends a single-line quote at the newline. Keep fenced examples literal.
+export function renderUserMarkdown(text: string) {
+  let fence = '';
+  let quote = false;
+  let rest = false;
+  const lines = text.split('\n').map(line => {
+    if (rest) return '> ' + line;
+    if (fence) {
+      const end = line.trim();
+      if (end.startsWith(fence) && [...end].every(c => c === fence[0])) fence = '';
+      return line;
+    }
+    const wasQuote = quote;
+    quote = /^> /.test(line);
+    if (/^>>> /.test(line)) {
+      rest = true;
+      return line.slice(2);
+    }
+    fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1] || '';
+    return wasQuote && !quote && line ? '\n' + line : line;
+  });
+  return userMarkdown.render(lines.join('\n'));
+}
+
 export const copyIcon =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></svg>';
 const codeIcon =

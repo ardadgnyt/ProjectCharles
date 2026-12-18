@@ -1229,16 +1229,9 @@ body #feed .message.user .markdown strong, body #feed .message.user .markdown em
 body.steering #composer #send:not(:disabled) {
   background: var(--sb-accent);
 }
-.message.user.steer {
-  border-style: dashed;
-  border-color: var(--cream-25);
-}
-.steer-badge {
-  display: block;
-  margin-bottom: 3px;
-  font-size: var(--fs-i3);
-  font-weight: var(--fw-strong);
-  color: var(--sb-muted);
+#feed .message.user.steer:not(.with-files),
+#feed .message.user.steer.with-files > .user-text {
+  border: 1px dashed var(--cream-45) !important;
 }
 /* ── Questions from the AI (chat/ai-questions.ts): calm, one at a time ─────────── */
 #feed .ai-questions {

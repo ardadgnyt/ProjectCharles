@@ -41,7 +41,7 @@ import { BotEngine } from './vendor/slime/engine';
 import { Sound } from './vendor/core/sound';
 import type { BotStateName } from './vendor/core/layout';
 import { extraUI } from './settings/extras';
-import { copyIcon, updateMarkdown, messageSource, setQuestionHandler, renderMarkdown } from './chat/markdown';
+import { copyIcon, updateMarkdown, messageSource, setQuestionHandler, renderUserMarkdown } from './chat/markdown';
 import { formulaClip, copySelection } from './chat/math-copy';
 import { promptMath } from './chat/prompt-math';
 import { questionCard } from './chat/ai-questions';
@@ -574,7 +574,7 @@ function row(text: string, className = '', attachments: any[] = [], sentAt = Dat
   if (className === 'user') {
     el.dataset.userIndex = String(userOrdinal++);
     const copy = document.createElement('span');
-    copy.innerHTML = renderMarkdown(text);
+    copy.innerHTML = renderUserMarkdown(text);
     copy.className = 'user-text markdown';
     copy.hidden = !text.trim(); // files sent with no words: no empty bubble under them
     const edit = document.createElement('button');
@@ -1723,7 +1723,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
     if (!out) {
       // v0.7.0: while the AI is working, a message is an extra instruction (see chat/steer.ts);
       // v1.1.0: it is queued for after the answer, Ctrl+Enter sends it at once
-      if (busy && !dispatching && !demo && !voice.active() && (prompt.value.trim() || boxHasFiles())) {
+      if (busy && (!dispatching || steerNow) && !demo && !voice.active() && (prompt.value.trim() || boxHasFiles())) {
         const now = steerNow;
         steerNow = false;
         await steer.send(prompt.value, features.take(sendingFiles), now);
@@ -1841,7 +1841,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
       if (owner === roomToken) {
         dispatching = false;
         sendingFiles = [];
-        steer.paint();
+        void steer.started();
         controls();
       }
     }
@@ -1966,18 +1966,9 @@ contextMenu({
 function markSteer(el: HTMLElement, on = true) {
   if (!on) return el;
   el.classList.add('steer');
-  const tag = document.createElement('span');
-  tag.className = 'steer-badge';
-  tag.textContent = t('Ek talimat');
-  el.prepend(tag);
   return el;
 }
-// v1.0.0 (perf2): texts written with t() (the steer badges sit in messages, which the page's
-// translator leaves alone; the box's steering placeholder) follow a language change
-document.addEventListener('charles-language', () => {
-  for (const tag of document.querySelectorAll('.steer-badge')) tag.textContent = t('Ek talimat');
-  controls();
-});
+document.addEventListener('charles-language', () => controls());
 const steer = steerUI({
   api,
   composer: $('composer'),

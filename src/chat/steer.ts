@@ -47,6 +47,13 @@ export function steerUI(d: SteerDeps) {
   let queue: Held[] = [];
   let priority: Held | undefined;
   let steering = false;
+  // A Ctrl+Enter during turn startup or another RPC must keep its immediate intent.
+  const immediate = new WeakSet<Held>();
+  function flushImmediate() {
+    if (steering || interjecting || !d.running?.()) return;
+    const i = queue.findIndex(item => immediate.has(item));
+    if (i >= 0) void sendNow(i);
+  }
   function switchTo(id: string) {
     if (id !== room) {
       if (room && queue.length) parked.set(room, queue);
@@ -80,7 +87,7 @@ export function steerUI(d: SteerDeps) {
     if (!queue.length) return;
     const head = document.createElement('div');
     head.className = 'steer-head';
-    head.textContent = d.t('Sırada · iş bitince gönderilecek');
+    head.textContent = d.t('Sıradaki mesajlar');
     box.append(head);
     queue.forEach(({ text, files }, i) => {
       const item = document.createElement('div');
@@ -130,6 +137,7 @@ export function steerUI(d: SteerDeps) {
   async function sendNow(i: number) {
     const held = queue[i];
     if (!held || interjecting || steering) return;
+    immediate.delete(held);
     const owner = queue;
     const ownerId = room;
     if (!d.running?.()) return paint();
@@ -144,7 +152,7 @@ export function steerUI(d: SteerDeps) {
         d.shown(held.text, held.files);
         d.tooLong?.(result?.cut);
         paint();
-      } catch {
+      } catch (error) {
         // the turn may have just ended or the server refused it: it waits for the next turn
         owner.splice(Math.min(i, owner.length), 0, held);
         if (owner !== queue) {
@@ -155,7 +163,12 @@ export function steerUI(d: SteerDeps) {
         if (!d.running?.()) {
           if (d.onTurnEnded) d.onTurnEnded();
           else restoreDraft();
-        } else paint();
+        } else {
+          paint();
+          d.notice((error as Error).message);
+        }
+      } finally {
+        if (owner === queue) flushImmediate();
       }
       return;
     }
@@ -180,9 +193,13 @@ export function steerUI(d: SteerDeps) {
     if (!text) return;
     d.prompt.value = '';
     d.prompt.dispatchEvent(new Event('input'));
-    queue.push({ text, files });
-    paint();
-    if (now) await sendNow(queue.length - 1);
+    const item = { text, files };
+    queue.push(item);
+    if (now && !steering && !interjecting && d.running?.()) await sendNow(queue.length - 1);
+    else {
+      if (now) immediate.add(item);
+      paint();
+    }
   }
 
   /** Keeps text for after the current request (used while a message is still being sent). */
@@ -198,6 +215,7 @@ export function steerUI(d: SteerDeps) {
   /** A turn just started: the rows get their "Hemen gönder". */
   async function started() {
     paint();
+    flushImmediate();
   }
 
   /** True once after "Hemen gönder" stopped the answer: the queue should go out right away. */

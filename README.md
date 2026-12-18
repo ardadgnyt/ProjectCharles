@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.2%20stable-e8e8e8?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.3%20stable-e8e8e8?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2b2f3a?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square"></a>
   <img alt="Electron" src="https://img.shields.io/badge/Electron-44-47848f?style=flat-square">
@@ -330,7 +330,15 @@ In the chat:
   commands, files read, a published reasoning summary when the AI gives one. Once the answer is over,
   the line says how it ended: Done, Partly done (a failed step was never made up for), Not finished,
   or Stopped. A failed step keeps its error when opened.
-- **While the AI works:** add an instruction to the running answer, or stop it.
+- **Formatting:** preview bold, italics, underline, strikethrough, quotes and code as you type.
+  Write `# Heading` on its own line. The heading changes size after you send it.
+  Use `__underline__` and `**bold**` together, or copy a message to get its original Markdown.
+- **While Charles is working**, press **Enter** to queue a follow-up or **Shift+Enter** for a new line.
+  **Ctrl+Enter** sends the draft immediately. **Send now** does the same for a queued message.
+  Codex can take the instruction during its current turn. Other providers stop the current reply first.
+  A dashed outline marks the follow-up, with any pictures above it.
+- **Move a conversation** to another computer with **Export** in the chat menu. Use **Import**
+  beside chat search to open the `.charles-chat` file as a new conversation with its pictures.
 - **Editing and copying** — In the app window, each message shows its date and time above the
   bubble. Use **Copy** or **Edit** below your message. On the island, hover over the message or
   focus it with the keyboard to reveal the pencil. Editing keeps the earlier conversation as a branch.
@@ -371,22 +379,27 @@ The same Charles in a normal window, for longer work.
   as you left it.
 - **A chat:** its title row also holds **Chat** / **Project** and the chat’s tools; the work queue
   row appears only when it holds something.
-- **Side panel** for files, code and terminal output.
+- **Files and changes:** inspect files, review diffs and undo changes beside the conversation.
+- **Subagents:** ask Charles to divide a task between connected models. Independent checks can run
+  together. A later task can use earlier findings. The right panel shows each model and its progress.
+  Codex, EVREN, Claude Code, Antigravity, Cursor Chat and GitHub Copilot can delegate.
+  Abacus AI can receive a task. Subagents have read-only access to shared files.
+- **Narrow windows:** opening the sidebar makes room for it beside the dashboard or chat.
+  Close it to give the conversation the full width again.
 - Settings and the other dialogs stay below the window’s own buttons.
 - Moving between the island and the app window keeps your draft, your attachments and your place in
   the chat.
 
 <p align="center">
-  <img src="docs/images/workspace.png" alt="The Charles app window: Charles' card with the version and the chats on the left; on the home page the message box on top and the Spotify, reminders, calendar, important emails, smart home and AI usage cards in two columns" width="100%">
+  <img src="docs/images/workspace.png" alt="Dashboard in a narrow window with the sidebar open and a formatted draft" width="49%">
+  <img src="docs/images/workspace-chat.png" alt="Sent Markdown and an editable draft in the same chat" width="49%">
 </p>
 
-<p align="center">
-  <img src="docs/images/workspace-editors.png" alt="The calendar editor over the app window" width="49%">
-  <img src="docs/images/workspace-home.png" alt="The smart home layout editor over the app window" width="49%">
-</p>
+The two views above use sample data. In the example below, the picture sits above the follow-up
+and the dashed border surrounds only the text.
 
 <p align="center">
-  <img src="docs/images/workspace-chat.png" alt="A conversation with timestamps, provider and model names, and copy and edit buttons under the user messages" width="100%">
+  <img src="docs/images/workspace-follow-up.png" alt="Two immediate follow-ups, one with a picture" width="680">
 </p>
 
 ### Voice
@@ -674,7 +687,7 @@ display they would appear on, and come up when you leave it.
 | --- | --- |
 | **General** | Language, start with Windows, sounds, auto-hide and collapse, read aloud, Hey Charles, weather location, updates, welcome tour |
 | **AI models** | The default model list, the account cards (each with one status line while connected), Gemini Live with its voice and key settings |
-| **Appearance** | Colour palette (Cream or Blue), text, panel, character and island size, the screen to use, Slime studio |
+| **Appearance** | Text, panel, character and island size, the screen to use, Slime studio |
 | **Memory** | Things Charles should remember; “Get to know me from the AI I use” |
 | **Access** | How much the AI may do without asking, in three short lines |
 | **Plugins** | Notifications and keywords, Google, Microsoft, Home Assistant, POP3/IMAP mail, Google Calendar, WhatsApp and its contacts |

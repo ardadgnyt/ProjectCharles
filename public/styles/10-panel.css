@@ -312,8 +312,9 @@ body.workspace #feed .message.user {
   background: var(--ch-bubble) !important;
   color: var(--ws-text) !important;
 }
-body.workspace #feed .message.user.steer {
-  border-left: 2px solid var(--ws-muted) !important;
+body.workspace #workspace #feed .message.user.steer.with-files {
+  border: 0 !important;
+  background: transparent !important;
 }
 .copy-user { display: none; }
 body.workspace #workspace #feed .message.user:not(.editing) {
@@ -322,6 +323,10 @@ body.workspace #workspace #feed .message.user:not(.editing) {
 }
 body.workspace #workspace #feed .message.user[data-sent-at] {
   margin-top: 24px !important;
+}
+/* Adjacent vertical margins collapse in the feed. Leave room for both rows. */
+body.workspace #workspace #feed .message.user + .message.user[data-sent-at] {
+  margin-top: 58px !important;
 }
 body.workspace #workspace #feed .message.user[data-ws-meta]::after {
   right: 0;
@@ -1168,7 +1173,7 @@ body.workspace #workspace #feed :is(th, td) {
   font-size: var(--fs-a2);
 }
 body.workspace #workspace #feed th { background: var(--pn-raised); }
-body.workspace #workspace #feed :is(.math-display, .steps, .step, .steer-badge) {
+body.workspace #workspace #feed :is(.math-display, .steps, .step) {
   border: 0;
   background: none;
   box-shadow: none;
@@ -1191,7 +1196,7 @@ body.workspace #workspace #feed .steps.single > .steps-body {
 body.workspace #workspace #feed .steps.single .step-line {
   padding: 4px 0;
 }
-body.workspace #workspace #feed :is(.steps-head, .step-line, .steer-badge) {
+body.workspace #workspace #feed :is(.steps-head, .step-line) {
   font-size: var(--fs-a1);
   font-weight: var(--fw-regular);
   color: var(--ws-muted);
@@ -1356,8 +1361,8 @@ body.workspace #workspace .ws-home .ws-ask-card {
   background: var(--pn-raised);
 }
 body.workspace #workspace .ws-ask { gap: 8px; }
-body.workspace #workspace .ws-ask input { min-width: 0; }
-body.workspace #workspace .ws-ask input::placeholder { color: var(--ws-muted); }
+body.workspace #workspace .ws-ask :is(textarea, .prompt-rich) { min-width: 0; }
+body.workspace #workspace .ws-ask :is(textarea, .prompt-rich)::placeholder { color: var(--ws-muted); }
 body.workspace #workspace .ws-ask .ws-model { max-width: 200px; }
 body.workspace #workspace .ws-home .ws-art { background: var(--pn-hover); }
 body.workspace #workspace .ws-home .ws-day-cell.other {
@@ -1446,7 +1451,7 @@ body.workspace.keyboard-nav :is(#workspace, #settings-panel) :is(button, input, 
   outline: 2px solid var(--sb-accent) !important;
   outline-offset: -2px;
 }
-body.workspace:not(.keyboard-nav) #workspace :is(.ws-ask input, #prompt, #prompt-rich):focus {
+body.workspace:not(.keyboard-nav) #workspace :is(.ws-ask :is(textarea, .prompt-rich), #prompt, #prompt-rich):focus {
   outline: none !important;
 }
 body.workspace #workspace .ws-home .ws-ask-card:focus-within { border-color: var(--cream-25); }
@@ -1458,16 +1463,19 @@ body.workspace :is(#workspace, #settings-panel) button:active:not(:disabled) { f
 }
 @media (max-width: 900px) {
   body.workspace #workspace .ws-body { position: relative; grid-template-columns: minmax(0, 1fr); }
-  body.workspace #workspace.side-shown .ws-side {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 252px;
-    z-index: 12;
+  body.workspace #workspace.side-shown .ws-body {
+    grid-template-columns: min(252px, 38%) minmax(0, 1fr);
   }
+  body.workspace #workspace.side-shown .ws-side { min-width: 0; overflow: hidden; }
+  body.workspace #workspace.side-shown .ws-side .ws-card { min-width: 0; }
 }
 @container ws-chat (max-width: 720px) {
   body.workspace #workspace .ws-chat-head { gap: 4px; padding-inline: 8px; }
   body.workspace #workspace :is(.ws-back span, .ws-chat-path) { display: none; }
+}
+@container ws-chat (max-width: 450px) {
+  body.workspace #workspace .ws-chat-head { flex-wrap: wrap; height: auto; padding-block: 4px; }
+  body.workspace #workspace .ws-chat-tools { flex: 1 0 100%; justify-content: flex-end; }
 }
 @media (max-width: 1020px) {
   body.workspace #workspace .ws-chat-view.with-panel,
@@ -1488,11 +1496,13 @@ body.workspace :is(#workspace, #settings-panel) button:active:not(:disabled) { f
   body.workspace #workspace #composer-bar .effort-picker { max-width: 96px; }
   body.workspace #workspace #composer-bar .effort-prefix { display: none; }
 }
-@media (max-width: 680px) {
+@media (max-width: 900px) {
   body.workspace #workspace .ws-home { padding: 16px; row-gap: 12px; }
   body.workspace #workspace .ws-home .ws-ask { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(3, auto); }
-  body.workspace #workspace .ws-home .ws-ask input { grid-area: 1 / 1 / 2 / -1; }
+  body.workspace #workspace .ws-home .ws-ask :is(textarea, .prompt-rich) { grid-area: 1 / 1 / 2 / -1; }
   body.workspace #workspace .ws-home .ws-ask .ws-model { justify-self: start; max-width: 100%; }
+}
+@media (max-width: 680px) {
   body.workspace #settings-panel[open] {
     width: calc(100vw - 16px) !important;
     grid-template-columns: minmax(0, 1fr);
@@ -1533,3 +1543,28 @@ body.workspace .ws-search-row > .ws-search {
 body.workspace .ws-search-row > .ws-import {
   flex: none;
 }
+
+.ws-ask.math-draft textarea { display: none; }
+body.workspace #workspace .ws-ask :is(textarea, .prompt-rich) {
+  resize: none;
+  field-sizing: content;
+  height: auto;
+  min-height: 42px;
+  max-height: 160px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 20px;
+  padding-block: 10px !important;
+  color: inherit;
+}
+.prompt-rich .draft-marker { opacity: .58; }
+.prompt-rich .bold { font-weight: 700; }
+.prompt-rich .italic { font-style: italic; }
+.prompt-rich .underline { text-decoration: underline; }
+.prompt-rich .strike { text-decoration: line-through; }
+.prompt-rich .draft-quote { border-left: 3px solid currentColor; padding-left: 5px; opacity: .8; }
+.prompt-rich .draft-code { font-family: monospace; background: var(--pn-hover); }
+:is(#workspace, body) #feed .user-text.markdown h1 { font-size: 1.55em; }
+:is(#workspace, body) #feed .user-text.markdown h2 { font-size: 1.32em; }
+:is(#workspace, body) #feed .user-text.markdown h3 { font-size: 1.14em; }
