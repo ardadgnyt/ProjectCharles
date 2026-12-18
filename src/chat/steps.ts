@@ -284,7 +284,7 @@ export function stepLists(deps: {
   let group: Group | null = null;
   /** v1.0.1: the list whose turn ended last, until the next turn starts (late items go there) */
   let last: Group | null = null;
-  const rows = new Map<string, Row>();
+  let rows = new Map<string, Row>();
   let serial = 0;
 
   function open(): Group {
@@ -494,8 +494,9 @@ export function stepLists(deps: {
     rows.clear();
   }
   /** For code that fills the chat out of order (older messages drawn above): keep and put back. */
-  const hold = () => ({ group, last });
-  const restore = (kept: { group: Group | null; last: Group | null }) => {
+  const hold = () => { const state = {group,last,rows}; rows = new Map(); return state; };
+  const restore = (kept: ReturnType<typeof hold>) => {
+    rows = kept.rows;
     group = kept.group;
     last = kept.last;
   };

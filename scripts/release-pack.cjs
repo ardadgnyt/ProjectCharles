@@ -16,7 +16,7 @@ const { zipSync } = require('fflate');
 const ROOT = path.resolve(__dirname, '..');
 const BASE = ['Charles.exe', 'src', 'test', 'docs', 'DEVELOPMENT.md', 'LICENSE-ASSETS.md', 'app', 'dist', 'public', 'package.json', 'package-lock.json', 'LICENSE', 'README.md', 'CHANGELOG.md', 'setup', 'scripts', 'Start-Charles.cmd', 'licenses', 'THIRD-PARTY-NOTICES.md'];
 // never shipped, wherever they are
-const SKIP = /(^|\/)(\.git|node_modules|_update|_setup|dist-setup|_to_delete|__pycache__|graphify-out|\.qa|\.DS_Store|Thumbs\.db)(\/|$)|(^|\/)(\.env(\..*)?|Charles-creator\.json|charles-install\.json|charles-manifest\.json|personal\.json|companion\.json|charles-history\.json|preferences\.json|subagents\.json(\.bak|\.tmp(-a)?)?|[^/]*\.enc\.json|[^/]*\.key|[^/]*\.pem|[^/]*\.log)$/i;
+const SKIP = /(^|\/)(\.git|node_modules|_update|_setup|dist-setup|_to_delete|__pycache__|graphify-out|history-images|\.qa|\.DS_Store|Thumbs\.db)(\/|$)|(^|\/)(\.env(\..*)?|Charles-creator\.json|charles-install\.json|charles-manifest\.json|personal\.json|companion\.json|charles-history\.(json|sqlite)[^/]*|preferences\.json|subagents\.json(\.bak|\.tmp(-a)?)?|[^/]*\.enc\.json|[^/]*\.key|[^/]*\.pem|[^/]*\.log)$/i;
 
 function collect(rel, out) {
   const abs = path.join(ROOT, rel);

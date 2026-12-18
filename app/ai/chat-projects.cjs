@@ -84,7 +84,7 @@ function projectContext(s, room, { full = false, budget = PROJECT_BUDGET, contex
   const project = room.projectId ? s.projects.find((p) => p.id === room.projectId) : null;
   if (!project) return '';
   const others = [...s.rooms.values()]
-    .filter((r) => r !== room && r.projectId === project.id && r.events.length)
+    .filter((r) => r !== room && r.projectId === project.id && (r._log ? r._log.n || r._log.tail.length : r.events.length))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_OTHER_CHATS);
   const seen = room.projectSeenAt || 0;
@@ -98,7 +98,7 @@ function projectContext(s, room, { full = false, budget = PROJECT_BUDGET, contex
   for (const r of others) {
     if (room_ < 800) break;
     const take = Math.min(PER_CHAT, room_ - 200);
-    const text = contextText(r.events, { budget: take });
+    const text = contextText(s.textEvents?.(r) ?? r.events, { budget: take });
     if (!text) continue;
     const block = `### Projedeki başka sohbet: “${r.name}” (son güncelleme ${new Date(r.updatedAt).toISOString().slice(0, 16).replace('T', ' ')})\n${text}`;
     parts.push(block);

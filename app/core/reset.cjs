@@ -12,6 +12,11 @@ const ACCOUNT_DIRS = ['providers'];
 const DATA_FILES = [
   'personal.json',
   'charles-history.json',
+  'charles-history.json.tmp-a',
+  'charles-history.sqlite',
+  'charles-history.sqlite-journal',
+  'charles-history.sqlite-wal',
+  'charles-history.sqlite-shm',
   'display.json',
   'preferences.json',
   'companion.json',
@@ -53,6 +58,9 @@ function apply(dir, now = Date.now()) {
     } catch {}
   };
   for (const name of files) for (const suffix of ['', '.bak', '.tmp']) move(name + suffix);
+  if (scope !== 'accounts') {
+    for (const name of fs.readdirSync(dir)) if (name.startsWith('charles-history.json.corrupt-')) move(name);
+  }
   for (const name of dirs) move(name);
   return { scope, backup: moved.length ? backup : null, moved };
 }

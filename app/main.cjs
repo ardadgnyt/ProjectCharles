@@ -1861,7 +1861,7 @@ else {
       wakeVoice = new Voice(root, app.getPath('userData'), true);
       // v0.6.2: the welcome tour runs on a fresh install only. A profile that already has a
       // history (an update) is marked as onboarded without showing it.
-      const freshProfile = !['personal.json', 'charles-history.json'].some((f) =>
+      const freshProfile = !['personal.json', 'charles-history.json', 'charles-history.sqlite'].some((f) =>
         fs.existsSync(path.join(app.getPath('userData'), f)),
       );
       personal = new Personal(app.getPath('userData'));
@@ -1970,7 +1970,7 @@ else {
             access: mailTainted ? 'ask' : personal.data.access,
             signal,
             onStart: (text) => {
-              room.events.push({ type: 'history-user', data: 'Sesli işlem: ' + text });
+              room._log.tail.push({ type: 'history-user', data: 'Sesli işlem: ' + text });
               agent.scheduleSave();
               eventToUi({ type: 'history-user', data: 'Sesli işlem: ' + text });
             },
@@ -2794,6 +2794,7 @@ else {
       });
       safeHandler('history-manage', (args) => agent.manage(args));
       // v0.8.9: searching chats happens here (the list no longer carries every chat's text)
+      safeHandler('history-page', (id,before) => agent.page(id,before));
       safeHandler('history-search', (q) => agent.search(q));
       // v0.8.9: pictures Charles generated are kept as files next to the history
       safeHandler('history-image', async (name, thumbnail = false) => {
@@ -2805,7 +2806,7 @@ else {
           return source.toDataURL();
         }
         const ext = name.split('.').pop();
-        return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + fs.readFileSync(file).toString('base64');
+        return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + await fs.promises.readFile(file,'base64');
       });
       // v1.1.0: a chat out to a file and back in (app/ai/chat-transfer.cjs), through Windows' own Save and
       // Open windows; the person picks the place every time
@@ -2849,13 +2850,23 @@ else {
         if (!file) return { imported: false };
         if (fs.statSync(file).size > transfer.MAX_FILE_BYTES) throw Error('Bu dosya bir sohbet için çok büyük.');
         const id = transfer.importChat(agent, fs.readFileSync(file, 'utf8'));
-        win.webContents.send('agent-event', { type: 'sessions', data: agent.list() });
+        win.webContents.send('agent-event', { type: 'sessions', data: agent.uiList() });
         win.webContents.send('folders-changed');
         return { imported: true, id };
       });
       const folderStore = new (require('./ai/chat-folders.cjs').ChatFolders)(agent);
-      safeHandler('folders-read', () => folderStore.state());
-      safeHandler('folders-edit', (args) => folderStore.edit(args));
+      safeHandler('folders-read', scope => folderStore.state(scope || {}));
+      safeHandler('session-neighbor', direction => {
+        const rows = agent.list();
+        if (!rows.length) return null;
+        const active = Math.max(0,rows.findIndex(r => r.active));
+        return rows[(active + (direction === 'next' ? 1 : -1) + rows.length) % rows.length].id;
+      });
+      safeHandler('folders-edit', args => {
+        folderStore.edit(args);
+        win.webContents.send('folders-changed');
+        return true;
+      });
       classifier = new (require('./ai/chat-classifier.cjs').ChatClassifier)(
         agent,
         folderStore,
@@ -2866,7 +2877,7 @@ else {
         if (demo) throw Error('Önizlemede AI hesabı kullanılmaz.');
         const name = await classifier.run(true);
         return {
-          state: folderStore.state(),
+          state: folderStore.state({}),
           message: name
             ? 'Sınıflandırıldı: ' + name
             : 'Sınıflandırılacak sohbet yok veya bir iş sürüyor.',
@@ -2912,7 +2923,7 @@ else {
         recoveryWarnings: [personal.recoveryWarning, agent.recoveryWarning].filter(Boolean),
         personal: personal.data,
         extras: extras.settings(),
-        sessions: agent.list(),
+        sessions: agent.uiList(),
         room: agent.snapshot(),
         displays: screen.getAllDisplays().map((d) => ({
           id: String(d.id),
@@ -4467,7 +4478,7 @@ else {
           const picked = require('./core/project-folder.cjs').projectFolderFor({
             named: namedDirs,
             projectName: project?.name || '',
-            chatName: room?.renamed || room?.events?.length ? room?.name || '' : '',
+            chatName: room?.renamed || room?._log?.n || room?._log?.tail.length ? room?.name || '' : '',
             typed: typedText(),
             documents: app.getPath('documents'),
           });
@@ -4490,13 +4501,11 @@ else {
         // the main AI model itself (Codex dynamicTools, EVREN native function calling, and loopback
         // HTTP MCP for Claude, Antigravity, Cursor, and GitHub Copilot; Abacus AI is intentionally
         // excluded). No pre-turn regex/message scanner runs before the model decides.
-        const recentContext = Array.isArray(room.events) && room.events.length
-          ? require('./ai/sessions.cjs').contextText(room.events, { budget: 6000 })
-          : '';
+        const recentContext = require('./ai/sessions.cjs').contextText(agent.textEvents(room), { budget: 6000 });
         const hasSignedGpt = () =>
           !!room.agent.signedIn ||
           !!agent.readyAgent()?.signedIn ||
-          [...(agent.rooms?.values?.() || [])].some((r) => r.agent.signedIn);
+          [...(agent.rooms?.values?.() || [])].some((r) => r._agent?.signedIn);
         const subagentCtx =
           !untrusted && !args.task && subagents
             ? {
@@ -4515,7 +4524,7 @@ else {
                 depth: 0,
                 isGptSignedIn: hasSignedGpt,
                 ensureGptConnected: () => {
-                  const idle = [...(agent.rooms?.values?.() || [])].find((r) => !r.agent.busy);
+                  const idle = [...(agent.rooms?.values?.() || [])].find((r) => !r._agent?.busy);
                   return idle ? idle.agent.connect() : Promise.resolve();
                 },
                 gptModels: (agent.modelCache?.list || []).map((m) => m.id),

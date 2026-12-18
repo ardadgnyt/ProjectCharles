@@ -116,7 +116,7 @@ let ready = false,
   expanded = true,
   demo = false;
 const requests = new Map<string | number, HTMLElement>();
-const messages = new Map<string, HTMLElement>();
+let messages = new Map<string, HTMLElement>();
 // v0.9.27: the steps of each answer (chat/steps.ts): one compact list per turn
 const steps = stepLists({
   images: files => stepGallery(api,files),
@@ -570,6 +570,17 @@ let roomBranches: any = {};
 function tooLong(cut?: string[]) {
   if (cut?.length) notice(t('Bu dosyaların metni bu mesaja tam sığmadı:') + ' ' + cut.slice(0, 3).join(', ') + (cut.length > 3 ? ' +' + (cut.length - 3) : ''));
 }
+// Only load thumbnail data near the viewport, including after restoring an older page.
+const previewObserver = new IntersectionObserver(entries => {
+  for (const {target,isIntersecting} of entries) {
+    if (!isIntersecting) continue;
+    previewObserver.unobserve(target);
+    const img = target as HTMLImageElement;
+    void api.historyImage(img.dataset.thumb).then((src:string) => {
+      if (img.isConnected) img.src = src;
+    }).catch(() => { img.classList.remove('zoomable'); });
+  }
+}, {root:feed,rootMargin:'400px'});
 const userSources = new WeakMap<HTMLElement, string>();
 function row(text: string, className = '', attachments: any[] = [], sentAt = Date.now()) {
   $('welcome')?.remove();
@@ -608,13 +619,17 @@ function row(text: string, className = '', attachments: any[] = [], sentAt = Dat
       for (const file of attachments) {
         const figure = document.createElement('figure');
         if (
-          typeof file.thumbnail === 'string' &&
-          /^data:image\/(png|jpeg|webp|gif);base64,/.test(file.thumbnail)
+          (typeof file.thumbnail === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(file.thumbnail)) ||
+          (typeof file.thumbnailFile === 'string' && /^[a-f0-9]{40}\.(png|jpg|webp|gif)$/.test(file.thumbnailFile))
         ) {
           const img = document.createElement('img');
           // v0.9.24: hundreds of pictures are drawn as they come into view
           if (attachments.length > 24) img.loading = 'lazy';
-          img.src = file.thumbnail;
+          if (file.thumbnailFile) {
+            img.dataset.thumb = file.thumbnailFile;
+            img.decoding = 'async';
+            previewObserver.observe(img);
+          } else img.src = file.thumbnail;
           img.alt = file.name;
           img.classList.add('zoomable');
           img.tabIndex = 0;
@@ -626,16 +641,18 @@ function row(text: string, className = '', attachments: any[] = [], sentAt = Dat
             // itself. A GIF's thumbnail already is the whole (moving) picture.
             // v0.9.26: the original first (still in the inbox for a week), so the view's Copy and
             // Download use every pixel; the history copy (often a smaller JPEG) says that it is one.
-            const gif = file.thumbnail.startsWith('data:image/gif');
+            const thumbnail = file.thumbnail || img.getAttribute('src');
+            if (!thumbnail) return;
+            const gif = thumbnail.startsWith('data:image/gif');
             const byId = typeof file.id === 'string' && !gif;
-            if (gif) return lightbox(file.thumbnail, file.name, { name: file.name, original: true });
+            if (gif) return lightbox(thumbnail, file.name, { name: file.name, original: true });
             const preview = () =>
               name
                 ? api.historyImage(name).then((src: string) => lightbox(src, file.name, { name: file.name, original: false }))
-                : Promise.resolve(lightbox(file.thumbnail, file.name, { name: file.name, original: false }));
+                : Promise.resolve(lightbox(thumbnail, file.name, { name: file.name, original: false }));
             void (byId ? api.attachmentImage(file.id).then((src: string) => lightbox(src, file.name, { name: file.name, original: true })) : Promise.reject())
               .catch(preview)
-              .catch(() => lightbox(file.thumbnail, file.name, { name: file.name, original: false }));
+              .catch(() => lightbox(thumbnail, file.name, { name: file.name, original: false }));
           };
           img.onclick = (e) => {
             e.stopPropagation();
@@ -1172,7 +1189,7 @@ function event(e: any) {
       if (method === 'item/started' || method === 'item/completed') {
         if (method === 'item/started') activityState.update(p.item);
         activity(p.item, method === 'item/completed');
-        if (busy && !requests.size)
+        if (!readingOlder && busy && !requests.size)
           state(
             p.item.type === 'webSearch' ? 'searching' : 'working',
             p.item.type === 'webSearch'
@@ -1215,9 +1232,11 @@ function event(e: any) {
         for (const node of feed.querySelectorAll<HTMLElement>('.image-generating'))
           if (p.turn?.status === 'interrupted') showFailed(node, 'Görsel oluşturma durduruldu.', 'cancelled');
           else showFailed(node, 'Görsel oluşturma sona erdi.');
-        busy = false;
-        for (const id of requests.keys()) removeRequest(id);
-        controls();
+        if (!readingOlder) {
+          busy = false;
+          for (const id of requests.keys()) removeRequest(id);
+          controls();
+        }
         const status = p.turn.status;
         // a step that never reported its end is closed with the turn, not left "running"
         steps.finish(status);
@@ -1228,7 +1247,7 @@ function event(e: any) {
           row(t('Yanıt alınamadı:') + ' ' + String(p.turn.error?.message || t('Codex işi tamamlayamadı.')).slice(0, 400));
           // v0.9.16: an old chat being drawn again says nothing about now; a limit look comes from
           // quota.limitError, for the AI that gave this answer only
-          if (replaying) state('idle', 'Hazırım.');
+          if (replaying) { if (!readingOlder) state('idle', 'Hazırım.'); }
           else {
             // (a limit of another AI than the selected one leaves Charles ready, not "thinking")
             if (quota.limitError(turnModel || model.value, p.turn.error?.message || '')) state('idle', 'Hazırım.');
@@ -1236,11 +1255,11 @@ function event(e: any) {
             notice(p.turn.error?.message || 'Codex işi tamamlayamadı.');
           }
         } else if (status === 'interrupted') {
-          state('idle', 'İş durduruldu');
+          if (!readingOlder) state('idle', 'İş durduruldu');
           // v1.0.0: a turn that could change no files (EVREN, a CLI in chat mode) says only that the
           // answer stopped; an old chat drawn again keeps the full sentence (its model is not known)
           row(replaying ? stoppedText('', 'project') : stoppedText(turnModel || model.value, turnMode || mode.value));
-        } else if (replaying) state('idle', 'Hazırım.');
+        } else if (replaying) { if (!readingOlder) state('idle', 'Hazırım.'); }
         else {
           quota.answered(turnModel || model.value);
           state('finished', 'Tamamlandı');
@@ -1270,58 +1289,134 @@ function event(e: any) {
   }
 }
 api.onEvent(event);
-const TAIL_MESSAGES = 20;
+let readingOlder = false;
 let roomToken = 0;
 let queueTurn = 0;
 let lastTurnStatus = '';
-/** Where the last TAIL_MESSAGES user messages begin; 0 when there are no more than that. */
-function tailStart(events: any[]) {
-  let users = 0;
-  for (let i = events.length - 1; i >= 0; i--) if (events[i].type === 'history-user' && ++users === TAIL_MESSAGES) return i;
-  return 0;
+// A historical slice owns no references to the running turn or to previous slices.
+function renderSlice(page:any, anchor:HTMLElement) {
+  let nodes:HTMLElement[] = [];
+  const keep = document.createDocumentFragment();
+  keep.append(...Array.from(feed.childNodes));
+  const ordinal = userOrdinal, model = historyModel, at = historyAt, live = messages;
+  const group = steps.hold();
+  steps.next();
+  messages = new Map();
+  userOrdinal = page.ordinal;
+  historyModel = page.model || roomModel;
+  historyAt = page.at || 0;
+  readingOlder = replaying = true;
+  try {
+    for (const e of page.events) event(e);
+  } finally {
+    readingOlder = replaying = false;
+    messages = live;
+    historyModel = model;
+    historyAt = at;
+    steps.restore(group);
+    userOrdinal = ordinal;
+    nodes = Array.from(feed.children) as HTMLElement[];
+    feed.append(keep);
+    anchor.before(...nodes);
+    anchor.remove();
+  }
+  return nodes;
 }
-const countUsers = (events: any[], end: number) => {
-  let n = 0;
-  for (let i = 0; i < end; i++) if (events[i].type === 'history-user') n++;
-  return n;
-};
-/** The "older messages" row at the top of a long chat; they are drawn when it comes into view. */
-function olderMessages(head: any[], token: number) {
+// Keep the live tail intact. Replace distant history pages with height-preserving
+// placeholders and fetch the same range again as the reader scrolls back.
+type Slice = { id:string; before:number; token:number; nodes:HTMLElement[] };
+const slices = new Set<Slice>();
+const restorePages = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    const gap = entry.target as HTMLButtonElement;
+    restorePages.unobserve(gap);
+    gap.click();
+  }
+}, {root:feed,rootMargin:'1200px'});
+let olderObserver:IntersectionObserver | undefined;
+function resetSlices() {
+  olderObserver?.disconnect();
+  slices.clear();
+  previewObserver.disconnect();
+  restorePages.disconnect();
+}
+function rememberSlice(id:string,before:number,token:number,nodes:HTMLElement[]) {
+  if (!nodes.length) return;
+  slices.add({id,before,token,nodes});
+  requestAnimationFrame(trimSlices);
+}
+// The placeholder must not retain the nodes it replaces through its click handler.
+function pageGap(id:string,before:number,token:number,height:number) {
+    const gap = document.createElement('button');
+    gap.type = 'button';
+    gap.className = 'older-messages';
+    gap.style.cssText = 'display:block;flex:none;width:100%;margin:0;padding:0;border:0;height:'+height+'px';
+    gap.textContent = 'Daha eski mesajlar';
+    gap.onclick = async () => {
+      if (gap.disabled || token !== roomToken || !gap.isConnected) return;
+      gap.disabled = true;
+      try {
+        const page = await api.historyPage(id,before);
+        if (token !== roomToken || !gap.isConnected) return;
+        keepPlace(feed,() => rememberSlice(id,before,token,renderSlice(page,gap)));
+      } catch { gap.disabled = false; }
+    };
+    return gap;
+}
+function trimSlices() {
+  if (slices.size <= 3 || !feed.clientHeight) return;
+  const view = feed.getBoundingClientRect();
+  for (const slice of slices) {
+    const {nodes,id,before,token} = slice;
+    const first = nodes[0], last = nodes[nodes.length-1];
+    if (token !== roomToken || !first.isConnected) { slices.delete(slice); continue; }
+    const top = first.getBoundingClientRect().top, bottom = last.getBoundingClientRect().bottom;
+    if ((bottom > view.top-1800 && top < view.bottom+1800) || bottom <= top ||
+      nodes.some(n => n.contains(document.activeElement) || n.querySelector('textarea, [contenteditable=true]'))) continue;
+    const gap = pageGap(id,before,token,bottom-top);
+    keepPlace(feed,() => {
+      first.before(gap);
+      for (const n of nodes) {
+        for (const img of n.querySelectorAll('img[data-thumb]')) previewObserver.unobserve(img);
+        n.remove();
+      }
+    });
+    restorePages.observe(gap);
+    slices.delete(slice);
+    if (slices.size <= 3) break;
+  }
+}
+let trimTimer = 0;
+feed.addEventListener('scroll',() => {
+  if (slices.size <= 3) return;
+  window.clearTimeout(trimTimer);
+  trimTimer = window.setTimeout(trimSlices,150);
+},{passive:true});
+function olderMessages(id:string, before:number, token:number) {
   const more = document.createElement('button');
   more.type = 'button';
   more.className = 'older-messages';
   more.textContent = 'Daha eski mesajlar';
   feed.prepend(more);
-  const draw = () => {
+  const draw = async () => {
+    if (token !== roomToken || !more.isConnected || more.disabled) return;
     observer.disconnect();
-    if (token !== roomToken || !more.isConnected) return;
-    more.remove();
-    // v0.9.22: a page at a time; the whole rest of a very long chat at once froze the list too
-    const cut = tailStart(head);
-    const page = cut ? head.slice(cut) : head;
-    // v0.9.27: the reader stays on the message they were at (chat/follow.ts). The place used to
-    // be measured after the list had been emptied, which sent them to the end of the chat.
-    keepPlace(feed, () => {
-      // the drawn messages step aside while the older ones are added in front of them
-      const keep = document.createDocumentFragment();
-      keep.append(...Array.from(feed.childNodes));
-      const ordinal = userOrdinal;
-      const group = steps.hold();
-      steps.next();
-      userOrdinal = countUsers(head, cut);
-      historyModel = roomModel;
-      historyAt = 0;
-      replaying = true;
-      try {
-        for (const e of page) event(e);
-      } finally {
-        replaying = false;
-        steps.restore(group);
-        userOrdinal = ordinal;
-        feed.append(keep);
+    more.disabled = true;
+    try {
+      const page = await api.historyPage(id,before);
+      if (token !== roomToken || !more.isConnected) return;
+      keepPlace(feed, () => {
+        const nodes = renderSlice(page,more);
+        rememberSlice(id,before,token,nodes);
+        if (page.before) olderMessages(id,page.before,token);
+      });
+    } catch (err:any) {
+      if (token === roomToken && more.isConnected) {
+        more.disabled = false;
+        notice(err.message);
       }
-      if (cut) olderMessages(head.slice(0, cut), token);
-    });
+    }
   };
   more.onclick = draw;
   // v0.9.10: only when you scrolled up to it. Moving the chat between the app window and the
@@ -1338,12 +1433,14 @@ function olderMessages(head: any[], token: number) {
       // re-laid passed the top for an instant and the older messages were drawn unasked
       window.setTimeout(() => readerAtTop(feed, more.offsetHeight + 8) && draw(), 60);
   }, { root: feed });
+  olderObserver = observer;
   // only once the latest messages are on screen (the list opens scrolled to the bottom)
   window.setTimeout(() => token === roomToken && more.isConnected && observer.observe(more), 600);
 }
 async function switchRoom(r: any) {
   document.dispatchEvent(new CustomEvent('charles-conversation-reset', { detail: { busy: !!r.busy } }));
   const token = ++roomToken;
+  resetSlices();
   steer.switchTo(r.id || r.active || '');
   dispatching = false;
   sendingFiles = [];
@@ -1369,22 +1466,19 @@ async function switchRoom(r: any) {
   ready = false;
   signedIn = false;
   busy = r.busy;
-  // v0.9.6: a long chat used to be rebuilt in one go (markdown, code highlighting and formulas
-  // for every message), which froze the panel for a second or more. Only the latest messages
-  // are drawn at once; older ones come when the list is scrolled to the top.
-  const events: any[] = r.events || [];
-  turnModel = roomModel = historyModel = r.model || 'gpt';
-  historyAt = 0;
-  const cut = r.busy ? 0 : tailStart(events);
-  userOrdinal = countUsers(events, cut);
+  const page = r.historyPage;
+  turnModel = roomModel = r.model || 'gpt';
+  historyModel = page?.model || roomModel;
+  historyAt = page?.at || 0;
+  userOrdinal = page?.ordinal || 0;
   replaying = true;
   try {
-    for (const e of cut ? events.slice(cut) : events) event(e);
+    for (const e of r.events || []) event(e);
   } finally {
     replaying = false;
   }
   stickToBottom(feed, true);
-  if (cut) olderMessages(events.slice(0, cut), token);
+  if (page?.before) olderMessages(r.id,page.before,token);
   for (const q of r.requests) requestCard(q);
   busy = r.busy;
   if (!busy) steer.restoreDraft();
@@ -1640,6 +1734,7 @@ $('folder').onclick = () =>
     controls();
   });
 function clearConversation() {
+  resetSlices();
   document.dispatchEvent(new CustomEvent('charles-conversation-reset'));
   void voice.stop();
   userOrdinal = 0;

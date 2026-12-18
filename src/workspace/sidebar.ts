@@ -16,8 +16,8 @@ type Room = {
   busy?: boolean;
   search?: string;
 };
-type Folder = { id: string; name: string; parentId: string | null };
-type Project = { id: string; name: string; instructions?: string };
+type Folder = { count?:number; id: string; name: string; parentId: string | null };
+type Project = { count?:number; id: string; name: string; instructions?: string };
 
 export type SidebarDeps = {
   api: any;
@@ -35,6 +35,7 @@ export function workspaceSidebar(d: SidebarDeps) {
     projects: [],
     rooms: [],
   };
+  let activeRoom:Room | null = null;
   const openFolders = new Set<string>();
   let hits: Set<string> | null = null;
   let searchTimer = 0;
@@ -109,12 +110,23 @@ export function workspaceSidebar(d: SidebarDeps) {
       await refresh();
     });
   }
-  async function refresh() {
+  async function refresh():Promise<void> {
     const n = ++seq;
-    const v = await api.foldersRead();
+    const folders = [...openFolders].filter(id => {
+      if (!projectsOpen) return false;
+      let parent = state.folders.find(f=>f.id===id)?.parentId;
+      while (parent) {
+        if (!openFolders.has(parent)) return false;
+        parent = state.folders.find(f=>f.id===parent)?.parentId;
+      }
+      return true;
+    });
+    const v = await api.foldersRead({folders,projects:projListOpen ? [...openProjects] : [],
+      search:!!search.value.trim(),hits:hits ? [...hits] : []});
     if (n !== seq) return;
     state = { folders: v.folders || [], projects: v.projects || [], rooms: v.rooms || [] };
-    const active = state.rooms.find((r) => r.active);
+    const active = activeRoom = v.activeRoom || state.rooms.find((r) => r.active) || null;
+    const wasOpen = autoOpened;
     if (active?.projectId && !autoOpened) {
       autoOpened = true;
       openProjects.add(active.projectId);
@@ -127,13 +139,13 @@ export function workspaceSidebar(d: SidebarDeps) {
         f = state.folders.find((x) => x.id === f!.parentId);
       }
     }
+    if (!wasOpen && autoOpened) return refresh();
     paint();
     d.refreshed?.();
   }
   const edit = async (value: any) => {
-    const v = await api.foldersEdit(value);
-    state = { folders: v.folders || [], projects: v.projects || [], rooms: v.rooms || [] };
-    paint();
+    await api.foldersEdit(value);
+    await refresh();
   };
 
   function closeMenu() {
@@ -227,7 +239,7 @@ export function workspaceSidebar(d: SidebarDeps) {
               p.name,
               () =>
                 edit({ action: 'move-chat-project', roomId: r.id, projectId: p.id }).then(() =>
-                  openProjects.add(p.id),
+                  { openProjects.add(p.id); return refresh(); },
                 ),
             ] as [string, string, () => any],
         ),
@@ -327,7 +339,7 @@ export function workspaceSidebar(d: SidebarDeps) {
         void run(async () => {
           await edit({ action: 'move-chat-project', roomId: data.id, projectId: p.id });
           openProjects.add(p.id);
-          paint();
+          await refresh();
         });
     };
     const b = el(
@@ -340,11 +352,11 @@ export function workspaceSidebar(d: SidebarDeps) {
     b.title = p.name;
     const pname = el('span', 'ws-row-name', p.name);
     pname.translate = false;
-    b.append(pname);
+    b.append(pname,el('small','ws-folder-count',String(p.count ?? 0)));
     b.onclick = () => {
       if (openProjects.has(p.id)) openProjects.delete(p.id);
       else openProjects.add(p.id);
-      paint();
+      void run(refresh);
     };
     const add = iconButton(
       'compose',
@@ -478,11 +490,11 @@ export function workspaceSidebar(d: SidebarDeps) {
     b.title = f.name;
     const fname = el('span', 'ws-row-name', f.name);
     fname.translate = false;
-    b.append(fname);
+    b.append(fname,el('small','ws-folder-count',String(f.count ?? 0)));
     b.onclick = () => {
       if (openFolders.has(f.id)) openFolders.delete(f.id);
       else openFolders.add(f.id);
-      paint();
+      void run(refresh);
     };
     const more = iconButton('dots', f.name + ' · işlemler', () =>
       popup(more, [
@@ -523,13 +535,13 @@ export function workspaceSidebar(d: SidebarDeps) {
     const q = search.value.trim();
     hits = null;
     paint();
-    if (!q) return;
+    if (!q) { void run(refresh); return; }
     searchTimer = window.setTimeout(async () => {
       try {
         const ids = await api.historySearch(q);
         if (n !== searchSeq) return;
         hits = new Set(ids);
-        paint();
+        await refresh();
       } catch (e) {
         if (n === searchSeq) d.notice((e as Error).message);
       }
@@ -559,7 +571,7 @@ export function workspaceSidebar(d: SidebarDeps) {
     ptoggle.setAttribute('aria-expanded', String(projListOpen));
     ptoggle.onclick = () => {
       projListOpen = !projListOpen;
-      paint();
+      void run(refresh);
     };
     prh.append(ptoggle, iconButton('plus', 'Yeni proje', () => newProject(), 'ws-icon ws-add'));
     tree.append(prh);
@@ -581,7 +593,7 @@ export function workspaceSidebar(d: SidebarDeps) {
     toggle.setAttribute('aria-expanded', String(projectsOpen));
     toggle.onclick = () => {
       projectsOpen = !projectsOpen;
-      paint();
+      void run(refresh);
     };
     ph.append(toggle, iconButton('folder', 'Yeni klasör', () => newFolder(null), 'ws-icon ws-add'));
     tree.append(ph);
@@ -612,7 +624,7 @@ export function workspaceSidebar(d: SidebarDeps) {
 
   /** The active chat and its folder path, for the chat header. */
   function active() {
-    const r = state.rooms.find((x) => x.active) || null;
+    const r = activeRoom;
     const path: string[] = [];
     let f = r?.folderId ? state.folders.find((x) => x.id === r.folderId) : undefined;
     while (f) {

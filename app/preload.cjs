@@ -288,7 +288,8 @@ contextBridge.exposeInMainWorld('charles', {
   profileSave: (items) => invoke('profile-save', items),
   personalEdit: (action, args) => invoke('personal-edit', { action, args }),
   historyManage: (args) => invoke('history-manage', args),
-  foldersRead: () => invoke('folders-read'),
+  foldersRead: scope => invoke('folders-read',scope),
+  sessionNeighbor: direction => invoke('session-neighbor',direction),
   foldersEdit: (args) => invoke('folders-edit', args),
   foldersClassify: () => invoke('folders-classify'),
   onFoldersChanged: (fn) => ipcRenderer.on('folders-changed', () => fn()),
@@ -418,6 +419,7 @@ contextBridge.exposeInMainWorld('charles', {
   modulesDev: (value) => invoke('modules-dev', value),
   // v0.8.8: Slime for modules
   modulesLook: () => invoke('modules-look'),
+  historyPage: (id,before) => invoke('history-page', id,before),
   historySearch: (q) => invoke('history-search', q),
   historyImage: (name, thumbnail = false) => invoke('history-image', name, thumbnail),
   // v1.1.0: a chat out to a .charles-chat file and back in (app/ai/chat-transfer.cjs)

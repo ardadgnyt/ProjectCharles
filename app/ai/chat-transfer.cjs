@@ -42,6 +42,24 @@ function imageNames(events) {
   return [...names];
 }
 
+// Preserve the portable v1 format. Internal filenames are never accepted from
+// imported attachments, and only the exported room needs the actual image bytes.
+function inlineThumbnails(events, dir) {
+  if (!dir) return events;
+  return events.map(e => {
+    if (e.type !== 'history-user' || !Array.isArray(e.attachments)) return e;
+    return {...e, attachments:e.attachments.map(a => {
+      const m = typeof a?.thumbnailFile === 'string' && IMAGE_NAME.exec(a.thumbnailFile);
+      if (!m) return a;
+      const {thumbnailFile,...rest} = a;
+      try {
+        const mime = m[1] === 'jpg' ? 'jpeg' : m[1];
+        return {...rest,thumbnail:'data:image/'+mime+';base64,'+fs.readFileSync(path.join(dir,thumbnailFile)).toString('base64')};
+      } catch { return rest; }
+    })};
+  });
+}
+
 /** The export of one chat: { format, version, app, exportedAt, chat, images }. */
 function exportChat(room, { events, imageDir, appVersion = '' }) {
   if (!room) throw Error('Sohbet bulunamadı.');
@@ -60,7 +78,7 @@ function exportChat(room, { events, imageDir, appVersion = '' }) {
       name: room.name,
       model: room.model || null,
       updatedAt: room.updatedAt || Date.now(),
-      events,
+      events:inlineThumbnails(events,imageDir),
     },
     images,
   };
@@ -180,4 +198,4 @@ function importChat(sessions, raw) {
   return room.id;
 }
 
-module.exports = { FORMAT, VERSION, EXTENSION, MAX_FILE_BYTES, fileName, imageNames, exportChat, importChat, cleanEvents };
+module.exports = { inlineThumbnails, FORMAT, VERSION, EXTENSION, MAX_FILE_BYTES, fileName, imageNames, exportChat, importChat, cleanEvents };

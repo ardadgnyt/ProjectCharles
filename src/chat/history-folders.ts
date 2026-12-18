@@ -42,15 +42,16 @@ export function historyFolders(
   };
   async function refresh() {
     const seq = ++request;
-    const value = await api.foldersRead();
+    const value = await api.foldersRead({island:true,current,folders:current?[current]:[],
+      search:!!search.value.trim(),hits:hits ? [...hits] : []});
     if (seq !== request) return;
     state = value;
-    if (current && !state.folders.some((f: any) => f.id === current)) current = null;
+    if (current && !state.folders.some((f: any) => f.id === current)) { current = null; await refresh(); return; }
     paint();
   }
   async function edit(value: any) {
-    state = await api.foldersEdit(value);
-    paint();
+    await api.foldersEdit(value);
+    await refresh();
   }
   function editor(container: HTMLElement, value: string, save: (name: string) => Promise<void>) {
     const input = document.createElement('input');
@@ -155,7 +156,7 @@ export function historyFolders(
     classify.textContent = 'Sınıflandırılıyor…';
     try {
       const r = await api.foldersClassify();
-      state = r.state;
+      await refresh();
       notice(r.message);
     } finally {
       classify.disabled = false;
@@ -217,7 +218,7 @@ export function historyFolders(
     breadcrumbs.replaceChildren();
     const root = button('Sohbetler', async () => {
       current = null;
-      paint();
+      await refresh();
     });
     drop(root, null);
     breadcrumbs.append(root);
@@ -230,7 +231,7 @@ export function historyFolders(
     for (const f of chain) {
       const b = button(f.name, async () => {
         current = f.id;
-        paint();
+        await refresh();
       });
       drop(b, f.id);
       breadcrumbs.append(document.createTextNode(' / '), b);
@@ -250,7 +251,10 @@ export function historyFolders(
       const enter = button('', async () => {
         current = f.id;
         search.value = '';
-        paint();
+        hits = null;
+        ++seq;
+        window.clearTimeout(timer);
+        await refresh();
       }, f.name);
       enter.className = 'folder-open';
       const icon = document.createElement('span');
@@ -263,7 +267,7 @@ export function historyFolders(
       enter.append(icon, name);
       const count = document.createElement('small');
       count.className = 'folder-count';
-      count.textContent = String(state.rooms.filter((r: any) => r.folderId === f.id).length);
+      count.textContent = String(f.count ?? 0);
       enter.append(count);
       const actions = document.createElement('div');
       actions.className = 'utility-actions';
@@ -370,30 +374,33 @@ export function historyFolders(
     }
   }
   search.oninput = () => {
-    paint();
     window.clearTimeout(timer);
-    const q = search.value.trim();
-    if (!q) {
-      hits = null;
-      return;
-    }
+    const q = search.value.trim(), n = ++seq;
+    hits = null;
+    if (!q) { void run(refresh); return; }
     timer = window.setTimeout(async () => {
-      const n = ++seq;
       try {
         const ids = await api.historySearch(q);
         if (n === seq) hits = new Set(ids);
-      } catch {
-        hits = new Set();
-      }
-      if (n === seq) paint();
-    }, 160);
+      } catch { if (n === seq) hits = new Set(); }
+      if (n === seq) void run(refresh);
+    },160);
   };
-  api.onFoldersChanged(() => void run(refresh));
+  const panel = document.getElementById('sessions-panel') as HTMLDialogElement;
+  const updateOpen = () => { if (panel.open) void run(refresh); };
+  panel.addEventListener('close', () => {
+    ++request; ++seq; window.clearTimeout(timer);
+    state.rooms = [];
+    hits = null;
+    search.value = '';
+    list.replaceChildren();
+  });
+  api.onFoldersChanged(updateOpen);
   new MutationObserver(() => {
     if (document.getElementById('sessions-panel')!.hasAttribute('open')) void run(refresh);
   }).observe(document.getElementById('sessions-panel')!, {
     attributes: true,
     attributeFilter: ['open'],
   });
-  return () => void run(refresh);
+  return updateOpen;
 }

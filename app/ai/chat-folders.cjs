@@ -4,14 +4,25 @@ class ChatFolders {
   constructor(sessions) {
     this.sessions = sessions;
   }
-  state() {
-    return {
-      folders: this.sessions.folders,
-      projects: this.sessions.projects || [],
-      activeId: this.sessions.active,
-      auto: this.sessions.autoFolders,
-      rooms: this.sessions.list(),
-    };
+  state(scope) {
+    const s = this.sessions;
+    const rooms = s.list();
+    if (!scope) return { folders:s.folders,projects:s.projects || [],activeId:s.active,auto:s.autoFolders,rooms };
+    const selected = key => new Set(Array.isArray(scope[key]) ? scope[key] : []);
+    const folders = selected('folders'), projects = selected('projects'), hits = selected('hits');
+    const counts = new Map(), parent = new Map(s.folders.map(f => [f.id,f.parentId]));
+    const add = id => counts.set(id,(counts.get(id)||0)+1);
+    const visible = rooms.filter(r => {
+      if (r.projectId) add(r.projectId);
+      for (let id=r.folderId,depth=0; id && depth++<=parent.size; id=parent.get(id)) add(id);
+      if (scope.search) return hits.has(r.id);
+      if (r.projectId) return scope.island ? !scope.current : projects.has(r.projectId);
+      if (r.folderId) return folders.has(r.folderId);
+      return !scope.current;
+    });
+    return {folders:s.folders.map(f => ({...f,count:counts.get(f.id)||0})),
+      projects:(s.projects||[]).map(p => ({...p,count:counts.get(p.id)||0})),
+      activeId:s.active,activeRoom:rooms.find(r=>r.active),auto:s.autoFolders,rooms:visible};
   }
   edit(args = {}) {
     // v0.8.8: projects (app/ai/chat-projects.cjs)

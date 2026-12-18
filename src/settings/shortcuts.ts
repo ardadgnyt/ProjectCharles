@@ -1,3 +1,4 @@
+import { roomActions } from '../workspace/bridge';
 import { weeklySummaryUI } from './weekly-summary';
 import { pushToTalk } from './push-to-talk';
 import { keyName, MODIFIER_KEYS } from './key-names';
@@ -187,12 +188,9 @@ export function shortcutsUI(api: any, notice: (s: string) => void) {
       document.querySelector<HTMLButtonElement>('[data-category=look]')!.click();
       document.querySelector('#wardrobe')?.scrollIntoView({ block: 'center' });
     } else if (id === 'next' || id === 'previous') {
-      const s = $('sessions') as HTMLSelectElement;
-      if (s.options.length) {
-        s.selectedIndex =
-          (s.selectedIndex + (id === 'next' ? 1 : -1) + s.options.length) % s.options.length;
-        s.dispatchEvent(new Event('change'));
-      }
+      void api.sessionNeighbor(id).then((target:string | null) => {
+        if (target) return roomActions().open(target);
+      }).catch((err:Error) => notice(err.message));
     } else if (id === 'terminal') {
       const items = document.querySelectorAll<HTMLElement>('#feed .step[data-type=commandExecution]');
       const last = items[items.length - 1];

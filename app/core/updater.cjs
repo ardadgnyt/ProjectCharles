@@ -27,7 +27,7 @@ const PAGE_LATEST = `${PAGE}/releases/latest`;
 const HOSTS = /^(github\.com|api\.github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|github-releases\.githubusercontent\.com)$/i;
 const LIMITS = { zipBytes: 400 * 1024 * 1024, unpackedBytes: 1536 * 1024 * 1024, files: 40000, notes: 20000 };
 // never written by an update, even if a zip contains them
-const PROTECTED_TOP = new Set(['_update', '.git', 'charles-install.json', 'charles-creator.json', '.env', 'companion.json', 'personal.json', 'charles-history.json', 'preferences.json']);
+const PROTECTED_TOP = new Set(['_update', '.git', 'charles-install.json', 'charles-creator.json', '.env', 'companion.json', 'personal.json', 'charles-history.json', 'charles-history.sqlite', 'history-images', 'preferences.json']);
 const ASSET = /^charles-update-(.+)\.zip$/i;
 
 class UpdateError extends Error {

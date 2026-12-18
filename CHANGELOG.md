@@ -4,6 +4,15 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.6 Stable — December 18, 2026
+
+- Both the installer and the update migrate each Windows profile's chat history to SQLite on first launch. The original JSON stays on disk as a backup.
+- Opening the chat list loads room details only. New messages and completed steps are saved incrementally.
+- Attachment thumbnails are stored once in the local image folder and loaded near the viewport. Exported chats still include their previews.
+- Editing a message shares earlier events between versions. Deleting one version preserves the other.
+- Recent chats lists only unfiled conversations. Opening a folder loads its chats on demand. Search also finds chats inside collapsed folders.
+- Long chats load in pages. Scrolling back retrieves older messages with their original edit positions.
+
 ## v1.1.5 Stable — December 18, 2026
 
 - Panel windows use native Windows dragging so Snap layouts appear when dragging to the top edge.

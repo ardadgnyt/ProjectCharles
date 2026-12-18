@@ -1644,3 +1644,12 @@ body.workspace #workspace .sa-typing i {background:var(--agent-tint);width:5px;h
 body.workspace #workspace .sa-typing i:nth-child(2) {animation-delay:.16s}
 body.workspace #workspace .sa-typing i:nth-child(3) {animation-delay:.32s}
 @keyframes sa-wait {0%,100%{opacity:.35}50%{opacity:1;transform:translateY(-2px)}}
+
+body.workspace #workspace .ws-folder-count {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline: 5px;
+  font-size: var(--fs-i2);
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
+}

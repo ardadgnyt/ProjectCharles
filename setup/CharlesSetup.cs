@@ -27,8 +27,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Charles")]
 [assembly: AssemblyCompany("HzPederPan")]
 [assembly: AssemblyDescription("Charles Setup")]
-[assembly: AssemblyVersion("1.1.5.0")]
-[assembly: AssemblyFileVersion("1.1.5.0")]
+[assembly: AssemblyVersion("1.1.6.0")]
+[assembly: AssemblyFileVersion("1.1.6.0")]
 
 namespace CharlesSetup {
 
@@ -174,7 +174,7 @@ static class Engine {
   public static int MaxTarget = 100;
   // A setup never replaces these, even if a package contains them (the same list as app/core/updater.cjs).
   static readonly HashSet<string> Protected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-    "_setup", "_update", ".git", "charles-install.json", "charles-creator.json", ".env", "companion.json", "personal.json", "charles-history.json", "preferences.json"
+    "_setup", "_update", ".git", "charles-install.json", "charles-creator.json", ".env", "companion.json", "personal.json", "charles-history.json", "charles-history.sqlite", "history-images", "preferences.json"
   };
   // What an uninstall removes: the app's own top-level folders and files, and nothing else in the folder.
   static readonly string[] OwnFolders = { "app", "dist", "public", "src", "test", "docs", "setup", "scripts", "licenses", "node_modules", "models", "tools", "quickshare-tools", "download-tools", "_update", "_setup" };

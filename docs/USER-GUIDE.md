@@ -1,6 +1,6 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.5 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.6 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 
@@ -199,6 +199,12 @@ never replaces a file that is already there. Esc or a click outside the picture 
 
 **Quota notices.** When an AI's quota runs low, Charles says so once and offers another connected
 AI. If Claude's hourly and weekly quotas run low at the same time, both are named in one notice.
+
+The first launch after installation or update converts this Windows user's local chat history to
+SQLite. The old JSON stays as a backup. New messages are stored in the database. Thumbnails are
+stored separately and shared between edits. Use chat export to move a conversation with its pictures.
+Scroll up to retrieve earlier pages of a long chat. In the workspace, Recent chats shows
+unfiled conversations. Open a folder to load its chats or search across all folders.
 
 Past chats are listed in **History** (the list button at the top left). Its header is one row:
 search, new chat, new folder and an **Edit** menu with **Edit with AI** (Charles sorts your chats

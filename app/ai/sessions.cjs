@@ -1,5 +1,5 @@
 // Chat rooms and history: persistence, edits/branches, search, one Agent per room.
-const { readStore, writeStore, recoverNonEmpty } = require('../core/store.cjs');
+const { readStore, recoverNonEmpty } = require('../core/store.cjs');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs'),
   path = require('node:path');
@@ -9,35 +9,7 @@ const MAIL_DATA = /\n\nCharles kullanıcının bağlı [\s\S]*<\/mail_verisi>\s*
 function cleanUserText(text) {
   return typeof text === 'string' ? text.replace(MAIL_DATA, '') : text;
 }
-/** Async version of writeStore: <file>.tmp-a → keep the last good copy as .bak → rename. */
-async function writeAsync(file, text, cancelled) {
-  const fsp = fs.promises;
-  await fsp.mkdir(path.dirname(file), { recursive: true });
-  const tmp = file + '.tmp-a';
-  const h = await fsp.open(tmp, 'w');
-  try {
-    await h.writeFile(text, 'utf8');
-    await h.sync();
-  } finally {
-    await h.close();
-  }
-  if (cancelled()) {
-    await fsp.rm(tmp, { force: true });
-    return;
-  }
-  const rename = async (a, b) => {
-    for (let i = 0; ; i++) {
-      try {
-        return await fsp.rename(a, b);
-      } catch (e) {
-        if (i >= 4 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
-        await new Promise((r) => setTimeout(r, 40 * (i + 1)));
-      }
-    }
-  };
-  if (fs.existsSync(file)) await rename(file, file + '.bak');
-  await rename(tmp, file);
-}
+const {HistoryDB, fold, message} = require('./history-db.cjs');
 // v0.8.9: what history keeps of an event. A user's history file had grown to ~50 MB: every GPT
 // turn stored the full prompt again (the "userMessage" item, which carries the whole chat context
 // Charles adds), generated pictures stayed inside as base64, and long command outputs were kept
@@ -67,18 +39,33 @@ function storeImage(dir, result) {
   try {
     const m = /^data:image\/(png|jpeg|webp|gif);base64,/.exec(result);
     const data = Buffer.from(m ? result.slice(m[0].length) : result, 'base64');
-    if (data.length < 100) return null;
+    if (!data.length || (!m && data.length < 100)) return null;
     const ext = m ? (m[1] === 'jpeg' ? 'jpg' : m[1]) : 'png';
     const name = require('node:crypto').createHash('sha1').update(data).digest('hex') + '.' + ext;
     const file = path.join(dir, name);
     if (!fs.existsSync(file)) {
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(file, data);
+      const tmp = file + '.' + require('node:crypto').randomUUID() + '.tmp';
+      try {
+        fs.writeFileSync(tmp, data, {flush:true});
+        fs.renameSync(tmp, file);
+      } finally { fs.rmSync(tmp, {force:true}); }
     }
     return name;
   } catch {
     return null;
   }
+}
+// Keep the original thumbnail bytes, including animated GIFs. A failed write must
+// never replace a usable inline image with a broken reference.
+function separateThumbnail(e, dir) {
+  if (!dir || e.type !== 'history-user' || !Array.isArray(e.attachments)) return e;
+  return {...e, attachments:e.attachments.map(a => {
+    if (typeof a?.thumbnail !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(a.thumbnail)) return a;
+    const {thumbnail,...rest} = a;
+    const thumbnailFile = storeImage(dir, thumbnail);
+    return thumbnailFile ? {...rest, thumbnailFile} : a;
+  })};
 }
 function savedEvents(events, { imageDir = null } = {}) {
   return events
@@ -91,6 +78,7 @@ function savedEvents(events, { imageDir = null } = {}) {
           e.data?.params?.item?.type !== 'userMessage'),
     )
     .map((e) => {
+      if (e.type === 'history-user') return separateThumbnail(e,imageDir);
       if (e.type === 'agent' && e.data.method === 'turn/completed')
         return {
           type: 'agent',
@@ -175,7 +163,7 @@ function contextText(events, { budget = CONTEXT_BUDGET } = {}) {
 // chat look real: every launch kept it and started another one, so the list grew forever.
 // history-user is exactly "the user wrote" here — see the same check in send() and search().
 function hasContent(r) {
-  return r.events.some((e) => e.type === 'history-user');
+  return !!r._log?.users || (r._log?.tail ?? r.events).some((e) => e.type === 'history-user');
 }
 class Sessions extends EventEmitter {
   constructor(root, directory = null) {
@@ -203,10 +191,12 @@ class Sessions extends EventEmitter {
       // showed the old chat's subagents. Ids are now never handed out twice: the counter is
       // saved, and it also starts above every chat id a stored subagent task names.
       this.counter = Math.max(this.counter, require('./subagents.cjs').highestTaskRoomId(directory));
-      const loaded = readStore(this.file, validateHistory);
+      this.history = new HistoryDB(directory);
+      const stored = this.history.load();
+      const loaded = stored ? {value:stored} : readStore(this.file, validateHistory);
       this.recoveryWarning = loaded.warning;
       let j = loaded.value;
-      if (!j || !j.rooms.some(hasContent)) {
+      if (!stored && (!j || !j.rooms.some(hasContent))) {
         const recovered = recoverNonEmpty(
           this.file,
           validateHistory,
@@ -221,8 +211,14 @@ class Sessions extends EventEmitter {
         this.projects = require('./chat-projects.cjs').restoreProjects(j.projects);
         this.autoFolders = j.autoFolders !== false;
         for (const data of j.rooms) {
+          if (this.rooms.has(data.id)) throw Error('Geçmişte yinelenen sohbet kimliği.');
           const r = this.create(data);
           if (!hasContent(r)) this.rooms.delete(r.id);
+        }
+        if (!stored) {
+          // One transaction, including the import marker. Leave the v1.1.5 file untouched.
+          this.active = j.active;
+          this.history.save(this, events => events.map(e => separateThumbnail(e,this.imageDir)), true);
         }
         // an empty chat that was open is not kept: start with a fresh one
         // v1.0.8: whatever the number of chats (there is no limit any more)
@@ -237,7 +233,7 @@ class Sessions extends EventEmitter {
   freshStart() {
     const previous = this.current;
     for (const r of [...this.rooms.values()]) {
-      r.agent.stop();
+      r._agent?.stop();
       if (!hasContent(r)) this.rooms.delete(r.id);
       else r.closed = true;
     }
@@ -254,9 +250,19 @@ class Sessions extends EventEmitter {
   /** v0.9.19: what the in-place editor needs; reading only, nothing changes before Save. */
   editInfo(index) {
     const r = this.current;
-    const users = r.events.filter((e) => e.type === 'history-user');
-    if (!Number.isInteger(index) || !users[index]) throw Error('Mesaj bulunamadı.');
-    return { text: users[index].data, attachments: users[index].attachments || [], later: r.events.length - 1 - r.events.indexOf(users[index]) };
+    const {event,seq} = this.editTarget(index);
+    const attachments = require('./chat-transfer.cjs').inlineThumbnails([event],this.imageDir)[0].attachments || [];
+    return {text:event.data,attachments,later:r._log.n+r._log.tail.length-1-seq};
+  }
+  editTarget(index) {
+    const r = this.current;
+    if (this.history) {
+      this.persist();
+      return this.history.user(r,index);
+    }
+    const event = r.events.filter(e => e.type === 'history-user')[index];
+    if (!Number.isInteger(index) || !event) throw Error('Mesaj bulunamadı.');
+    return {event,seq:r.events.indexOf(event)};
   }
   /** v0.9.19: the edited message was refused: the branch made for it goes, the chat is as it was. */
   undoEdit(fork, from) {
@@ -267,19 +273,17 @@ class Sessions extends EventEmitter {
     r.agent.stop();
     this.rooms.delete(fork);
     this.active = from;
+    old.closed = false;
     this.save();
     return this.snapshot();
   }
   editMessage(index) {
     if (this.busy || this.requests.size) throw Error('Önce çalışan işi durdur.');
     const old = this.current;
-    const indices = old.events
-      .map((e, i) => (e.type === 'history-user' ? i : -1))
-      .filter((i) => i >= 0);
-    const at = indices[index];
-    if (!Number.isInteger(index) || at === undefined) throw Error('Mesaj bulunamadı.');
-    const text = old.events[at].data;
+    const {event,seq:at} = this.editTarget(index);
+    const text = event.data;
     old.branches ||= {};
+    const previousBranch = old.branches[index];
     const group = old.branches[index]?.group || `${old.id}:${index}`;
     old.branches[index] ||= { group, variant: old.id };
     old.closed = true;
@@ -294,14 +298,25 @@ class Sessions extends EventEmitter {
       cwd: old.cwd,
       model: old.model,
       documentContext: old.documentContext,
-      events: JSON.parse(JSON.stringify(savedEvents(old.events.slice(0, at)))),
+      ...(this.history && index > 0
+        ? {stored:{n:at,users:index,fork:old.id}}
+        : {events:index ? savedEvents(old.events.slice(0,at)) : []}),
       branches: Object.fromEntries(
         Object.entries(old.branches).filter(([i]) => Number(i) <= index),
       ),
     });
     r.branches[index] = { group, variant: r.id };
     this.active = r.id;
-    this.save();
+    try {
+      if (this.history) this.persist();
+      else this.save();
+    } catch (error) {
+      this.rooms.delete(r.id);
+      this.active = old.id;
+      old.closed = false;
+      if (!previousBranch) delete old.branches[index];
+      throw error;
+    }
     return { room: { ...this.snapshot(), id: r.id }, text, from: old.id };
   }
   summary(today = false) {
@@ -341,7 +356,7 @@ class Sessions extends EventEmitter {
       '\n\n**Durum:** ' +
       (this.requests.size
         ? 'Yanıt veya onay bekleniyor.'
-        : rooms.some((r) => r.agent.busy)
+        : rooms.some((r) => r._agent?.busy)
           ? 'İş sürüyor.'
           : states.at(-1) === 'failed'
             ? 'Son iş hata verdi; tamamlanmadı.'
@@ -362,7 +377,7 @@ class Sessions extends EventEmitter {
   get requests() {
     return new Map(
       [...this.rooms.values()].flatMap((r) =>
-        [...r.agent.requests].map(([id, v]) => [r.id + ':' + id, v]),
+        [...(r._agent?.requests || [])].map(([id, v]) => [r.id + ':' + id, v]),
       ),
     );
   }
@@ -380,11 +395,6 @@ class Sessions extends EventEmitter {
       mode: data.mode || 'chat',
       model: data.model || null,
       documentContext: !!data.documentContext,
-      events: (data.events || []).map((e) =>
-        e?.type === 'history-user' && MAIL_DATA.test(e.data || '')
-          ? { ...e, data: cleanUserText(e.data) }
-          : e,
-      ),
       updatedAt: data.updatedAt || Date.now(),
       closed: !!data.closed,
       pinned: !!data.pinned,
@@ -397,11 +407,28 @@ class Sessions extends EventEmitter {
       classified: !!data.classified,
       // v1.0.4: made in this run of Charles (not read from the history); never saved
       newThisRun: !data.id,
-      agent: new Agent(this.root, undefined, this.userData),
+      ...(data.unseen?.length ? {unseen:data.unseen} : {}),
     };
-    this.rooms.set(id, r);
+    const log = {n:0,users:0,...data.stored,tail:(data.events || []).map(e =>
+      e?.type === 'history-user' && MAIL_DATA.test(e.data || '') ? {...e,data:cleanUserText(e.data)} : e)};
+    return this.attachRoom(r,log);
+  }
+  // Keep the lazy accessors outside create()'s lexical scope. Its folder checks
+  // capture the legacy room including inline thumbnails during the one-time import.
+  attachRoom(r,log) {
+    Object.defineProperties(r,{
+      _log:{value:log}, _agent:{value:null,writable:true}, _live:{value:[],writable:true},
+      agent:{get:() => r._agent || (r._agent = this.makeAgent(r))},
+      events:{get:() => log.n ? this.history.read(r) : log.tail},
+    });
+    this.rooms.set(r.id,r);
+    return r;
+  }
+  makeAgent(r) {
+    const id = r.id;
+    const agent = new Agent(this.root, undefined, this.userData);
     const seenPictures = new Set();
-    r.agent.on('event', (e) => {
+    agent.on('event', (e) => {
       if (e.type === 'agent' && e.data?.method === 'turn/started') seenPictures.clear();
       if (e.type === 'agent' && e.data?.method === 'item/completed' && this.imageDir) {
         const item = require('./step-images.cjs').capture(e.data.params?.item, {
@@ -414,12 +441,26 @@ class Sessions extends EventEmitter {
       this.emit('telemetry', { room: r, event: e });
       if (e.type === 'agent') {
         e.at = Date.now();
-        r.events.push(e);
+        const method = e.data.method;
+        const position = r._log.n + r._log.tail.length;
+        // Live deltas never become timeline positions. Keep just the unfinished
+        // items for switching back to a running room, then use its final event.
+        if (method === 'turn/completed') r._live = [];
+        else if (method === 'item/completed') {
+          const itemId = e.data.params?.item?.id;
+          if (itemId) r._live = r._live.filter(x => (x.data.params?.itemId || x.data.params?.item?.id) !== itemId);
+        } else if (method === 'turn/started') r._live = [{...e,position}];
+        else if (method === 'item/started' || method === 'turn/plan/updated' || method?.endsWith('/delta') || method?.endsWith('/outputDelta')) {
+          const last = r._live.at(-1);
+          if (method.endsWith('elta') && last?.position === position && last.data.method === method && last.data.params.itemId === e.data.params.itemId) {
+            last.data.params.delta += e.data.params.delta;
+          } else r._live.push({...structuredClone(e),position});
+        }
         if (e.data.method === 'turn/completed' || e.data.method === 'item/completed') {
+          r._log.tail.push(...savedEvents([e],{imageDir:this.imageDir}));
           r.updatedAt = Date.now();
           this.scheduleSave();
         }
-        if (e.data.method === 'turn/completed') r.events = savedEvents(r.events, { imageDir: this.imageDir });
       }
       if (this.active === id) this.emit('event', e);
       else if (e.type === 'request')
@@ -431,9 +472,9 @@ class Sessions extends EventEmitter {
         e.type !== 'agent' ||
         !['item/agentMessage/delta', 'item/commandExecution/outputDelta'].includes(e.data.method)
       )
-        this.emit('event', { type: 'sessions', data: this.list() });
+        this.emit('event', { type: 'sessions', data: this.uiList() });
     });
-    return r;
+    return agent;
   }
   list() {
     return [...this.rooms.values()]
@@ -442,8 +483,8 @@ class Sessions extends EventEmitter {
       .map((r) => ({
         id: r.id,
         name: r.name,
-        busy: r.agent.busy,
-        pending: r.agent.requests.size,
+        busy: !!r._agent?.busy,
+        pending: r._agent?.requests.size || 0,
         active: r.id === this.active,
         closed: r.closed,
         pinned: r.pinned,
@@ -454,98 +495,46 @@ class Sessions extends EventEmitter {
         updatedAt: r.updatedAt,
       }));
   }
-  // v0.8.9: history is written off the main thread's critical path: a short delay batches
-  // bursts, the file is written asynchronously, and flush() writes synchronously on quit.
-  /** v0.8.9: chats whose name or text has `query` (the list no longer carries every chat's
-   *  whole text over IPC on each event). */
+  uiList() {
+    return this.list().filter(r => (!r.folderId && !r.projectId) || r.active || r.busy || r.pending);
+  }
+  textEvents(r) {
+    return this.history ? this.history.read(r,true) : r.events;
+  }
   search(query) {
-    const q = String(query || '').trim().toLocaleLowerCase('tr-TR');
+    const q = fold(query).trim();
     if (!q || q.length > 200) return [];
-    const out = [];
-    for (const r of this.rooms.values()) {
-      if (!hasContent(r)) continue;
-      if (!r.searchCache || r.searchCache.n !== r.events.length)
-        r.searchCache = {
-          n: r.events.length,
-          text: r.events
-            .flatMap((e) =>
-              e.type === 'history-user' || e.type === 'history-local'
-                ? [String(e.data)]
-                : e.type === 'agent' && e.data.method === 'item/completed' && e.data.params.item.type === 'agentMessage'
-                  ? [e.data.params.item.text || '']
-                  : [],
-            )
-            .join(' ')
-            .toLocaleLowerCase('tr-TR'),
-        };
-      if ((r.name + ' ' + r.searchCache.text).toLocaleLowerCase('tr-TR').includes(q)) out.push(r.id);
-    }
-    return out;
+    const hits = this.history?.search(q) || new Set();
+    return [...this.rooms.values()].filter(r => hasContent(r) && (hits.has(r.id) ||
+      fold(r.name).includes(q) || r._log.tail.some(e => fold(message(e)).includes(q)))).map(r => r.id);
   }
   scheduleSave(delay = 1500) {
-    if (this.loading || !this.file) return;
+    if (this.loading || !this.history || this.closed) return;
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.writeSoon(), delay);
+    this.saveTimer = setTimeout(() => this.writeSoon(),delay);
   }
   save() {
-    // in the app: soon and asynchronously; outside Electron (tools, tests): right away
     if (process.versions.electron) this.scheduleSave(200);
-    else if (this.file && !this.loading && !this.closed) {
-      clearTimeout(this.saveTimer);
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      writeStore(this.file, this.data());
-    }
+    else this.persist();
   }
-  data() {
-    const rooms = [...this.rooms.values()].filter(hasContent).map(({ agent, searchCache, newThisRun, held, ...r }) => ({
-      ...r,
-      events: savedEvents(r.events, { imageDir: this.imageDir }),
-    }));
-    // v0.9.6: an empty current chat is not written to disk. Pointing "active" at it anyway
-    // left an id that no longer exists, so every launch fell back to creating another chat.
-    const active = rooms.some((r) => r.id === this.active) ? this.active : rooms[0]?.id ?? null;
-    return {
-      version: 1,
-      active,
-      // v1.0.4: the last id handed out, so a chat that was never saved does not give it away again
-      counter: this.counter,
-      rooms,
-      folders: this.folders,
-      projects: this.projects,
-      autoFolders: this.autoFolders,
-    };
+  persist() {
+    if (!this.history || this.loading || this.closed) return;
+    clearTimeout(this.saveTimer);
+    this.history.save(this,events => savedEvents(events,{imageDir:this.imageDir}));
   }
   writeSoon() {
-    clearTimeout(this.saveTimer);
-    if (!this.file || this.loading || this.closed) return;
-    if (this.writing) {
-      this.dirty = true;
-      return;
-    }
-    let text;
-    try {
-      text = JSON.stringify(this.data());
-    } catch (e) {
-      this.emit('event', { type: 'notice', data: 'Geçmiş kaydedilemedi: ' + e.message });
-      return;
-    }
-    this.writing = writeAsync(this.file, text, () => this.closed)
-      .catch((e) => this.emit('event', { type: 'notice', data: 'Geçmiş kaydedilemedi: ' + e.message }))
-      .finally(() => {
-        this.writing = null;
-        if (this.dirty) {
-          this.dirty = false;
-          this.scheduleSave(300);
-        }
-      });
+    try { this.persist(); }
+    catch (e) { this.emit('event',{type:'notice',data:'Geçmiş kaydedilemedi: '+e.message}); }
   }
-  /** Writes now, synchronously (quitting). Later async writes are dropped. */
   flush() {
-    clearTimeout(this.saveTimer);
-    if (!this.file || this.loading) return;
+    this.persist();
     this.closed = true;
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    writeStore(this.file, this.data());
+    this.history?.close();
+  }
+  page(id,before) {
+    if (id !== this.active || !this.current) throw Error('Sohbet değişti.');
+    const r = this.current;
+    return this.history ? this.history.page(r,before) : HistoryDB.prototype.page(r,before);
   }
   // v1.0.8: no limit on the number of chats (200 refused every new chat: owner's report)
   add() {
@@ -556,6 +545,12 @@ class Sessions extends EventEmitter {
   }
   snapshot() {
     const r = this.current;
+    const page = this.page(r.id);
+    // Interleave incomplete operations without changing durable paging offsets.
+    if (r.agent.busy) for (let i=r._live.length-1;i>=0;i--) {
+      const {position,...event} = r._live[i];
+      page.events.splice(Math.max(0,position-page.before),0,event);
+    }
     return {
       id: r.id,
       cwd: r.cwd,
@@ -565,13 +560,13 @@ class Sessions extends EventEmitter {
       documentContext: r.documentContext,
       // v1.0.4: the subagent tracker shows no task from an earlier run in a chat made in this one
       newThisRun: !!r.newThisRun,
-      // v0.8.9: lighter replay (pictures as files); a running turn is sent as it is
-      events: r.agent.busy ? r.events : savedEvents(r.events, { imageDir: this.imageDir }),
+      events: page.events,
+      historyPage:{before:page.before,ordinal:page.ordinal,model:page.model,at:page.at},
       requests: [...r.agent.requests.values()].map((q) => ({
         ...q,
         item: r.agent.items.get(q.params.itemId) || null,
       })),
-      sessions: this.list(),
+      sessions: this.uiList(),
       branches: Object.fromEntries(
         Object.entries(r.branches || {}).map(([index, link]) => {
           const variants = new Map();
@@ -622,7 +617,7 @@ class Sessions extends EventEmitter {
   // and the model list; the chat's own connection starts with its first message (send()).
   readyAgent() {
     if (this.current.agent.ready) return this.current.agent;
-    for (const r of this.rooms.values()) if (r.agent.ready && r.agent.rpc) return r.agent;
+    for (const r of this.rooms.values()) if (r._agent?.ready && r.agent.rpc) return r.agent;
     return null;
   }
   connect() {
@@ -654,7 +649,7 @@ class Sessions extends EventEmitter {
   /** v1.0.9: true while any chat has an active Codex turn or pending approval. */
   hasBusyAgent() {
     for (const r of this.rooms.values()) {
-      if (r.agent.busy || r.agent.requests.size) return true;
+      if (r._agent?.busy || r._agent?.requests.size) return true;
     }
     return false;
   }
@@ -664,8 +659,8 @@ class Sessions extends EventEmitter {
     let recycled = 0;
     if (recycleIdle) {
       for (const r of this.rooms.values()) {
-        if ((r.agent.ready || r.agent.connecting) && !r.agent.busy && !r.agent.requests.size) {
-          r.agent.stop();
+        if ((r._agent?.ready || r._agent?.connecting) && !r.agent.busy && !r.agent.requests.size) {
+          r._agent?.stop();
           recycled++;
         }
       }
@@ -690,7 +685,7 @@ class Sessions extends EventEmitter {
    *  the open chat's, so switching back and forth stays quick. */
   pruneAgents() {
     const idle = [...this.rooms.values()]
-      .filter((r) => r.id !== this.active && r.agent.ready && !r.agent.busy && !r.agent.requests.size)
+      .filter((r) => r.id !== this.active && r._agent?.ready && !r.agent.busy && !r.agent.requests.size)
       .sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0));
     for (const r of idle.slice(this.current.agent.ready ? 1 : 2)) r.agent.stop();
   }
@@ -730,8 +725,8 @@ class Sessions extends EventEmitter {
    */
   typedTexts(roomId, max = 30) {
     const r = roomId === undefined || roomId === null ? this.current : this.rooms.get(String(roomId));
-    if (!r || !Array.isArray(r.events)) return [];
-    return r.events
+    if (!r) return [];
+    return (this.history ? this.textEvents(r) : r.events)
       .filter((e) => e?.type === 'history-user' && typeof e.data === 'string' && e.data)
       .slice(-max)
       .map((e) => e.data)
@@ -761,16 +756,17 @@ class Sessions extends EventEmitter {
     // v0.9.27: GitHub Copilot takes the message on the command line too
     const abacus = /^(abacus|copilot):/.test(args.model || '');
     const budget = abacus ? 14000 : CONTEXT_BUDGET;
-    let past = !r.agent.threadId || changing ? contextText(r.events, { budget }) : '';
+    const context = !r.agent.threadId || changing ? this.textEvents(r) : null;
+    let past = context ? contextText(context, { budget }) : '';
     // v0.9.11: the history goes out JSON-quoted (newlines, quotes and every backslash of a
     // formula doubled), so it can be much longer than its budget; keep the quoted form in it.
     for (let b = budget; past && JSON.stringify(past).length > budget * 1.25 && b > 20000; ) {
       b = Math.floor(b * 0.8);
-      past = contextText(r.events, { budget: b });
+      past = contextText(context, { budget: b });
     }
     // v0.8.8: chats in a project know the project's instructions and its other chats
     const project = require('./chat-projects.cjs').projectContext(this, r, {
-      full: !!past || !r.events.some((e) => e.type === 'history-user'),
+      full: !!past || !hasContent(r),
       budget: abacus ? 6000 : undefined,
       contextText,
     });
@@ -788,12 +784,12 @@ class Sessions extends EventEmitter {
     // displayPrompt: what the user typed. prompt may carry extra data for the AI (e.g. the
     // mails Charles read); only the typed text belongs in the history and the chat list.
     const shown = typeof args.displayPrompt === 'string' ? args.displayPrompt : args.prompt;
-    if (!r.renamed && !r.events.some((e) => e.type === 'history-user'))
+    if (!r.renamed && !hasContent(r))
       r.name = shown.trim().slice(0, 45) || 'Sohbet';
     if (!external && !r.agent.ready) await r.agent.connect();
     // v1.1.0: the model and the time go with the message, so the answer's line in the app window
     // (provider · model · date) is right also when the chat is opened again later
-    r.events.push({
+    r._log.tail.push({
       type: 'history-user',
       data: shown,
       attachments: args.displayAttachments || [],
@@ -830,7 +826,7 @@ class Sessions extends EventEmitter {
       r.pinned = !r.pinned;
     } else if (action === 'delete') {
       if (r.agent.busy || r.agent.requests.size || r.held) throw Error('Önce bu sohbetin işini durdur.');
-      r.agent.stop();
+      r._agent?.stop();
       this.rooms.delete(id);
       if (id === this.active) this.active = this.rooms.keys().next().value;
       if (!this.rooms.size) this.add();
@@ -842,9 +838,9 @@ class Sessions extends EventEmitter {
   // (e.g. a calendar suggestion he wrote into the chat).
   local(prompt, message) {
     const r = this.current;
-    if (!r.events.length && prompt) r.name = prompt.slice(0, 45);
-    if (prompt) r.events.push({ type: 'history-user', data: prompt });
-    r.events.push({ type: 'history-local', data: message });
+    if (!r._log.n && !r._log.tail.length && prompt) r.name = prompt.slice(0, 45);
+    if (prompt) r._log.tail.push({ type: 'history-user', data: prompt });
+    r._log.tail.push({ type: 'history-local', data: message });
     // The AI keeps its own thread; tell it about these on the next message (see send()).
     r.unseen = [
       ...(r.unseen || []),
@@ -861,7 +857,7 @@ class Sessions extends EventEmitter {
     if (typeof text !== 'string' || !text.trim() || text.length > 20000) throw Error('Geçersiz mesaj.');
     if (r.agent.providerModel) throw Error('Bu model çalışırken ek talimat alamaz; mesaj sıraya alınır.');
     const result = await r.agent.steer(text.trim(), attachments);
-    r.events.push({ type: 'history-user', data: text.trim(), steer: true, ...(shownAttachments.length ? { attachments: shownAttachments } : {}) });
+    r._log.tail.push({ type: 'history-user', data: text.trim(), steer: true, ...(shownAttachments.length ? { attachments: shownAttachments } : {}) });
     r.updatedAt = Date.now();
     this.save();
     return result;
@@ -875,8 +871,8 @@ class Sessions extends EventEmitter {
   }
   stop() {
     this.providers?.stop();
-    this.save();
-    for (const r of this.rooms.values()) r.agent.stop();
+    this.flush();
+    for (const r of this.rooms.values()) r._agent?.stop();
   }
 }
 module.exports = { Sessions, contextText, contextMessages, savedEvents, hasContent, storeImage, CONTEXT_BUDGET };
