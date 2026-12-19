@@ -1,71 +1,163 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Project Charles — seven Slimes in different colours and accessories" width="100%">
+  <img src="docs/images/banner.png" width="100%" alt="Project Charles, a Windows desktop companion, with seven Slimes in different colours and accessories">
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.9%20stable-e8e8e8?style=flat-square">
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2b2f3a?style=flat-square">
-  <a href="LICENSE"><img alt="License: GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square"></a>
-  <img alt="Electron" src="https://img.shields.io/badge/Electron-44-47848f?style=flat-square">
-  <img alt="Interface languages: English, Turkish, German, French, Spanish, Chinese" src="https://img.shields.io/badge/UI-English%20%7C%20Turkish%20%7C%20German%20%7C%20French%20%7C%20Spanish%20%7C%20Chinese-2b2f3a?style=flat-square">
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.1.9-stable" aria-label="v1.1.9 Stable" title="v1.1.9 Stable"><img alt="v1.1.9 Stable" src="https://img.shields.io/badge/version-v1.1.9%20stable-b9da78?style=flat-square"></a>
+  <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
+  <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
 
-<h1 align="center">Project Charles</h1>
-<p align="center">One Windows island for files, music, notifications and AI conversations.</p>
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/latest"><strong>Download for Windows</strong></a> ·
-  <a href="docs/INSTALL.md">Installation · Türkçe kurulum</a> ·
-  <a href="docs/USER-GUIDE.md">User guide</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <strong>Ask a question, send a file to your phone or change the music without leaving your window.</strong><br>
+  Start in the dynamic island. Expand your chat into a workspace where multiple AI providers can work together.
 </p>
 
-## The island
+<p align="center">
+  <a href="#download"><strong>Download for Windows</strong></a> ·
+  <a href="#ai-workspace">AI workspace</a> ·
+  <a href="#file-tools">File tools</a> ·
+  <a href="#desktop-controls">Desktop controls</a> ·
+  <a href="docs/USER-GUIDE.md">User guide</a>
+</p>
 
-Move your pointer to the top edge to open Charles. Drop a file, dictate a message or click the Spotify card to see playback controls and synced lyrics. When you leave, the island folds away. Keep the thin strip visible, show it only on the desktop or hide it completely.
+![The dynamic island with voice chat, Slime, Spotify, files and tools](docs/images/island.png)
 
-<p align="center"><img src="docs/images/island.png" width="760" alt="Charles island with voice chat, Slime, music and quick tools"></p>
+## Download
 
-## Share, convert and collect files
+**Windows 10 or 11, 64-bit** · About 3 GB free · No administrator rights required
 
-| [Share](docs/SHARING.md) | Convert | File shelf |
-| --- | --- | --- |
-| ![Nearby sharing](docs/images/sharing.png) | ![File conversion](docs/images/converter.png) | ![File shelf](docs/images/file-shelf.png) |
-| Send files to nearby devices with Quick Share or LocalSend and review incoming transfers. | Drop a document, image, video or audio file, choose a format and save the result. | Collect files from different folders, then drag them into another app together. |
+| Windows · v1.1.9 | Size | Verify |
+| --- | ---: | --- |
+| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/CharlesSetup.exe)** | 1.37 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/CharlesSetup.exe.sha256) |
+| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/charles-update-1.1.9.zip) | 74.5 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/charles-update-1.1.9.zip.sha256) |
 
-**Download Manager** lives under **Tools**. Paste a supported link, choose MP3 or MP4, and select a time range when you only need a clip. The island tells you when the file is ready.
+For a first install, download **CharlesSetup.exe**. The installer is unsigned. Check its SHA-256 before opening it. A [local Kaspersky scan](docs/SCAN-v1.1.9.md) on 19 December 2026 found **0 detections** in both packages.
 
-## From a quick question to a project
+Already using v0.8.2 or later? Choose **Settings → General → Updates**. Charles handles the ZIP for you.
 
-Continue the conversation in the larger panel. Keep files beside the chat, inspect changes and follow what each agent is doing. Slime shows when Charles is working or waiting for you.
+[Installation in six languages](docs/INSTALL.md) · [All releases](https://github.com/ardadgnyt/ProjectCharles/releases) · [Changelog](CHANGELOG.md)
 
-![Workspace with a conversation and project tools](docs/images/workspace-chat.png)
+## Dynamic island
 
-- **Cross-provider subagents** can review different files in parallel or pass their findings to the next agent. Connect your own accounts for Codex, Claude, Antigravity, Cursor, GitHub Copilot, EVREN or Abacus AI. Model availability and limits depend on each provider.
-- **AI Extensions** give a chat access to symbol search, project maps, library documentation, visual UI checks and automated verification. Choose defaults in Settings and adjust them for each conversation.
-- **Mail and WhatsApp notifications** appear below the island. Review important mail, preview a message or open the conversation. Configure accounts in [Settings → Services](docs/PLUGINS-SETUP.md).
+Move the pointer to the top edge to bring Charles into view. Drop a document on **Files**, speak into **Voice chat**, or type a quick question. Slime changes expression as your assistant works, waits for input or finishes.
 
-## Install and update
+When you move away, the island folds into a thin strip. Keep the strip visible, show it only on the desktop or hide it completely. [Explore the island](docs/USER-GUIDE.md#the-island)
 
-Windows 10 or 11 x64 · About 3 GB free · No administrator account required.
+## AI workspace
 
-1. Download **CharlesSetup.exe** from [Releases](https://github.com/ardadgnyt/ProjectCharles/releases/latest). The installer is unsigned. Compare its SHA-256 with the published checksum before opening it.
-2. Choose your installation folder. Open **Settings → AI Models** to sign in to a provider. Local tools such as the file shelf work without an AI account.
-3. For updates from v0.8.2 onward, use **Settings → General → Updates**. Older installations can run the latest setup.
+### From a quick chat to a project
 
-## Your data and privacy
+Open the full panel to keep related chats, files and project instructions together. Ask a side question about one answer, branch the conversation to try another approach or link an earlier chat with **@**.
 
-Charles stores chats and preferences locally in `%APPDATA%\Charles`. AI requests go to the provider you choose. Expanding the player sends the track and artist to [LRCLIB](https://lrclib.net/docs) for timed lyrics when enabled. You can turn this off in **General → Island Settings**.
+![Weather lab project with a sensor dashboard conversation and three active subagent cards](docs/images/project-agents.png)
+
+### Cross-provider subagents
+
+In the weather station project above, **Codex** coordinates three read-only reviews. **Antigravity** checks the layout, **Claude** reviews the firmware and **GitHub Copilot** checks the tests. Follow each task in the sidebar while the main chat stays open.
+
+Run independent checks in parallel or pass one agent’s findings to the next. Supported providers can lead a task or act as subagents. Abacus AI can join as a subagent. [How delegation works](docs/USER-GUIDE.md#chatting)
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<h4>Seven AI providers</h4>
+<a href="docs/images/ai-usage.png" aria-label="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values" title="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values"><img src="docs/images/ai-usage.png" width="100%" alt="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values"></a>
+<p>Connect your own accounts for Codex, Claude, Antigravity, Cursor, Abacus AI, EVREN and GitHub Copilot. Switch models in the message box and check available usage limits in the island.</p>
+<em>Sample percentages only. Charles does not receive live quota figures from Abacus AI or GitHub Copilot in v1.1.9.</em>
+</td>
+<td width="50%" valign="top">
+<h4>AI Extensions</h4>
+<a href="docs/images/ai-extensions.png" aria-label="AI Extensions settings showing presets, the project code map and command log options" title="AI Extensions settings showing presets, the project code map and command log options"><img src="docs/images/ai-extensions.png" width="100%" alt="AI Extensions settings showing presets, the project code map and command log options"></a>
+<p>Give a chat the tools it needs. A code review can trace references and run tests. A design review can inspect a page at desktop and mobile widths.</p>
+<p>Choose defaults in Settings or change the selection for a single conversation. <a href="docs/USER-GUIDE.md#new-in-118">Explore the extensions</a></p>
+</td>
+</tr>
+</table>
+
+## File tools
+
+Collect a report, convert it to a PDF and send it to your phone from the same island. The file shelf and converter work without an AI account.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<h4>Nearby sharing</h4>
+<a href="docs/images/nearby-sharing.png" aria-label="A weather station image ready to send to a nearby phone or laptop" title="A weather station image ready to send to a nearby phone or laptop"><img src="docs/images/nearby-sharing.png" width="100%" alt="A weather station image ready to send to a nearby phone or laptop"></a>
+<p>Send files to Android with Quick Share or to Apple devices with LocalSend. Review incoming files before accepting them. <a href="docs/SHARING.md">Sharing guide</a></p>
+</td>
+<td width="50%" valign="top">
+<h4>File shelf</h4>
+<a href="docs/images/file-shelf.png" aria-label="A slide deck, a PDF and meeting notes collected on the shelf" title="A slide deck, a PDF and meeting notes collected on the shelf"><img src="docs/images/file-shelf.png" width="100%" alt="A slide deck, a PDF and meeting notes collected on the shelf"></a>
+<p>Gather files from several folders, paste a screenshot and drag the whole set into an email or another app when you’re ready.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h4>File converter</h4>
+<a href="docs/images/converter.png" aria-label="Output choices for a PDF, including editable documents, images and searchable text" title="Output choices for a PDF, including editable documents, images and searchable text"><img src="docs/images/converter.png" width="100%" alt="Output choices for a PDF, including editable documents, images and searchable text"></a>
+<p>Convert documents, images, audio and video locally. Turn a scan into searchable text or export slides as images while keeping the originals. <a href="docs/USER-GUIDE.md#converting-files">Supported formats</a></p>
+</td>
+<td width="50%" valign="top">
+<h4>Download Manager</h4>
+<a href="docs/images/download-manager.png" aria-label="Download Manager with MP4, MP3, quality, clip times and an active download" title="Download Manager with MP4, MP3, quality, clip times and an active download"><img src="docs/images/download-manager.png" width="100%" alt="Download Manager with MP4, MP3, quality, clip times and an active download"></a>
+<p>Save a file from a link, extract MP3 audio or choose a video quality. Need just the first 30 seconds? Set the clip range before downloading. <a href="docs/USER-GUIDE.md#download-with-charles">Download guide</a></p>
+</td>
+</tr>
+</table>
+
+## Desktop controls
+
+### Spotify
+
+Open the Spotify card to follow synced lyrics, skip a track or jump to a favourite verse. The vertical slider controls **Windows master volume**, even when Spotify is closed.
+
+![Expanded Spotify card with album artwork, playback controls, timed lyrics and the Windows volume slider](docs/images/spotify.png)
+
+### Voice assistant
+
+<p align="center"><img src="docs/images/voice-chat.png" width="320" alt="Charles listening during a voice conversation, with a live audio meter"></p>
+
+Say **“Hey Charles”** to start a conversation or dictate text into the app you’re using. Local Whisper handles dictation. Real-time conversation uses Gemini Live and requires a Gemini API key. [Voice setup](docs/USER-GUIDE.md#voice)
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<h4>Email and WhatsApp</h4>
+<a href="docs/images/notifications.png" aria-label="A WhatsApp message and a Gmail schedule change below the island" title="A WhatsApp message and a Gmail schedule change below the island"><img src="docs/images/notifications.png" width="100%" alt="A WhatsApp message and a Gmail schedule change below the island"></a>
+<p>Preview messages as you work. Reply to a WhatsApp message from its card or ask Charles to explain an important email. <a href="docs/PLUGINS-SETUP.md#notifications">Choose notifications</a></p>
+</td>
+<td width="50%" valign="top">
+<h4>Smart home</h4>
+<a href="docs/images/tool-home-assistant.png" aria-label="Home Assistant controls for lights, plugs, curtains, climate and a temperature sensor" title="Home Assistant controls for lights, plugs, curtains, climate and a temperature sensor"><img src="docs/images/tool-home-assistant.png" width="100%" alt="Home Assistant controls for lights, plugs, curtains, climate and a temperature sensor"></a>
+<p>Connect Home Assistant to switch on a desk lamp, close the curtains or check the room temperature from the island. <a href="docs/PLUGINS-SETUP.md#home-assistant">Connect your home</a></p>
+</td>
+</tr>
+</table>
+
+<sub>Tour screenshots use sample accounts, conversations, media and device data. Agent activity is simulated. The Download Manager preview includes English translations for labels that still appear in Turkish in v1.1.9.</sub>
+
+## Privacy and resources
+
+Charles stores chats and settings in `%APPDATA%\Charles`. AI tasks go to the providers you use, including those you involve as subagents. With synced lyrics enabled, opening the player sends the track title and artist to [LRCLIB](https://lrclib.net/docs). You can disable this in **General → Island Settings**.
+
+[User guide](docs/USER-GUIDE.md) · [Service connections](docs/PLUGINS-SETUP.md) · [Data and reset](docs/USER-GUIDE.md#data-updates-and-reset) · [Troubleshooting](docs/USER-GUIDE.md#troubleshooting)
 
 <details>
-<summary>Optional modules and developer resources</summary>
+<summary><strong>Optional modules</strong></summary>
 
 ## Modules
 
-Install [Study with Charles or FRP](https://github.com/ardadgnyt/ProjectCharles/releases#release-Modules) in **Settings → Modules**. See the [module guide](docs/MODULES.md) to build your own.
+Get [Study with Charles or FRP](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules) and install the ZIP in **Settings → Modules**. [Module guide](docs/MODULES.md) · [Release history](https://github.com/ardadgnyt/ProjectCharles/releases#release-Modules)
 
-![Optional modules](docs/images/modules.png)
+![Optional modules gallery](docs/images/modules.png)
 
-[Developer guide](DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Updates](docs/UPDATES.md)
+</details>
+
+<details>
+<summary><strong>Developer resources and source setup</strong></summary>
+
+[Developer guide](DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Update format](docs/UPDATES.md)
 
 ## Running from source
 
@@ -97,6 +189,9 @@ uses its own `abacusai` command line tool
 
 </details>
 
+<details>
+<summary><strong>Credits and license</strong></summary>
+
 ## Credits
 
 - Charles’s design is inspired by **Charles** from the *Epic Minequest* series on
@@ -110,7 +205,7 @@ Copyright © 2026 **HzPederPan**.
 The source code is licensed under **GNU GPL v3 or later**. You may use, modify
 and redistribute it under that license, including commercially. The in-place
 update package (`charles-update-<version>.zip`) includes the Charles source
-(`app/`, `src/`), tests and build scripts; the installer (`CharlesSetup.exe`)
+(`app/`, `src/`), tests and build scripts. The installer (`CharlesSetup.exe`)
 carries `app/` and the built interface without `src/`, `test/` and `scripts/`.
 The complete source of every published version is in this public repository,
 <https://github.com/ardadgnyt/ProjectCharles>, under the release of the same
@@ -121,3 +216,5 @@ components retain their notices. Artwork and names are described separately in
 
 Charles is an independent project. It is not affiliated with OpenAI, Anthropic, Google,
 Cursor, Abacus AI or WhatsApp.
+
+</details>
