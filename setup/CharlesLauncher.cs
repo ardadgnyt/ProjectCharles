@@ -19,8 +19,8 @@ using System.Web.Script.Serialization;
 [assembly: AssemblyProduct("ProjectCharles")]
 [assembly: AssemblyDescription("Charles desktop assistant")]
 [assembly: AssemblyCompany("HzPederPan")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 static class CharlesLauncher {
   static string Quote(string value) {
     var b = new StringBuilder("\""); int slashes = 0;
@@ -145,7 +145,7 @@ static class CharlesLauncher {
     using (var hash=SHA256.Create()) {
       // Runtime replacement and logo updates each get a new Shell cache identity.
       string stamp=plain ? "host-plain-v1:"+info.Length+":"+info.LastWriteTimeUtc.Ticks
-        : "host-v9:"+info.Length+":"+info.LastWriteTimeUtc.Ticks+":"+Hex(hash.ComputeHash(ico));
+        : "host-v10:"+Assembly.GetExecutingAssembly().GetName().Version+":"+info.Length+":"+info.LastWriteTimeUtc.Ticks+":"+Hex(hash.ComputeHash(ico));
       key=Hex(hash.ComputeHash(Encoding.UTF8.GetBytes(stamp))).Substring(0,24);
     }
     string target=Path.Combine(info.DirectoryName,"charles-host-"+key+".exe");
@@ -193,7 +193,7 @@ static class CharlesLauncher {
       };
       start.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
       // app/main.cjs: a host started any other way (an older updater's restart) comes back through here
-      start.EnvironmentVariables["CHARLES_HOST"] = "9";
+      start.EnvironmentVariables["CHARLES_HOST"] = "10";
       // v1.0.5: the host knows which copy it runs on (a plain one never falls back again)
       if (plain) start.EnvironmentVariables["CHARLES_PLAIN_HOST"] = "1";
       else start.EnvironmentVariables.Remove("CHARLES_PLAIN_HOST");

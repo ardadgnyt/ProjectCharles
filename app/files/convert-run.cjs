@@ -693,7 +693,7 @@ async function gif(file, target, opts, ctx) {
 // ── sound and video ─────────────────────────────────────────────────────────────────────────────
 async function speech(file, target, opts, ctx) {
   const { transcribe } = require('./transcribe.cjs');
-  const r = await transcribe(file, { root: ctx.deps.root, ffmpeg: ctx.deps.ffmpeg?.(), language: opts.lang, signal: ctx.signal, progress: ctx.progress });
+  const r = await transcribe(file, { cpuOnly: ctx.deps.cpuOnly, root: ctx.deps.root, ffmpeg: ctx.deps.ffmpeg?.(), language: opts.lang, signal: ctx.signal, progress: ctx.progress });
   if (target === 'say-txt') return write(ctx, 'txt', r.txt.replace(/\r?\n/g, '\r\n'));
   if (target === 'say-srt') return write(ctx, 'srt', r.srt);
   if (target === 'say-vtt') return write(ctx, 'vtt', r.vtt);

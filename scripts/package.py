@@ -18,7 +18,7 @@ import sys
 import time
 import zipfile
 
-SKIP_DIRS = {'.git', '_to_delete', '_update', '_setup', 'release', 'modules-bundled', '__pycache__', '.qa', '.mimocode', 'alpha-backups', '.codex', '.agents', 'graphify-out', '.claude', 'dist-setup'}
+SKIP_DIRS = {'.git', 'releases', '_to_delete', '_update', '_setup', 'release', 'modules-bundled', '__pycache__', '.qa', '.mimocode', 'alpha-backups', '.codex', '.agents', 'graphify-out', '.claude', 'dist-setup'}
 # personal / machine-local files never go into an installer
 SKIP_FILES = {
     'Charles.zip',
@@ -112,7 +112,7 @@ def collect(src):
     """The files that go into the payload (paths relative to src, with forward slashes)."""
     files = []
     for root, dirs, names in os.walk(src):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and os.path.relpath(os.path.join(root, d), src).replace(os.sep, '/') not in {'modules/download'})
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and os.path.relpath(os.path.join(root, d), src).replace(os.sep, '/') not in {'modules/download', 'tools/voice-setup'})
         for name in sorted(names):
             rel = os.path.relpath(os.path.join(root, name), src).replace(os.sep, '/')
             # CLI self-updaters leave very large obsolete executable backups.

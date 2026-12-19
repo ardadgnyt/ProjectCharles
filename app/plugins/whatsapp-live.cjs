@@ -255,12 +255,13 @@ class WhatsAppLive extends EventEmitter {
     this.unzip = unzip;
     this.platform = platform;
     this.file = path.join(dir, 'settings.json');
-    this.settings = { enabled: false, groups: false, quickReplies: [...DEFAULT_REPLIES], version: null };
+    this.settings = { enabled: false, groups: false, autoClose: false, quickReplies: [...DEFAULT_REPLIES], version: null };
     try {
       const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       if (saved && typeof saved === 'object') {
         this.settings.enabled = saved.enabled === true;
         this.settings.groups = saved.groups === true;
+        this.settings.autoClose = saved.autoClose === true;
         if (typeof saved.version === 'string') this.settings.version = saved.version.slice(0, 40);
         try {
           this.settings.quickReplies = cleanReplies(saved.quickReplies);
@@ -306,6 +307,7 @@ class WhatsAppLive extends EventEmitter {
       qr: this.link === 'qr' ? this.qr : null,
       me: this.me,
       groups: this.settings.groups,
+      autoClose: this.settings.autoClose,
       quickReplies: [...this.settings.quickReplies],
     };
   }
@@ -314,6 +316,7 @@ class WhatsAppLive extends EventEmitter {
   }
   configure(v) {
     if (!v || typeof v !== 'object') throw Error('Geçersiz WhatsApp ayarı.');
+    if ('autoClose' in v) this.settings.autoClose = v.autoClose === true;
     if ('groups' in v) {
       this.settings.groups = v.groups === true;
       // turned off: the groups' messages go away at once

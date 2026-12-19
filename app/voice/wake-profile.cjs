@@ -9,14 +9,15 @@ function normalize(text) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+// Whisper can merge the greeting and the name or spell the Turkish pronunciation.
+function wakeWords(text) {
+  return normalize(text).replace(/^(heyy|hey|hay|hei|okay|ok) *(?=(?:ch|c|sh|s)ar)/, '$1 ')
+    .replace(/^(hay|hei|heyy) /, 'hey ');
+}
 function sample(text) {
-  const value = normalize(text);
-  if (
-    !/^(hey|hey charles|hey charls|hey carles|hey carl|hey carlz|hey charlz|hey sarl|hey sarls|hey sarli|hey sar|hey carli|hey charlie|hey charlese|hey carls)$/.test(
-      value,
-    ) ||
-    value === 'hey'
-  )
+  const value = wakeWords(text);
+  const trainingVariant = /^hey (?:carl|sarl|sarli|sar|carli|charlese)$/.test(value);
+  if (value.split(' ').length !== 2 || !(match(value) || trainingVariant))
     throw Error('Hey Charles net duyulmadı. Sessiz bir ortamda tekrar dene.');
   return value;
 }
@@ -38,10 +39,10 @@ function nearCharles(word) {
   return /^char[letsiz]{1,4}$/.test(w) && w.endsWith('s') && distance(w, 'charles') <= 2;
 }
 function match(text, profile) {
-  const value = normalize(text),
+  const value = wakeWords(text),
     words = value.split(' ');
   return (
-    /^(?:hey|okay|ok) (?:charles|charls|carles|charlz|carls|charlie)(?: |$)/.test(value) ||
+    /^(?:hey|okay|ok) (?:charles|charls|carles|charlz|carls|charlie|carlz|sarls|sarlz|sharles|sharls)(?: |$)/.test(value) ||
     (/^(?:hey|okay|ok)$/.test(words[0]) && !!words[1] && nearCharles(words[1])) ||
     (profile?.phrases || []).some((p) => value === p || value.startsWith(p + ' '))
   );

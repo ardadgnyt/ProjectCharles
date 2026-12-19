@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { whisperCli } = require('../voice/voice.cjs');
 const LANGS = ['auto', 'tr', 'en', 'de', 'fr', 'es', 'it', 'ar', 'ru', 'zh', 'ja'];
 
 function paths(root) {
@@ -50,7 +51,7 @@ function proc(exe, args, { signal, onLine, timeout = 6 * 3600000 } = {}) {
  * file → { txt, srt, vtt } texts. ffmpeg: path of ffmpeg.exe. language: 'auto' or a code.
  * progress(0..1) follows Whisper's own percent.
  */
-async function transcribe(file, { root, ffmpeg, language = 'auto', signal, progress = () => {} } = {}) {
+async function transcribe(file, { root, cpuOnly, ffmpeg, language = 'auto', signal, progress = () => {} } = {}) {
   const { exe, model } = paths(root);
   if (!fs.existsSync(exe) || !fs.existsSync(model)) throw Error('Yerel konuşma modeli (Whisper) bulunamadı; Charles kurulumunu onar.');
   if (!ffmpeg) throw Error('FFmpeg bulunamadı. Charles kurulumundaki tools\\download klasörünü kontrol et.');
@@ -68,19 +69,19 @@ async function transcribe(file, { root, ffmpeg, language = 'auto', signal, progr
     progress(0.08);
     const out = path.join(work, 'yazi');
     const lang = LANGS.includes(language) ? language : 'auto';
-    const threads = String(Math.max(2, Math.min(8, os.cpus().length - 1)));
+    const forceCpu = cpuOnly?.() || process.env.CHARLES_WHISPER_CPU === '1';
+    const threads = String(forceCpu ? 2 : Math.max(2, Math.min(8, os.availableParallelism() - 1)));
     const args = ['-m', model, '-f', wav, '-l', lang, '-t', threads, '-otxt', '-osrt', '-ovtt', '-of', out, '-pp'];
     const onLine = (line) => {
       const m = /progress\s*=\s*(\d+)%/.exec(line);
       if (m) progress(0.08 + (+m[1] / 100) * 0.9);
     };
-    const forceCpu = process.env.CHARLES_WHISPER_CPU === '1';
     try {
-      await proc(exe, forceCpu ? [...args, '-ng'] : args, { signal, onLine });
+      await proc(whisperCli(root, forceCpu), forceCpu ? [...args, '-ng'] : args, { signal, onLine });
     } catch (e) {
       if (e.cancelled || forceCpu) throw e;
       // v1.2.0: GPU failed on this machine -> retry transparently on CPU (-ng)
-      await proc(exe, [...args, '-ng'], { signal, onLine });
+      await proc(whisperCli(root, true), [...args, '-ng'], { signal, onLine });
     }
     const read = (ext) => (fs.existsSync(out + '.' + ext) ? fs.readFileSync(out + '.' + ext, 'utf8') : '');
     // Whisper writes CRLF; one kind of line ending in the text file (Windows: CRLF)

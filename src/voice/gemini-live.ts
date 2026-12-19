@@ -43,8 +43,14 @@ export function geminiLiveUI(api: any, notice: (s: string) => void, busy: () => 
   let analyser: AnalyserNode | null = null,
     pulseFrame = 0;
   const wave = new Float32Array(512);
-  function pulse() {
+  let lastPulse = 0, speakingUntil = 0;
+  function pulse(time: number) {
     pulseFrame = 0;
+    if (!active) return;
+    // The sound card doesn't need a full redraw at 144/240 Hz.
+    pulseFrame = requestAnimationFrame(pulse);
+    if (time - lastPulse < (document.body.dataset.lowUsage === 'true' ? 80 : 40)) return;
+    lastPulse = time;
     let out = 0;
     if (analyser) {
       analyser.getFloatTimeDomainData(wave);
@@ -55,8 +61,8 @@ export function geminiLiveUI(api: any, notice: (s: string) => void, busy: () => 
     const mine = Math.min(1, level);
     const value = active ? Math.max(mine, out) : 0;
     // who is talking: Charles (the answer playing) or you (the microphone)
-    document.dispatchEvent(new CustomEvent('charles-live-level', { detail: { level: value, charles: active && out > 0.08 && out >= mine } }));
-    if (active) pulseFrame = requestAnimationFrame(pulse);
+    if (out > 0.08 && out >= mine) speakingUntil = time + 160;
+    document.dispatchEvent(new CustomEvent('charles-live-level', { detail: { level: value, charles: time < speakingUntil } }));
   }
   const bars = [...meter.children] as HTMLElement[];
   const SHAPE = [0.45, 0.7, 0.9, 1, 0.9, 0.7, 0.45];
@@ -68,13 +74,13 @@ export function geminiLiveUI(api: any, notice: (s: string) => void, busy: () => 
       b.style.transform = `scaleY(${h.toFixed(3)})`;
     });
     meter.classList.toggle('speaking', l > 0.12);
-    if (active && level > 0.01) meterFrame = requestAnimationFrame(drawMeter);
+    // setLevel schedules one paint per mic packet.
   }
   function setLevel(rms: number) {
     // speech RMS is roughly 0.01 (quiet) … 0.2 (loud); map it onto 0…1, smoothed
     const target = Math.min(1, Math.sqrt(rms / 0.12));
     level = target > level ? level * 0.4 + target * 0.6 : level * 0.82 + target * 0.18;
-    if (!meterFrame) meterFrame = requestAnimationFrame(drawMeter);
+    if (!meterFrame && badge.getClientRects().length) meterFrame = requestAnimationFrame(drawMeter);
   }
   badge.onclick = () => void stop();
   const key = $('live-key') as HTMLInputElement,
@@ -222,6 +228,9 @@ export function geminiLiveUI(api: any, notice: (s: string) => void, busy: () => 
   async function stop() {
     generation++;
     active = false;
+    cancelAnimationFrame(pulseFrame);
+    cancelAnimationFrame(meterFrame);
+    pulseFrame = meterFrame = speakingUntil = lastPulse = 0;
     document.body.dataset.liveVoice = '';
     callState('');
     stream?.getTracks().forEach((t) => t.stop());
@@ -437,14 +446,26 @@ export function geminiLiveUI(api: any, notice: (s: string) => void, busy: () => 
     for (const part of c.modelTurn?.parts || []) {
       const a = part.inlineData;
       if (!a?.data || !output || !/^audio\/pcm/.test(a.mimeType || '')) continue;
-      const bytes = Uint8Array.from(atob(a.data), (s: string) => s.charCodeAt(0));
-      if (bytes.length % 2 || bytes.length > 2000000) continue;
+      if (a.data.length > 2666668) continue;
+      let bytes: Uint8Array;
+      try {
+        const fromBase64 = (Uint8Array as any).fromBase64;
+        if (fromBase64) bytes = fromBase64(a.data);
+        else {
+          const raw = atob(a.data);
+          bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        }
+      } catch {
+        continue;
+      }
+      if (!bytes.length || bytes.length % 2 || bytes.length > 2000000) continue;
       const rate = Number(/rate=(\d+)/.exec(a.mimeType)?.[1] || 24000);
       if (rate < 8000 || rate > 48000) continue;
       const buffer = output.createBuffer(1, bytes.length / 2, rate),
-        view = new DataView(bytes.buffer),
+        pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2),
         data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = view.getInt16(i * 2, true) / 32768;
+      for (let i = 0; i < data.length; i++) data[i] = pcm[i] / 32768;
       const s = output.createBufferSource();
       s.buffer = buffer;
       s.connect(analyser || output.destination);

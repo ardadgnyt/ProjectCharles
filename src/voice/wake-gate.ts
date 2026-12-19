@@ -5,16 +5,16 @@
 // (tts.json: TTS frame levels; snr.json: whisper recognition by SNR; replay.cjs: checks per minute).
 
 export const WAKE = {
-  // Default opening level when no wake profile is trained (profile threshold: 0.003-0.012).
-  threshold: 0.008,
+  // Default opening level when no wake profile is trained.
+  threshold: 0.005,
   // A frame is "active" when above max(threshold, floor * openRatio). snr.json: whisper still
   // recognises the phrase at the lowest SNR listed there; a voice at that SNR raises the frame level
   // over the floor by sqrt(1 + 10^(SNR/10)). The ratio sits below that rise with margin.
-  openRatio: 1.15,
+  openRatio: 1.12,
   // A frame is quiet (a pause) when below max(quietMin, min(floor at clip start, pauseCap) *
-  // quietRatio): exactly the v1.0.0 rule, whose floor never passed 0.015. So music or talk is never a
+  // quietRatio): keep soft syllables above the pause threshold. So music or talk is never a
   // pause, clips over it run to the cap as before, and fluctuating sound does not split into many.
-  quietMin: 0.006,
+  quietMin: 0.0035,
   quietRatio: 1.6,
   pauseCap: 0.015,
   // Quiet frames that end a clip: 768 ms pause after the phrase (unchanged: same latency).

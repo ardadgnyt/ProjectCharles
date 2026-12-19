@@ -13,7 +13,7 @@ const validCity = (c) =>
 function sanitize(v) {
   const out = { ...v };
   // lowMemory: v1.0.0 "Düşük bellek modu", read before ready by core/low-memory.cjs
-  for (const k of ['setup', 'observeApps', 'aiSuggestions', 'lowMemory'])
+  for (const k of ['setup', 'observeApps', 'aiSuggestions', 'lowMemory', 'lowUsage'])
     if (out[k] !== undefined && typeof out[k] !== 'boolean') delete out[k];
   if (out.side !== undefined && !['left', 'center', 'right'].includes(out.side)) delete out.side;
   if (out.height !== undefined) {
@@ -44,6 +44,7 @@ class Preferences {
       setup: false,
       side: 'center',
       height: 620,
+      lowUsage: false,
       observeApps: true,
       aiSuggestions: true,
       city: null,
@@ -59,7 +60,7 @@ class Preferences {
   }
   update(value) {
     if (!value || typeof value !== 'object') throw Error('Geçersiz tercih.');
-    for (const key of ['setup', 'observeApps', 'aiSuggestions', 'lowMemory'])
+    for (const key of ['setup', 'observeApps', 'aiSuggestions', 'lowMemory', 'lowUsage'])
       if (typeof value[key] === 'boolean') this.data[key] = value[key];
     if (['tr', 'en', 'de', 'fr', 'es', 'zh'].includes(value.language)) this.data.language = value.language;
     if (['left', 'center', 'right'].includes(value.side)) this.data.side = value.side;

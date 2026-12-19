@@ -37,6 +37,8 @@ export const english088: Record<string, string> = {
   "Bu kodu okut. Kod birkaç saniyede bir yenilenir.": "Scan this code. It renews every few seconds.",
   "WhatsApp bağlama QR kodu": "WhatsApp link QR code",
   "WhatsApp köprüsü çalışmıyor.": "The WhatsApp gateway is not running.",
+  "Bildirimleri Otomatik Kapat": "Automatically dismiss notifications",
+  "Bildirimler 15 saniye sonra kapanır. Yanıt yazarken açık kalır.": "Notifications close after 15 seconds. They stay open while you type a reply.",
   "Grup mesajlarını da göster": "Also show group messages",
   "Yeniden başlat": "Restart",
   "Bu bilgisayarın WhatsApp bağlantısı kaldırılsın mı?": "Remove this computer’s WhatsApp link?",

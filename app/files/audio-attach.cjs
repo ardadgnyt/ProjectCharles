@@ -262,6 +262,7 @@ async function prepareAudioInput(
     signal = null,
     timeoutMs = DEFAULT_AUDIO_TIMEOUT_MS,
     room = 70000,
+    cpuOnly = null,
     transcribeFn = null,
   } = {},
 ) {
@@ -302,6 +303,7 @@ async function prepareAudioInput(
     const runTranscribe = transcribeFn || transcribeMod.transcribe;
     result = await runTranscribe(item.path, {
       root: appRoot,
+      cpuOnly,
       ffmpeg: ff,
       language,
       signal: controller.signal,

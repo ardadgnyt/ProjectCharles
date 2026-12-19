@@ -524,6 +524,7 @@ export function calendarCard(d: CalendarDeps) {
     paint();
     if (editor.isOpen()) paintEditor();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  api.onCalendarChanged?.(() => void load(true));
   document.addEventListener('charles-calendar-changed', () => void load(true));
 
   return { element: card, load, paint, openEditor };

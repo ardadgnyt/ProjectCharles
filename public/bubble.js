@@ -248,6 +248,7 @@ window.bubble.onItems((data = {}) => {
   items = (items || []).filter((i) => !closed(i));
   wa = Array.isArray(wa) ? wa.filter((i) => !closed(i)) : [];
   document.documentElement.lang = lang;
+  waAutoClose = data.waAutoClose === true;
   waUpdate(Array.isArray(wa) ? wa : []);
   waHost.hidden = !waHost.childElementCount;
   mailHost.replaceChildren(...items.map(mailCard));
@@ -369,15 +370,43 @@ function brand() {
   return b;
 }
 const find = (chat) => waItems.find((i) => i.chat === chat);
+// One countdown per chat. Photo/name updates do not extend it. A draft or a
+// pending send owns its card until that view closes, even if keyboard focus moves.
+let waAutoClose = false;
+const waTimers = new Map();
+function syncWaTimers() {
+  const protectedChat = ['compose', 'sending', 'sent'].includes(waView.mode) ? waView.chat : null;
+  for (const [chat, entry] of waTimers) {
+    const item = find(chat);
+    if (waAutoClose && item && chat !== protectedChat && entry.last === item.last) continue;
+    clearTimeout(entry.timer);
+    waTimers.delete(chat);
+  }
+  if (!waAutoClose) return;
+  for (const { chat, last } of waItems) {
+    if (chat === protectedChat || waTimers.has(chat)) continue;
+    const timer = setTimeout(() => {
+      waTimers.delete(chat);
+      void window.bubble.wa('expire', { chat, last }).catch(() => {});
+    }, 15000);
+    waTimers.set(chat, { last, timer });
+  }
+}
 function setView(next) {
   const was = waView.mode;
   waView = { ...waView, ...next };
+  syncWaTimers();
   const typing = waView.mode === 'compose';
   if (typing !== (was === 'compose') || typing) void window.bubble.wa('focus', { on: typing }).catch(() => {});
   paintWa();
 }
 function waUpdate(list) {
   waItems = list;
+  if (waView.mode === 'sent' && find(waView.chat)?.unread) {
+    clearTimeout(sentTimer);
+    waView = { mode: 'collapsed', chat: '', draft: '', error: '' };
+  }
+  syncWaTimers();
   if (!list.length) {
     if (waView.mode === 'compose') void window.bubble.wa('focus', { on: false }).catch(() => {});
     waView = { mode: 'collapsed', chat: '', draft: '', error: '' };

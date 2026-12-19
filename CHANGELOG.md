@@ -6,6 +6,14 @@ This changelog lists new features, changes and fixes since the first desktop rel
 
 Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta** to reflect its beta status. The beta series continued through v0.x and ended with the stable v1.0 release.
 
+## v1.2.1 Stable — December 20, 2026
+
+- GPT receives PDF text in chat even without file tools. Charles processes every page, using local OCR or page images for scans and mixed documents.
+- Text chat and Gemini Live can open Charles tools, including the scientific calculator and color picker, and create reminders. Calendar requests use the connected Google calendar or a local Charles reminder when disconnected.
+- Live waits for the user's words when a tool call arrives early. Voice visualizations and pointer handling do less work during calls.
+- Hey Charles detects softer speech and reuses its GPU model between checks while listening. Low memory mode shortens model retention. The separate Low usage mode limits background work and uses CPU-only Whisper for wake checks, dictation and file transcription.
+- WhatsApp notifications can close automatically after 15 seconds. The option is off by default and protects replies being composed.
+
 ## v1.2.0 Stable — December 19, 2026
 
 - **Local dictation** starts loading Whisper Small when you turn on the microphone. On GPUs that support Vulkan, Charles keeps the model ready for 45 seconds after each use. If the GPU is unavailable, dictation falls back to the CPU.

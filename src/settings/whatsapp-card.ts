@@ -272,6 +272,18 @@ export function whatsappCard(api: any, notice: (s: string) => void) {
       );
       return;
     }
+    const autoClose = h('input');
+    autoClose.type = 'checkbox';
+    autoClose.checked = s.autoClose === true;
+    autoClose.onchange = async () => {
+      const want = autoClose.checked;
+      try {
+        state = await api.whatsappLiveConfigure({ autoClose: want });
+      } catch (e) {
+        autoClose.checked = !want;
+        status.textContent = clean(e);
+      }
+    };
     const groups = h('input');
     groups.type = 'checkbox';
     groups.checked = s.groups;
@@ -300,6 +312,8 @@ export function whatsappCard(api: any, notice: (s: string) => void) {
     });
     liveBody.append(
       h('label', 'toggle-row wa-toggle', groups, h('span', '', 'Grup mesajlarını da göster')),
+      h('label', 'toggle-row wa-toggle', autoClose, h('span', '', 'Bildirimleri Otomatik Kapat')),
+      h('p', 'hint', 'Bildirimler 15 saniye sonra kapanır. Yanıt yazarken açık kalır.'),
       repliesEditor(s),
       h(
         'div',

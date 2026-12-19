@@ -59,6 +59,18 @@ function defaultPrompt(language, wakeOnly = false, forCli = false) {
   return '';
 }
 
+// With the Vulkan build even -ng probes the display adapters. Prefer the
+// dedicated CPU executable for Low usage mode and for GPU fallback.
+function whisperCli(root, cpuOnly) {
+  const cpu = path.join(root, 'app/voice/whisper-cpu/whisper-cli.exe');
+  return cpuOnly && fs.existsSync(cpu) ? cpu : path.join(root, 'tools/whisper/whisper-cli.exe');
+}
+
+function backgroundPriority(child) {
+  if (child.pid) {
+    try { os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
+  }
+}
 function hasGpuBackend(root) {
   if (process.env.CHARLES_WHISPER_CPU === '1') return false;
   const dir = path.join(root, 'tools/whisper');
@@ -100,33 +112,37 @@ function stopServerEntry(entry) {
   } catch {}
 }
 
+let serverGeneration = 0;
 function shutdownServers() {
+  serverGeneration++;
   for (const entry of [...serverPool.values()]) stopServerEntry(entry);
 }
 
-async function getWarmServer(root, modelRel, useGpu) {
+async function getWarmServer(root, modelRel, useGpu, lowMemory = false, active = () => true) {
   const exe = path.join(root, 'tools/whisper/whisper-server.exe');
   const modelPath = path.join(root, modelRel);
   if (!fs.existsSync(exe) || !fs.existsSync(modelPath)) return null;
   const key = `${root}|${modelRel}|${useGpu ? 'gpu' : 'cpu'}`;
+  const wake = modelRel === 'models/ggml-tiny.bin';
   const existing = serverPool.get(key);
   if (existing && existing.child && existing.child.exitCode === null) {
-    clearTimeout(existing.idleTimer);
-    existing.idleTimer = setTimeout(() => stopServerEntry(existing), SERVER_IDLE_MS);
-    existing.idleTimer.unref?.();
+    existing.idleTimer?.refresh();
     await existing.ready;
     return existing;
   }
 
   if (existing) stopServerEntry(existing);
+  const generation = serverGeneration;
   const port = await freePort();
-  if (serverPool.has(key)) return getWarmServer(root, modelRel, useGpu);
-  const threads = String(Math.max(2, Math.min(8, os.cpus().length - 1)));
+  if (generation !== serverGeneration || !active()) return null;
+  if (serverPool.has(key)) return getWarmServer(root, modelRel, useGpu, lowMemory, active);
+  const threads = wake ? '2' : String(Math.max(2, Math.min(8, os.cpus().length - 1)));
   const args = ['-m', modelPath, '--host', '127.0.0.1', '--port', String(port), '-t', threads];
   if (!useGpu) args.push('-ng');
 
   const t0 = Date.now();
   const child = spawn(exe, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (wake) backgroundPriority(child);
   const entry = {
     key,
     child,
@@ -171,8 +187,12 @@ async function getWarmServer(root, modelRel, useGpu) {
   })();
 
   serverPool.set(key, entry);
-  entry.idleTimer = setTimeout(() => stopServerEntry(entry), SERVER_IDLE_MS);
-  entry.idleTimer.unref?.();
+  // The wake model lives only while listening. Reloading Vulkan at the next
+  // sound after each quiet interval causes repeated display-driver stalls.
+  if (!wake || lowMemory) {
+    entry.idleTimer = setTimeout(() => stopServerEntry(entry), lowMemory ? 10000 : SERVER_IDLE_MS);
+    entry.idleTimer.unref?.();
+  }
   try {
     await entry.ready;
     return entry;
@@ -217,6 +237,7 @@ class Voice {
     this.model = wakeOnly ? 'models/ggml-tiny.bin' : 'models/ggml-small.bin';
     this.language = wakeOnly ? 'en' : 'auto';
     this.getLanguage = typeof options.language === 'function' ? options.language : null;
+    this.cpuOnly = typeof options.cpuOnly === 'function' ? options.cpuOnly : () => false;
     this.lowMemory = typeof options.lowMemory === 'function' ? options.lowMemory : () => false;
     this.lastMetrics = {
       backend: 'cpu',
@@ -232,14 +253,14 @@ class Voice {
 
   available() {
     return (
-      (fs.existsSync(path.join(this.root, 'tools/whisper/whisper-cli.exe')) ||
-        fs.existsSync(path.join(this.root, 'tools/whisper/whisper-server.exe'))) &&
+      (fs.existsSync(whisperCli(this.root, true)) ||
+        (!this.wakeOnly && fs.existsSync(path.join(this.root, 'tools/whisper/whisper-server.exe')))) &&
       fs.existsSync(path.join(this.root, this.model))
     );
   }
 
   prewarm() {
-    if (this.wakeOnly || this.lowMemory() || !hasGpuBackend(this.root) || gpuBrokenRoots.has(this.root)) return;
+    if (this.wakeOnly || this.cpuOnly() || this.lowMemory() || !hasGpuBackend(this.root) || gpuBrokenRoots.has(this.root)) return;
     // Overlap loading with recording without blocking the microphone.
     return getWarmServer(this.root, this.model, true).catch(() => null);
   }
@@ -256,6 +277,8 @@ class Voice {
         stdio: ['pipe', 'ignore', 'pipe'],
         ...options,
       });
+      // Wake checks are recurring background work. Never change the priority of Charles itself.
+      if (this.wakeOnly || this.cpuOnly()) backgroundPriority(child);
       const job = { child, cancelled: false, abort: () => child.kill() };
       this.job = job;
       let stderr = '';
@@ -293,7 +316,8 @@ class Voice {
     this.job = startup;
     let entry;
     try {
-      entry = await getWarmServer(this.root, this.model, useGpu);
+      entry = await getWarmServer(this.root, this.model, useGpu, this.lowMemory(),
+        () => version === this.stopVersion && !this.cpuOnly());
     } finally {
       if (this.job === startup) this.job = null;
     }
@@ -347,7 +371,10 @@ class Voice {
     const prefix = path.join(this.dir, randomUUID());
     const file = prefix + '.wav';
     fs.writeFileSync(file, wavBuffer);
-    const threads = String(Math.max(2, Math.min(8, os.cpus().length - 1)));
+    const light = this.cpuOnly();
+    const threads = this.wakeOnly
+      ? (light || os.availableParallelism() <= 4 ? '1' : '2')
+      : String(light ? 2 : Math.max(2, Math.min(8, os.availableParallelism() - 1)));
     const args = [
       '-m',
       path.join(this.root, this.model),
@@ -365,7 +392,7 @@ class Voice {
     if (!useGpu) args.push('-ng');
     if (prompt) args.push('--prompt', prompt);
     try {
-      const stderr = await this.run(path.join(this.root, 'tools/whisper/whisper-cli.exe'), args);
+      const stderr = await this.run(whisperCli(this.root, !useGpu), args);
       const text = fs.readFileSync(prefix + '.txt', 'utf8');
       const loadM = /load time\s*=\s*([\d.]+)\s*ms/i.exec(stderr || '');
       const totalM = /total time\s*=\s*([\d.]+)\s*ms/i.exec(stderr || '');
@@ -402,13 +429,13 @@ class Voice {
     const lang = ['tr', 'en', 'de', 'fr', 'es', 'zh', 'auto'].includes(rawLang) ? rawLang : 'tr';
     const serverHint = prompt !== null ? String(prompt) : defaultPrompt(lang, this.wakeOnly, false);
     const cliHint = prompt !== null ? String(prompt) : defaultPrompt(lang, this.wakeOnly, true);
-    const tryGpu = hasGpuBackend(this.root) && !gpuBrokenRoots.has(this.root);
-    // Low-RAM guarantee: only run warm whisper-server.exe on GPU when not in low-memory mode.
-    // On CPU fallback or low-memory mode, use one-shot whisper-cli.exe (0 MB persistent RAM).
+    // A tiny wake clip used to initialise Vulkan and reload the GPU model every few seconds.
+    const tryGpu = !this.cpuOnly() && hasGpuBackend(this.root) && !gpuBrokenRoots.has(this.root) &&
+      !(this.wakeOnly && this.wakeGpuFailed);
+    // Only Low usage forces CPU. Low memory avoids keeping Small loaded, and
+    // keeps Tiny just long enough for a burst of consecutive wake checks.
     const useGpuServer =
-      !this.wakeOnly &&
-      tryGpu &&
-      !this.lowMemory() &&
+      tryGpu && (this.wakeOnly || !this.lowMemory()) &&
       fs.existsSync(path.join(this.root, 'tools/whisper/whisper-server.exe'));
 
     let rawText = null;
@@ -418,12 +445,16 @@ class Voice {
       } catch (e) {
         if (e.message === 'Ses işlemi iptal edildi.') throw e;
         if (this.stopVersion !== version) throw Error('Ses işlemi iptal edildi.');
-        // A server error can still leave the one-shot GPU backend usable.
+        // Never retry a failed wake server by starting Vulkan for each clip.
+        if (this.wakeOnly && !this.cpuOnly()) {
+          this.wakeGpuFailed = true;
+          stopServerEntry(serverPool.get(this.root + '|' + this.model + '|gpu'));
+        }
       }
     }
 
     if (rawText === null) {
-      if (tryGpu && !gpuBrokenRoots.has(this.root)) {
+      if (tryGpu && !this.wakeOnly && !this.cpuOnly() && !gpuBrokenRoots.has(this.root)) {
         try {
           rawText = await this.inferViaCli(b, { language: lang, prompt: cliHint, useGpu: true });
         } catch (e) {
@@ -462,6 +493,7 @@ class Voice {
 
   stop() {
     this.stopVersion++;
+    if (this.wakeOnly) stopServerEntry(serverPool.get(this.root + '|' + this.model + '|gpu'));
     if (this.job) {
       this.job.cancelled = true;
       try {
@@ -479,5 +511,6 @@ module.exports = {
   migrateWhisperTools,
   defaultPrompt,
   hasGpuBackend,
+  whisperCli,
   TR_NATURAL_PROMPT,
 };

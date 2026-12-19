@@ -617,6 +617,7 @@ class MailBubble {
       items: rest.slice(0, MAX_VISIBLE),
       more: Math.max(0, rest.length - MAX_VISIBLE),
       wa,
+      waAutoClose: this.waAutoClose === true,
       language,
       // v1.0.0: the card texts of this language (notice-text.cjs); the page keeps no table
       words: language === this.wordsSent ? null : require('./notice-text.cjs').words(language),

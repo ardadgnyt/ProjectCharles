@@ -1,5 +1,11 @@
 // Voice-call tool for mail/calendar/Home Assistant requests.
 const { parse, resolveHome } = require('../plugins/plugin-commands.cjs');
+const { parseCharlesAction } = require('../ai/charles-actions.cjs');
+const CHARLES_TOOL = {
+  name: 'charles_tool',
+  description: 'Charles içindeki hesap makinesi, renk seçici, takvim, hatırlatıcılar, pano, zamanlayıcı, indirmeler, sistem izleyici, kullanım özeti, e-posta ve akıllı ev panellerini aç. Hatırlatıcı kurmak ve takvime etkinlik eklemek için de kullan. request alanına kullanıcının söylediğini aynen yaz.',
+  parameters: { type: 'OBJECT', properties: { request: { type: 'STRING' } }, required: ['request'] },
+};
 const PLUGIN_TOOL = {
   name: 'connected_plugin',
   description:
@@ -89,9 +95,19 @@ async function runVoicePlugin({ plugins, transcript, access, signal, onConfirm }
     })),
   };
 }
-module.exports = { PLUGIN_TOOL, runVoicePlugin };
+module.exports = { PLUGIN_TOOL, CHARLES_TOOL, runVoicePlugin, waitForVoiceIntent, voiceIntent };
 
-async function waitForVoiceIntent(read, signal, timeout = 2200) {
+// The function call and input transcription arrive independently. The model's request
+// is a routing hint only. A write must always be derived from the user's own words.
+async function voiceIntent({ tool, request, read, signal }) {
+  const local = tool === 'charles_tool' || !!parseCharlesAction(request);
+  const plugin = tool === 'connected_plugin' || !!parse(request);
+  const accepts = (s) => !!parseCharlesAction(s) || !!parse(s) || (!local && !plugin);
+  const transcript = await waitForVoiceIntent(read, signal, 4000, accepts);
+  return { transcript, action: parseCharlesAction(transcript), plugin: parse(transcript) };
+}
+
+async function waitForVoiceIntent(read, signal, timeout = 4000, accepts = parse) {
   const started = Date.now();
   let previous = '',
     stableSince = started;
@@ -104,12 +120,11 @@ async function waitForVoiceIntent(read, signal, timeout = 2200) {
       previous = text;
       stableSince = Date.now();
     }
-    if (parse(text) && Date.now() - stableSince >= 160) return text;
+    if (text && Date.now() - stableSince >= 200 && accepts(text)) return text;
     await new Promise((resolve) => setTimeout(resolve, 40));
   }
   if (signal?.aborted) throw Error('Sesli işlem iptal edildi.');
-  throw Error(
-    'Ses dökümü tamamlanamadı. Lütfen isteğini tekrar söyle: örneğin “Home Assistant ile tavan lambasını kapat”.',
-  );
+  throw Error(previous
+    ? 'Hangi işlemi istediğini netleştirebilir misin? Henüz bir işlem yapmadım.'
+    : 'Seni net duyamadım. İsteğini tekrar söyler misin?');
 }
-module.exports.waitForVoiceIntent = waitForVoiceIntent;

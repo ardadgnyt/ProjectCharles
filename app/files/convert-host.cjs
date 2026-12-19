@@ -20,7 +20,7 @@ function findFFmpeg(appRoot, userData) {
   return null;
 }
 
-function createConverter({ electron, appRoot }) {
+function createConverter({ electron, appRoot, cpuOnly }) {
   const { BrowserWindow, session, nativeImage, app } = electron;
   let ffmpeg;
   const ff = () => (ffmpeg === undefined ? (ffmpeg = findFFmpeg(appRoot, app.getPath('userData'))) : ffmpeg);
@@ -139,7 +139,7 @@ function createConverter({ electron, appRoot }) {
   // v0.9.26: PDF pages drawn by Windows' PDF renderer in Charles' helper (app/files/pdf-render.cjs)
   const helper = path.join(appRoot, 'app', 'system', 'charles-helper.exe');
   const pdfImages = process.platform === 'win32' ? require('./pdf-render.cjs').createPdfImages({ helper, nativeImage }) : null;
-  return new Converter({ ffmpeg: ff, nativeImage, rasterSVG, pdfText, slides, pdfImages, helper, root: appRoot, office: require('./office-com.cjs'), renderHtml });
+  return new Converter({ cpuOnly, ffmpeg: ff, nativeImage, rasterSVG, pdfText, slides, pdfImages, helper, root: appRoot, office: require('./office-com.cjs'), renderHtml });
 }
 
 /** v0.9.16: presentations drawn in the same closed hidden page (no network, no scripts of theirs). */

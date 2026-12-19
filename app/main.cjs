@@ -49,7 +49,7 @@ delete process.env.CHARLES_PLAIN_HOST;
   }
 }
 if (process.platform === 'win32' && !process.argv.includes('--demo') && !handedOver &&
-    (startedAs === 'electron.exe' || (startedAs.startsWith('charles-host-') && process.env.CHARLES_HOST !== '9') || runtimeWaits)) {
+    (startedAs === 'electron.exe' || (startedAs.startsWith('charles-host-') && process.env.CHARLES_HOST !== '10') || runtimeWaits)) {
   const entry = require('node:path').resolve(__dirname, '..', 'Charles.exe');
   if (require('node:fs').existsSync(entry)) {
     const env = { ...process.env, CHARLES_HANDED_OVER: '1' };
@@ -131,6 +131,7 @@ const profileTransfer = require('./personal/profile-transfer.cjs');
 const { weatherReply } = require('./personal/weather-chat.cjs');
 const { Personal } = require('./personal/personal.cjs');
 const { personalCommand } = require('./ai/chat-actions.cjs');
+const { parseCharlesAction, performCharlesAction } = require('./ai/charles-actions.cjs');
 
 let personal, reminderTimer, performanceHistory;
 const { Voice } = require('./voice/voice.cjs');
@@ -141,7 +142,6 @@ let liveVoice,
   liveRoom = null,
   liveInput = '',
   liveOutput = '',
-  liveLastInput = '',
   liveTurnInput = '', // user's words kept across a tool call until the spoken answer arrives
   liveMailAt = 0; // v0.9.9: when mail was last read out in a voice call (see mailTainted)
 let wakeVoice,
@@ -934,6 +934,10 @@ function whatsappLive() {
     });
     waLive.on('state', (state) => {
       if (win && !win.isDestroyed()) win.webContents.send('whatsapp-live', state);
+      if (mailBubble && mailBubble.waAutoClose !== state.autoClose) {
+        mailBubble.waAutoClose = state.autoClose;
+        if (mailBubble.items.some((i) => i.kind === 'whatsapp')) void mailBubble.render();
+      }
       if (state.link !== 'connected') for (const i of [...(mailBubble?.items || [])]) if (i.kind === 'whatsapp') mailBubble.remove(i.id);
       // v0.8.9: group messages turned off → their cards go too
       if (!state.groups) for (const i of [...(mailBubble?.items || [])]) if (i.kind === 'whatsapp' && /@(g\.us|newsletter|broadcast)$/.test(String(i.chat))) mailBubble.remove(i.id);
@@ -956,6 +960,12 @@ async function whatsappBubbleAction(action, args) {
   }
   const live = whatsappLive();
   const chat = String(args.chat || '');
+  if (action === 'expire') {
+    const item = mailBubble?.items.find((i) => i.kind === 'whatsapp' && i.chat === chat);
+    // A newer message may have arrived between the page's timeout and this IPC.
+    if (live.settings.autoClose && item && item.last === args.last) mailBubble.dismiss(item.id);
+    return true;
+  }
   if (action === 'conversation') return live.conversation(chat);
   if (action === 'read') {
     await live.markRead(chat);
@@ -1691,13 +1701,30 @@ function position(animate = false) {
     win.webContents.send('ui-layout-done', { id, width: target.width, height: target.height });
   }
 }
-/** v0.8.10: 'notch' (closed), 'shelf' (open home page with cards) or 'chat'. */
-/** v0.8.13: the closed island goes into the thin strip at the top edge. */
+function ignoreIslandPointer(ignore) {
+  // watchCursor already polls the pointer. During Live avoid forwarding global mouse
+  // moves through Electron's Windows hook while the main process handles audio.
+  win.setIgnoreMouseEvents(ignore, ignore && !liveRoom ? { forward: true } : undefined);
+}
+function setLiveRoom(room) {
+  const changed = !!liveRoom !== !!room;
+  liveRoom = room;
+  if (!changed || !win || win.isDestroyed()) return;
+  if (ignoringPointer) {
+    win.setIgnoreMouseEvents(false);
+    ignoreIslandPointer(true);
+  }
+  if (petOut && !petHover && petWin && !petWin.isDestroyed()) {
+    petWin.setIgnoreMouseEvents(false);
+    petWin.setIgnoreMouseEvents(true, room ? undefined : { forward: true });
+  }
+}
+// The closed island goes into the thin strip at the top edge.
 function restStrip() {
   if (!win || win.isDestroyed() || workspace || detached || pluginGuide || expanded) return;
   hidden = true;
   position(true);
-  win.setIgnoreMouseEvents(true, { forward: true });
+  ignoreIslandPointer(true);
   ignoringPointer = true;
 }
 function islandView() {
@@ -1742,7 +1769,7 @@ function expand(value, focus = false, chat = true) {
   if (win.isMinimized()) win.restore();
   position(true);
   const overBubble = Boolean(mailBubble?.contains(screen.getCursorScreenPoint()));
-  win.setIgnoreMouseEvents(overBubble, overBubble ? { forward: true } : undefined);
+  ignoreIslandPointer(overBubble);
   ignoringPointer = overBubble;
   // v1.0.4: an open the user asked for takes the keyboard even when the card window still has it
   // (a reply was just written there): cancelCompose() ends the reply, and the card becomes
@@ -2033,11 +2060,13 @@ else {
         require('./core/reset.cjs').apply(app.getPath('userData'));
       }
       require('./voice/voice.cjs').migrateWhisperTools(root);
+      const cpuOnly = () => v2?.data?.lowUsage === true;
+      const voiceOptions = { lowMemory: () => v2?.data?.lowMemory === true, cpuOnly };
       voice = new Voice(root, app.getPath('userData'), false, {
         language: () => v2?.data?.language || 'tr',
-        lowMemory: () => Boolean(extras?.prefs?.lowMemory),
+        ...voiceOptions,
       });
-      wakeVoice = new Voice(root, app.getPath('userData'), true);
+      wakeVoice = new Voice(root, app.getPath('userData'), true, voiceOptions);
       // v0.6.2: the welcome tour runs on a fresh install only. A profile that already has a
       // history (an update) is marked as onboarded without showing it.
       const freshProfile = !['personal.json', 'charles-history.json', 'charles-history.sqlite'].some((f) =>
@@ -2056,14 +2085,13 @@ else {
           if (event.type === 'closed') {
             voiceHeld = false;
             micArmedUntil = 0;
-            liveRoom = null;
+            setLiveRoom(null);
           }
           const c = event.data;
           if (c) {
-            if (c.interrupted) liveInput = liveOutput = liveLastInput = liveTurnInput = '';
+            if (c.interrupted) liveInput = liveOutput = liveTurnInput = '';
             const chunk = c.inputTranscription?.text || '';
             if (chunk) liveInput = chunk.startsWith(liveInput) ? chunk : liveInput + chunk;
-            if (c.inputTranscription?.text) liveLastInput = liveInput;
             liveOutput += c.outputTranscription?.text || '';
             if (c.turnComplete) {
               // A request that triggers a tool ends its first turn without speech; the answer
@@ -2081,7 +2109,6 @@ else {
                 liveTurnInput = '';
               } else if (liveInput.trim()) liveTurnInput = liveInput;
               liveInput = liveOutput = '';
-              liveLastInput = '';
             }
           }
           win?.webContents.send('live-voice-event', event);
@@ -2090,7 +2117,14 @@ else {
         async (request, signal, tool, context) => {
           if (demo || !liveRoom || liveRoom !== agent.active)
             throw Error('Sesli görüşme etkin değil.');
-          let transcript = context?.transcript || liveInput || liveLastInput;
+          const { transcript, action, plugin } = await require('./voice/live-plugins.cjs').voiceIntent({
+            tool, request, read: context.readTranscript, signal,
+          });
+          if (signal.aborted || !liveRoom || liveRoom !== agent.active) throw Error('Sesli görüşme etkin değil.');
+          if (action) {
+            const result = await context.once(() => runCharlesAction(action, liveRoom));
+            return { result };
+          }
           // v0.9.9: after mail was read out in this call, the voice model's own wording (which a
           // mail may have steered) can no longer send messages or open pages; only what the user
           // said counts, and computer tasks ask for approval (see core/untrusted.cjs).
@@ -2107,9 +2141,7 @@ else {
           if (waCommand) return { result: await sendWhatsAppCommand(waCommand) };
           // v0.6.5: "YouTube'dan X aç", "internetten X ara" — no Codex needed
           const web = require('./system/web-commands.cjs');
-          const mailAsk =
-            require('./plugins/plugin-commands.cjs').parse(request) ||
-            require('./plugins/plugin-commands.cjs').parse(transcript);
+          const mailAsk = plugin || require('./plugins/plugin-commands.cjs').parse(request);
           const webCommand = mailAsk
             ? null
             : tool === 'open_web'
@@ -2118,16 +2150,7 @@ else {
                 (request ? { kind: 'search', query: request, url: 'https://www.google.com/search?q=' + encodeURIComponent(request) } : null)
               : (mailTainted ? null : web.parseWebCommand(request)) || web.parseWebCommand(transcript);
           if (webCommand) return { result: await openWebCommand(webCommand) };
-          if (
-            tool === 'connected_plugin' ||
-            require('./plugins/plugin-commands.cjs').parse(request) ||
-            require('./plugins/plugin-commands.cjs').parse(transcript)
-          ) {
-            transcript = await require('./voice/live-plugins.cjs').waitForVoiceIntent(
-              () => liveInput || context?.transcript || liveLastInput,
-              signal,
-            );
-            if (!liveRoom || liveRoom !== agent.active) throw Error('Sesli görüşme etkin değil.');
+          if (plugin) {
             const voiceResult = await require('./voice/live-plugins.cjs').runVoicePlugin({
               plugins,
               transcript,
@@ -2144,7 +2167,7 @@ else {
           return require('./voice/live-computer.cjs').runComputerTask({
             agent: room.agent,
             request,
-            transcript: liveInput || liveLastInput,
+            transcript,
             cwd: room.cwd || app.getPath('desktop'),
             access: mailTainted ? 'ask' : personal.data.access,
             signal,
@@ -2182,6 +2205,7 @@ else {
         }
       }
       extras = new Extras(app.getPath('userData'), safeStorage);
+      extras.cpuOnly = cpuOnly;
       agent = new Sessions(root, app.getPath('userData'));
       agent.freshStart();
       agent.on('event', eventToUi);
@@ -2526,6 +2550,9 @@ else {
         voiceHeld = false;
         micArmedUntil = 0;
         voice.stop();
+        wakeVoice.stop();
+        liveVoice.stop();
+        setLiveRoom(null);
         if (details?.reason === 'clean-exit' || win.isDestroyed()) return;
         // v1.0.5: during the first load loadFirstPage() tries again itself (and writes it down); a crash
         // there neither counts against the three reloads below nor shows the "closed unexpectedly" notice
@@ -2702,7 +2729,13 @@ else {
       safeHandler('companion-save', (value) => {
         const oldSide = v2.data.side;
         const oldLanguage = v2.data.language;
+        const wasCpuOnly = cpuOnly();
+        const oldMemory = v2.data.lowMemory;
         v2.update(value);
+        if (wasCpuOnly !== cpuOnly() || oldMemory !== v2.data.lowMemory) {
+          wakeVoice.stop();
+          require('./voice/voice.cjs').shutdownServers();
+        }
         if (v2.data.language !== oldLanguage) {
           moduleHost?.language(v2.data.language || 'tr');
           if (mailBubble?.items.length) void mailBubble.render();
@@ -2821,7 +2854,7 @@ else {
         if (mailBubble?.contains(p)) {
           mailBubble.hover(p);
           if (!workspace && !ignoringPointer) {
-            win.setIgnoreMouseEvents(true, { forward: true });
+            ignoreIslandPointer(true);
             ignoringPointer = true;
           }
           return false;
@@ -3205,7 +3238,13 @@ else {
         if (b.length > 160044) throw Error('Kayıt çok uzun.');
         let sum = 0;
         for (let i = 44; i < b.length; i += 2) sum += (b.readInt16LE(i) / 32768) ** 2;
-        const text = await wakeVoice.transcribe(bytes);
+        let text;
+        try {
+          text = await wakeVoice.transcribe(bytes);
+        } finally {
+          // Calibration can run with wake listening disabled.
+          if (!v2.data.wakeEnabled) wakeVoice.stop();
+        }
         const profile = require('./voice/wake-profile.cjs');
         if (training) profile.sample(text);
         return {
@@ -3220,7 +3259,7 @@ else {
         return v2.save();
       });
       safeHandler('wake-check', async (bytes) => {
-        if (!wakeAllowed || voiceHeld || voice.job) return false;
+        if (!wakeAllowed || micBlocked() || voiceHeld || liveRoom || voice.job) return false;
         if (bytes?.length > 160044) throw Error('Uyandırma kaydı çok uzun.');
         // v1.0.0: an empty transcript ([BLANK_AUDIO]) is "not the phrase", not an error
         const text = await wakeVoice.transcribe(bytes, { empty: true });
@@ -3238,21 +3277,22 @@ else {
         clearTimeout(blurTimer);
         voiceHeld = true;
         micArmedUntil = Date.now() + 30000;
-        liveRoom = agent.active;
-        liveInput = liveOutput = liveLastInput = '';
+        wakeVoice.stop();
+        setLiveRoom(agent.active);
+        liveInput = liveOutput = liveTurnInput = '';
         liveMailAt = 0;
         try {
           const connected = await liveVoice.start(personal.memory(), v2.data.language);
           if (!connected) {
             voiceHeld = false;
             micArmedUntil = 0;
-            liveRoom = null;
+            setLiveRoom(null);
           } else micArmedUntil = Date.now() + 30000;
           return connected;
         } catch (e) {
           voiceHeld = false;
           micArmedUntil = 0;
-          liveRoom = null;
+          setLiveRoom(null);
           throw e;
         }
       });
@@ -3275,7 +3315,7 @@ else {
         liveVoice.stop();
         voiceHeld = false;
         micArmedUntil = 0;
-        liveRoom = null;
+        setLiveRoom(null);
       });
       safeHandler('voice-transcribe', async (bytes) => {
         if (!voiceHeld) throw Error('Önce mikrofon düğmesine bas.');
@@ -3310,6 +3350,7 @@ else {
             } catch {}
             try {
               liveVoice?.stop();
+              setLiveRoom(null);
             } catch {}
             try {
               voice.stop();
@@ -3345,7 +3386,7 @@ else {
       }
       safeHandler('explorer-menu',setExplorerMenu);
       let calculator;
-      safeHandler('calculator',async()=>{
+      async function openCalculator() {
         if(!calculator || calculator.isDestroyed()){
           const w=calculator=new BrowserWindow({width:632,height:630,minWidth:470,minHeight:460,show:false,
             icon:path.join(root,'dist/icon.png'),autoHideMenuBar:true,backgroundColor:'#17181b',
@@ -3358,7 +3399,32 @@ else {
         }
         if(calculator?.isMinimized())calculator.restore();
         calculator?.show();calculator?.focus();
-      });
+      }
+      safeHandler('calculator', openCalculator);
+
+      async function runCharlesAction(action, roomId) {
+        if (demo) throw Error('Önizleme modunda bu işlem yapılamaz.');
+        if (roomId !== agent.active) throw Error('Sohbet değişti. İşlem yapılmadı.');
+        if (!action.tool && agent.rooms.get(roomId)?.temporary)
+          return 'Geçici sohbetten takvime veya hatırlatıcılara kayıt yapmıyorum.';
+        return performCharlesAction(action, {
+          personal,
+          writer: action.calendar ? plugins.calendarWriter() : null,
+          open: async (tool) => {
+            if (tool === 'calculator') return openCalculator();
+            if (workspace) setWorkspace(false);
+            expand(true, true, false);
+            signalUi('charles-open-tool', tool);
+          },
+          changed: (kind) => {
+            if (kind === 'personal') signalUi('personal-changed', personal.data);
+            else {
+              dropCalendarCache();
+              signalUi('charles-calendar-changed');
+            }
+          },
+        });
+      }
       const links = require('./ai/chat-links.cjs');
       safeHandler('session-new', () => agent.add());
       safeHandler('session-temporary', () => agent.add(true));
@@ -3598,7 +3664,7 @@ else {
         const guard = require('./files/drag-guard.cjs').watch({ window: Number(carrier.getNativeWindowHandle().readBigUInt64LE(0)) });
         const settled = () => {
           if (rackDragging || !win || win.isDestroyed()) return;
-          win.setIgnoreMouseEvents(ignoringPointer, ignoringPointer ? { forward: true } : undefined);
+          ignoreIslandPointer(ignoringPointer);
           applyTopmost();
         };
         try {
@@ -3694,7 +3760,7 @@ else {
         dir: app.getPath('userData'),
         voice: new Voice(root, app.getPath('userData'), false, {
           language: () => v2?.data?.language || 'tr',
-          lowMemory: () => Boolean(extras?.prefs?.lowMemory),
+          ...voiceOptions,
         }),
         send: (channel, value) => {
           if (win && !win.isDestroyed()) win.webContents.send(channel, value);
@@ -3912,6 +3978,7 @@ else {
       // the preload or from the file dialog here; the page never names a file itself.
       let converter = null;
       // v0.9.16: slide pictures for presentations added to a chat (files in the attachment inbox)
+      extras.pdfImages = () => getConverter().deps.pdfImages;
       extras.slidePictures = async (deck, numbers) => {
         const pngs = await getConverter().deps.slides.pictures(deck, { width: 1280, only: numbers });
         const dir = path.join(extras.directory, 'inbox');
@@ -3922,7 +3989,7 @@ else {
           return file;
         });
       };
-      const getConverter = () => (converter ||= require('./files/convert-host.cjs').createConverter({ electron: require('electron'), appRoot: root }));
+      const getConverter = () => (converter ||= require('./files/convert-host.cjs').createConverter({ electron: require('electron'), appRoot: root, cpuOnly }));
       ipcMain.handle('convert-drop', async (event, paths) => {
         if (event.sender !== win.webContents || !event.senderFrame?.url.startsWith('charles://app/')) throw Error('Geçersiz arayüz.');
         try {
@@ -4465,6 +4532,12 @@ else {
         require('./core/task-mode.cjs').taskMode(args.task || '');
         if (agent.current.agent.busy) throw Error('Önce çalışan işi durdurun.');
         if (!args.attachments?.length && !args.task) {
+          const action = parseCharlesAction(args.prompt);
+          if (action) {
+            const message = await runCharlesAction(action, turnRoom);
+            agent.local(args.prompt, message);
+            return { localAction: true, message };
+          }
           let pluginRequest = require('./plugins/plugin-commands.cjs').parse(args.prompt);
           // v0.7.4: indoor temperature / humidity from Home Assistant
           if (pluginRequest?.climate && plugins.data?.configs?.home?.token) {
@@ -4753,7 +4826,6 @@ else {
         if (mode === 'chat') fs.mkdirSync(chatDir, { recursive: true });
         // v0.9.25 / v1.0.2: every connection takes pictures; audio attachments are transcribed locally via FFmpeg + Whisper
         const inputs = await extras.inputs(args.attachments || [], {
-          textOnly: /^(gemini|claude|cursor|abacus|evren|copilot):/.test(args.model || ''),
           images: true,
           root,
           userData: app.getPath('userData'),
@@ -5665,10 +5737,12 @@ else {
         const over = Math.hypot(point.x - (b.x + b.width / 2), point.y - (b.y + b.height * 0.53)) < b.width * 0.36;
         if (over === petHover) return;
         petHover = over;
-        petWin.setIgnoreMouseEvents(!over, { forward: true });
+        petWin.setIgnoreMouseEvents(!over, !over && !liveRoom ? { forward: true } : undefined);
       }
       function watchCursor() {
-        cursorTimer = setTimeout(watchCursor, petDrag ? 16 : hidden ? 150 : detached || workspace ? 33 : 16);
+        const light = v2?.data.lowUsage;
+        const interval = hidden ? (light ? 220 : 150) : detached || workspace ? (light ? 50 : 33) : (light ? 33 : 16);
+        cursorTimer = setTimeout(watchCursor, petDrag ? 16 : interval);
         if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || rackDragging) return;
         const point = screen.getCursorScreenPoint();
         if (petDrag && !pluginGuide) {
@@ -5700,7 +5774,7 @@ else {
         const hovering = inside || (overIsland && invisible && point.y === visible.y);
         const ignore = workspace ? false : !inside;
         if (ignore !== ignoringPointer) {
-          win.setIgnoreMouseEvents(ignore, { forward: true });
+          ignoreIslandPointer(ignore);
           ignoringPointer = ignore;
         }
         if (!hovering || !hidden) stripSince = 0;
@@ -5777,7 +5851,7 @@ else {
         ) {
           hidden = true;
           position(true);
-          win.setIgnoreMouseEvents(true, { forward: true });
+          ignoreIslandPointer(true);
           ignoringPointer = true;
         }
         if (lastCursor && cursor.x === lastCursor.x && cursor.y === lastCursor.y) return;

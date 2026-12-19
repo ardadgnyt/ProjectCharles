@@ -21,6 +21,27 @@ async function download(url, destination, hash) {
   const cache = path.join(root, 'tools', 'voice-setup');
   fs.mkdirSync(cache, { recursive: true });
   fs.mkdirSync(path.join(root, 'models'), { recursive: true });
+  // The Vulkan CLI enumerates adapters even with -ng. Keep the CPU binaries
+  // isolated from the GPU DLLs and inside app/ so an update carries them too.
+  const cpuZip = path.join(cache, 'wake-cpu.zip');
+  await download(
+    'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip',
+    cpuZip,
+    '49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a',
+  );
+  const cpuDir = path.join(root, 'app/voice/whisper-cpu');
+  fs.mkdirSync(cpuDir, { recursive: true });
+  const cpu = require('fflate').unzipSync(fs.readFileSync(cpuZip), {
+    filter: ({ name }) => /^Release\/(ggml[\w-]*\.dll|whisper\.dll|whisper-cli\.exe)$/i.test(name),
+  });
+  if (!cpu['Release/whisper-cli.exe']) throw Error('Whisper CPU paketi eksik.');
+  for (const [name, bytes] of Object.entries(cpu)) fs.writeFileSync(path.join(cpuDir, path.basename(name)), bytes);
+  await download(
+    'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin?download=true',
+    path.join(root, 'models/ggml-tiny.bin'),
+    'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21',
+  );
+  if (process.argv.includes('--wake-only')) return;
   const zip = path.join(cache, 'whisper.zip'),
     unpack = path.join(cache, 'unpacked'),
     dest = path.join(root, 'tools/whisper');

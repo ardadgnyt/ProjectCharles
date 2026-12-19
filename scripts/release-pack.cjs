@@ -88,6 +88,8 @@ function pack({ outDir = path.join(ROOT, 'release'), extra = [] } = {}) {
       if (fs.statSync(abs).isFile() && (/^ggml.*\.dll$/i.test(f) || /^(whisper\.dll|whisper-cli\.exe|whisper-server\.exe)$/i.test(f)))
         files.set('whisper-tools/' + f, fs.readFileSync(abs));
     }
+  if (!files.has('app/voice/whisper-cpu/whisper-cli.exe') || !files.has('whisper-tools/whisper-server.exe'))
+    throw Error('Whisper CPU/GPU çalışma ortamı eksik. Önce npm run setup:voice çalıştır.');
   if (!files.has('package.json')) throw Error('package.json missing / package.json yok');
   const entries = {};
   // stored without compression for files that are compressed already, deflate for the rest

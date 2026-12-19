@@ -4,6 +4,7 @@ dist/
 
 # Large downloads and third-party tools (made by `npm run setup:voice` or bundled in releases)
 models/
+app/voice/whisper-cpu/
 tools/
 !tools/
 tools/*
@@ -17,6 +18,7 @@ tools/quickshare/python/*
 *.zip
 *.tgz
 release/
+/releases/
 dist-setup/
 _to_delete/
 _update/

@@ -303,6 +303,8 @@ contextBridge.exposeInMainWorld('charles', {
   onHistoryChanged: (cb) => ipcRenderer.on('history-changed', () => cb()),
   downloads: (action, args) => invoke('downloads', action, args),
   onDownloadsChanged: (cb) => ipcRenderer.on('downloads-changed', () => cb()),
+  onOpenTool: (cb) => ipcRenderer.on('charles-open-tool', (_e, tool) => cb(tool)),
+  onCalendarChanged: (cb) => ipcRenderer.on('charles-calendar-changed', () => cb()),
   onDownloadOffer: (cb) => ipcRenderer.on('download-offer', (_e, msg) => cb(msg)),
   copy: (text, html) => invoke('clipboard-copy', text, html),
   editPaste: () => invoke('edit-paste'),

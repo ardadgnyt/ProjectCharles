@@ -315,6 +315,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     const l = Math.max(0, Math.min(1, Number(typeof d === 'object' ? d?.level : d) || 0));
     const who = !!(typeof d === 'object' && d?.charles);
     level = l;
+    if (view !== 'shelf' || body.classList.contains('workspace')) return;
     paintBars();
     voiceBtn.classList.toggle('speaking', l > 0.08);
     if (who !== charlesTalking) {
@@ -787,6 +788,9 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   const monitor = systemMonitor(api);
   const history = historyTool(api);
   const downloads = downloadTool(api);
+  api.onOpenTool?.((sub: ToolsSub) => {
+    if (sub === 'home' || (sub !== 'calculator' && TOOLS.some(([id]) => id === sub))) openTools(sub);
+  });
   api.onDownloadOffer?.((offer: {url: string; clip: boolean}) => {
     openTools('downloads',offer);
   });

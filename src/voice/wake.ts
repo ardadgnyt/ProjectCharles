@@ -44,7 +44,6 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
     processor: ScriptProcessorNode | null = null,
     gain: GainNode | null = null,
     epoch = 0,
-    checking = false,
     cooldown = 0;
   const mic = document.getElementById('voice-call') as HTMLButtonElement;
   let threshold = WAKE.threshold;
@@ -53,7 +52,10 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
     api
       .companionRead()
       .then(
-        (p: any) => (threshold = (p.wakeProfile || p.preferences?.wakeProfile)?.threshold || 0.008),
+        (p: any) => {
+          const trained = (p.wakeProfile || p.preferences?.wakeProfile)?.threshold;
+          threshold = trained ? Math.max(0.0025, Math.min(0.008, trained * 0.75)) : WAKE.threshold;
+        },
       );
   void preferences();
   document.addEventListener('wake-trained', () => void preferences());
@@ -115,15 +117,14 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
       processor = ctx.createScriptProcessor(4096, 1, 1);
       gain = ctx.createGain();
       gain.gain.value = 0;
-      // v1.0.0: the gate (wake-gate.ts) decides which clips are checked. Listening never pauses
-      // for a check: clips that close meanwhile wait their turn, so no stretch of sound is skipped.
-      const recent = new Map<number, Float32Array>(), // the last 64 frames, by gate index
-        waiting: Uint8Array[] = [];
+      // Never accumulate stale recognitions on slower CPUs. Keep just the latest span.
+      const recent = new Map<number, Float32Array>();
+      let checking = false, waiting: Uint8Array | null = null;
       gate.restart();
       const send = (bytes: Uint8Array) => {
+        if (token !== epoch || occupied()) return;
         if (checking) {
-          waiting.push(bytes);
-          if (waiting.length > 3) waiting.shift(); // only when whisper falls far behind
+          waiting = bytes;
           return;
         }
         checking = true;
@@ -131,7 +132,7 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
           .wakeCheck(bytes)
           .then(async (hit: boolean) => {
             if (hit && token === epoch && !occupied()) {
-              waiting.length = 0;
+              waiting = null;
               stop();
               cooldown = Date.now() + 5000;
               await api.expand(true);
@@ -145,17 +146,22 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
           .catch(() => {})
           .finally(() => {
             checking = false;
-            const next = waiting.shift();
+            const next = waiting;
+            waiting = null;
             if (next && token === epoch) send(next);
           });
       };
       processor.onaudioprocess = (e) => {
         if (token !== epoch || occupied()) return;
         const a = e.inputBuffer.getChannelData(0),
-          rms = Math.sqrt(a.reduce((s, x) => s + x * x, 0) / a.length);
+          frame = recent.get(gate.i + 1 - 64) || new Float32Array(a.length);
+        let energy = 0;
+        for (let i = 0; i < a.length; i++) energy += a[i] * a[i];
+        const rms = Math.sqrt(energy / a.length);
         gate.threshold = threshold;
         const span = gate.push(rms);
-        recent.set(gate.i, a.slice());
+        frame.set(a);
+        recent.set(gate.i, frame);
         recent.delete(gate.i - 64);
         if (!span) return;
         const clip: Float32Array[] = [];
