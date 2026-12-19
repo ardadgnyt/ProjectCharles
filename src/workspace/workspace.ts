@@ -30,6 +30,7 @@ const SETTINGS_ICONS: Record<string, string> = {
   look: 'palette',
   memory: 'bulb',
   access: 'lock',
+  'ai-extensions': 'puzzle',
   connections: 'puzzle',
   modules: 'blocks',
   shortcuts: 'keyboard',
@@ -206,6 +207,7 @@ export function workspaceUI(d: WorkspaceDeps) {
   );
   // v0.7.2: files, code and terminal output on the right (side-panel.ts)
   const panelSide = sidePanel({ api, notice: d.notice, isOpen: () => on });
+  const questionB = iconButton('chat', 'Yan soru', () => panelSide.requestQuestion(), 'ws-icon ws-question');
   const panelB = iconButton('panelRight', 'Yan paneli aç veya kapat', () => panelSide.toggle());
   // v1.1.0: change review opens in the right column (review.ts). The "Şu an ne yapıyorum?" strip and
   // the work queue (work.ts, v0.7.7) are gone: the steps list of each answer already says what runs.
@@ -248,6 +250,7 @@ export function workspaceUI(d: WorkspaceDeps) {
     subagentsWidth = Math.max(248, Math.min(Math.round(window.innerWidth * 0.52), Math.round(w)));
     chat.style.setProperty('--subagents-w', subagentsWidth + 'px');
   };
+  let returnToAgents=false;
   let subagentsPinnedManual = false;
   function syncSubagentsButton() {
     const visible = !subagentsPane.hidden;
@@ -302,7 +305,9 @@ export function workspaceUI(d: WorkspaceDeps) {
     agentsB.classList.toggle('has-active', active > 0);
     agentsB.classList.toggle('has-tasks', total > 0);
     agentsB.dataset.tone = total ? String(detail.tone || '') : '';
-    if (detail.autoOpen && on) {
+    if(!total) returnToAgents=false;
+    if(!on && total) returnToAgents=true;
+    if (detail.autoOpen && on && !chat.querySelector('.side-ask')) {
       if (view === 'home') showChat();
       showSubagentsPane(false);
     } else if (detail.roomChanged && total === 0 && !subagentsPane.hidden && !subagentsPinnedManual) {
@@ -318,7 +323,7 @@ export function workspaceUI(d: WorkspaceDeps) {
     el('i', 'ws-vsep'),
     el('div', 'ws-chat-heading', chatTitle, chatPath),
     modeSlot,
-    el('div', 'ws-chat-tools', findBox, findB, agentsB, reviewB, panelB, moreB),
+    el('div', 'ws-chat-tools', findBox, findB, agentsB, reviewB, questionB, panelB, moreB),
   );
   const chatBody = el('div', 'ws-chat-body');
   const chat = el('div', 'ws-view ws-chat-view', chatHead, chatBody, panelSide.element, subagentsPane);
@@ -334,20 +339,38 @@ export function workspaceUI(d: WorkspaceDeps) {
   const dragFrom = (e: PointerEvent) => {
     if (e.button !== 0 || !on) return;
     const t = e.target as HTMLElement;
-    const blank = t === body || t === side || t === root || titlebar.contains(t);
+    const blank = t === body || t === side || t === root || titlebar.contains(t) ||
+      t===chatHead || t.classList.contains('ws-chat-heading') || t===modeSlot;
     if (!blank || t.closest('button, input, textarea, select, a')) return;
     e.preventDefault();
-    const target = e.currentTarget as HTMLElement;
-    target.setPointerCapture?.(e.pointerId);
-    void api.workspaceWindow('drag-start');
-    const end = () => {
-      target.removeEventListener('pointerup', end);
-      target.removeEventListener('lostpointercapture', end);
+    e.stopPropagation();
+    const controller=new AbortController();
+    const end=()=>{
+      controller.abort();
       void api.workspaceWindow('drag-end');
     };
-    target.addEventListener('pointerup', end);
-    target.addEventListener('lostpointercapture', end);
+    // Let the OS take capture for Snap. The main process watches release during fallback.
+    void api.workspaceWindow('drag-start');
+    const opts={capture:true,signal:controller.signal};
+    for(const name of ['pointerup','pointercancel','lostpointercapture','blur'])window.addEventListener(name,end,opts);
+    window.addEventListener('pointermove',ev=>{if(!(ev.buttons&1))end();},opts);
+    window.addEventListener('pointerdown',end,{...opts,once:true});
   };
+  // Supply only the empty title strip to main so streamed output cannot delay a drag.
+  function publishTitle(){
+    if(!on || !titlebar.isConnected)return;
+    const left=titlebar.querySelector('.ws-title-left')!.getBoundingClientRect();
+    const right=titlebar.querySelector('.ws-title-actions')!.getBoundingClientRect();
+    const rect=titlebar.getBoundingClientRect();
+    const disabled=document.querySelector('dialog[open],.ws-modal-back:not([hidden])');
+    titlebar.classList.toggle('ws-drag-reset', Boolean(disabled));
+    chatHead.classList.toggle('ws-drag-reset', Boolean(disabled));
+    void api.workspaceWindow('title-area',disabled?null:{left:left.right,right:right.left,bottom:rect.bottom});
+  }
+  const watchTitle=new ResizeObserver(publishTitle);
+  for(const el of [titlebar,...titlebar.children]) watchTitle.observe(el);
+  new MutationObserver(records=>{if(records.some(r=>r.target instanceof HTMLElement && r.target.matches('dialog,.ws-modal-back'))) publishTitle();})
+    .observe(document.body,{attributes:true,subtree:true,attributeFilter:['open','hidden']});
   titlebar.addEventListener('pointerdown', dragFrom);
   body.addEventListener('pointerdown', dragFrom);
 
@@ -589,6 +612,7 @@ export function workspaceUI(d: WorkspaceDeps) {
     switching();
     try {
       await api.workspace(true);
+      if(!on) apply(await api.workspaceState());
     } catch (e) {
       switched();
       d.notice((e as Error).message);
@@ -629,6 +653,7 @@ export function workspaceUI(d: WorkspaceDeps) {
     for (const dlg of ['settings-panel', 'sessions-panel'])
       (document.getElementById(dlg) as HTMLDialogElement | null)?.close?.();
     if (on) {
+      requestAnimationFrame(publishTitle);
       decorateSettings();
       petSlot.append(pet);
       chatBody.append(content);
@@ -636,9 +661,12 @@ export function workspaceUI(d: WorkspaceDeps) {
       keyTip();
       void sidebar.refresh();
       // v0.9.25: an approval or a question that waits is shown, not hidden behind the home page
-      if (document.querySelector('#requests .request')) showChat();
+      if(returnToAgents) {returnToAgents=false; showChat(); showSubagentsPane(false);}
+      else if (document.querySelector('#requests .request')) showChat();
       else showHome();
     } else {
+      returnToAgents=agentsB.classList.contains('has-tasks');
+      panelSide.hide();
       dashboard.hide();
       sidebar.closeMenu();
       hideSubagentsPane();
@@ -654,24 +682,12 @@ export function workspaceUI(d: WorkspaceDeps) {
     apply(v);
     refreshDrag();
   });
-  // v0.7.7: the title bar sometimes stopped dragging the window (it stayed where it was).
-  // Chromium sends the draggable area to the window only when it changes; after the page
-  // moved between the island and the app window, after a dialog or a resize it could be
-  // stale. Flipping the area off and on again makes Chromium send it afresh.
+  // Keep the OS caption active even when the renderer cannot deliver a frame.
+  // Only a real modal may cover the title strip. Refresh hit bounds without
+  // toggling drag on every focus, resize or workspace-state notification.
   let dragTimer = 0;
   function refreshDrag() {
-    if (!on) return;
-    titlebar.classList.add('ws-drag-reset');
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        titlebar.classList.remove('ws-drag-reset');
-      }),
-    );
-    window.clearTimeout(dragTimer);
-    dragTimer = window.setTimeout(() => {
-      titlebar.classList.add('ws-drag-reset');
-      requestAnimationFrame(() => requestAnimationFrame(() => titlebar.classList.remove('ws-drag-reset')));
-    }, 400);
+    if (on) publishTitle();
   }
   window.addEventListener('focus', refreshDrag);
   window.addEventListener('resize', () => {
@@ -691,5 +707,5 @@ export function workspaceUI(d: WorkspaceDeps) {
   });
   void api.workspaceState?.().then(apply).catch(() => {});
 
-  return { isOpen: () => on, enter, leave, showChat, showHome };
+  return { isOpen: () => on, enter, leave, showChat, showHome, openSettings };
 }

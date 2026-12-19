@@ -188,7 +188,7 @@ const CLAUDE_SUBAGENT_MCP_TOOLS = [
   'mcp__charles_subagents__run_subagents',
 ];
 
-function launchPlan({ provider, model, mode, access, projectDir, workspace, images = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false }) {
+function launchPlan({ provider, model, mode, access, projectDir, workspace, subagent = false, images = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false, includeSubagentMcp = true, claudeExtraMcpTools = [] }) {
   const web = WEB_TASKS.includes(task);
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
@@ -205,7 +205,10 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, imag
       if (!CLAUDE_EFFORTS.includes(picked)) throw Error('Bu model için geçerli bir efor seçimi değil.');
       cli.push('--effort', picked);
     }
-    const mcpAllow = claudeMcpFile ? CLAUDE_SUBAGENT_MCP_TOOLS : [];
+    const extraMcpAllow = Array.isArray(claudeExtraMcpTools)
+      ? claudeExtraMcpTools.filter((n) => /^[a-z0-9_]{1,64}$/i.test(String(n || ''))).map((n) => `mcp__charles_subagents__${n}`)
+      : [];
+    const mcpAllow = claudeMcpFile ? [...(includeSubagentMcp ? CLAUDE_SUBAGENT_MCP_TOOLS : []), ...extraMcpAllow] : [];
     if (reach.everywhere) {
       // v1.0.7: "Tam erişim": every file and the command tools, like Codex
       const builtin = [...EDIT_TOOLS, ...SHELL_TOOLS].join(',');
@@ -246,18 +249,20 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, imag
       reach.everywhere || reach.write ? 'accept-edits' : 'plan',
       ...geminiModel(model),
     ];
+    // Resolve relative paths in the approved source tree, not the empty CLI profile.
+    const readRoot=subagent && !tools && level==='ask' && reach.dirs[0];
     if (tools) cli.push('--add-dir', cwd);
     // v1.0.7: every folder named in the chat (agy takes --add-dir again for each)
-    if (!reach.everywhere) for (const d of named) cli.push('--add-dir', d);
+    if (!reach.everywhere) for (const d of named) if(d!==readRoot)cli.push('--add-dir', d);
     if (imageDir) cli.push('--add-dir', imageDir);
     // v0.9.25: a picture agy draws takes its image-generator a while; chat answers get 6 minutes
     return {
       cli,
-      cwd,
+      cwd: readRoot || cwd,
       timeoutMs: working || subagentMcp ? timeoutMs : 360000,
       tools,
       reach,
-      geminiSettings: geminiSettings(level, tools, { imageDir, projectDir: tools ? cwd : null, web, folders: named, everywhere: reach.everywhere, subagentMcp }),
+      geminiSettings: geminiSettings(level, tools, { imageDir, projectDir: tools ? cwd : null, web, folders: subagent ? reach.dirs : named, everywhere: reach.everywhere, subagentMcp }),
     };
   }
   // cursor
@@ -365,12 +370,20 @@ function claudeItems(event) {
         };
       else if (/^(WebSearch|WebFetch)$/.test(name))
         item = { type: 'webSearch', query: String(input.query || input.url || '') };
-      else if (/^mcp__charles_subagents__/.test(name))
+      else if (/^mcp__charles_subagents__/.test(name)) {
+        const bare = name.replace(/^mcp__charles_subagents__/, '');
+        const isSub = bare === 'run_subagents' || bare === 'list_subagent_providers';
         item = {
           type: 'mcpToolCall',
-          tool: 'subagents',
-          command: name.endsWith('run_subagents') ? 'Alt ajanlar çalıştırılıyor' : 'Bağlı alt ajanlar kontrol ediliyor',
+          tool: isSub ? 'subagents' : bare,
+          command:
+            bare === 'run_subagents'
+              ? 'Alt ajanlar çalıştırılıyor'
+              : bare === 'list_subagent_providers'
+                ? 'Bağlı alt ajanlar kontrol ediliyor'
+                : require('./extensions/tool-hub.cjs').activityLabel(bare, input),
         };
+      }
       else
         item = {
           type: 'mcpToolCall',

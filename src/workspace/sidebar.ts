@@ -8,6 +8,7 @@ import { modal } from './modal';
 type Room = {
   id: string;
   name: string;
+  temporary?: boolean;
   folderId?: string | null;
   projectId?: string | null;
   updatedAt: number;
@@ -80,7 +81,10 @@ export function workspaceSidebar(d: SidebarDeps) {
   const tree = el('div', 'ws-tree');
   tree.setAttribute('role', 'tree');
   tree.setAttribute('aria-label', 'Sohbetler ve projeler');
-  card.append(head, newChat, searchRow, tree);
+  const temp=el('button','ws-new ws-temp',icon('chat'),el('span','','Geçici sohbet'));
+  temp.type='button';
+  temp.onclick=()=>void run(async()=>{await roomActions().create(true);d.opened();await refresh();});
+  card.append(head, newChat,temp, searchRow, tree);
 
   const run = async (fn: () => Promise<any>) => {
     try {
@@ -93,7 +97,7 @@ export function workspaceSidebar(d: SidebarDeps) {
     await run(async () => {
       // An empty chat is reused instead of piling up empty ones.
       const feed = document.getElementById('feed');
-      if (!feed?.querySelector('.message')) {
+      if (!feed?.querySelector('.message') && !document.body.classList.contains('temporary-chat')) {
         d.opened();
         return;
       }
@@ -139,6 +143,7 @@ export function workspaceSidebar(d: SidebarDeps) {
         f = state.folders.find((x) => x.id === f!.parentId);
       }
     }
+    if(active)document.body.classList.toggle('temporary-chat',!!active.temporary);
     if (!wasOpen && autoOpened) return refresh();
     paint();
     d.refreshed?.();
@@ -208,7 +213,12 @@ export function workspaceSidebar(d: SidebarDeps) {
 
   function moveTo(r: Room, anchor: HTMLElement) {
     popup(anchor, [
-      ['chat', 'Klasörsüz', () => edit({ action: 'move-chat', roomId: r.id, parentId: null })],
+      ...(r.temporary ? [] : [['chat', 'Klasörsüz', () => edit({ action: 'move-chat', roomId: r.id, parentId: null })]]),
+      ...(r.temporary ? [['plus','Yeni klasör',()=>inline(anchor.closest('.ws-row') as HTMLElement,'',async name=>{
+        await edit({action:'create',name});
+        const f=state.folders.find(f=>!f.parentId&&f.name===name.trim());
+        if(f) await edit({action:'move-chat',roomId:r.id,parentId:f.id});
+      })]]:[]),
       ...state.folders.map(
         (f) =>
           ['folder', f.name, () => edit({ action: 'move-chat', roomId: r.id, parentId: f.id })] as [
@@ -422,10 +432,10 @@ export function workspaceSidebar(d: SidebarDeps) {
     b.onclick = () => void open(r.id);
     const more = iconButton('dots', r.name + ' · işlemler', () =>
       popup(more, [
-        ['pencil', 'Adlandır', () => inline(row, r.name, (name) => api.historyManage({ id: r.id, action: 'rename', name }).then(refresh))],
-        ['pin', r.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle', () => api.historyManage({ id: r.id, action: 'pin' }).then(refresh)],
+        ...(r.temporary?[]:[['pencil', 'Adlandır', () => inline(row, r.name, (name) => api.historyManage({ id: r.id, action: 'rename', name }).then(refresh))],
+        ['pin', r.pinned ? 'Sabitlemeyi kaldır' : 'Sabitle', () => api.historyManage({ id: r.id, action: 'pin' }).then(refresh)]]),
         ['move', 'Klasöre taşı', () => moveTo(r, more)],
-        ['project', r.projectId ? 'Projeyi değiştir' : 'Projeye ekle', () => moveToProject(r, more)],
+        ['project', r.temporary?'Projeye aktar':r.projectId ? 'Projeyi değiştir' : 'Projeye ekle', () => moveToProject(r, more)],
         // v1.1.0: to a .charles-chat file, to open it on another computer
         [
           'upload',
@@ -606,7 +616,7 @@ export function workspaceSidebar(d: SidebarDeps) {
     // A match already shown in its group should not appear again under search results.
     const shownFolders = new Set(projectsOpen ? folders.map((f) => f.id) : []);
     const shownIds = new Set(projListOpen ? shownProjects.map((p) => p.id) : []);
-    const loose = matches.filter((r) => q
+    const loose = matches.filter(r=>!r.temporary).filter((r) => q
       ? !(r.folderId && shownFolders.has(r.folderId)) && !(r.projectId && shownIds.has(r.projectId))
       : !r.folderId && !r.projectId);
 
@@ -614,12 +624,33 @@ export function workspaceSidebar(d: SidebarDeps) {
       tree.append(el('div', 'ws-section ws-recent', el('span', 'ws-section-title', q ? 'Bulunan sohbetler' : 'Son sohbetler')));
       for (const r of loose) tree.append(chatRow(r));
     }
+    const ephemeral=matches.filter(r=>r.temporary);
+    if (!q && ephemeral.length) {
+      tree.append(el('div','ws-section ws-recent',el('span','ws-section-title','Geçici Sohbetler')));
+      for (const r of ephemeral) tree.append(chatRow(r));
+    }
     if (!matches.length && q) tree.append(el('p', 'ws-empty', 'Aramaya uyan sohbet yok.'));
   }
 
   search.oninput = runSearch;
   api.onFoldersChanged?.(() => void run(refresh));
   document.addEventListener('charles-rooms', () => void run(refresh));
+  document.addEventListener('charles-branch-opened',(e:any)=>{
+    const room:Room=e.detail;
+    ++searchSeq;
+    clearTimeout(searchTimer);
+    search.value='';
+    hits=null;
+    activeRoom=room;
+    if(room.folderId)projectsOpen=true;
+    if(room.projectId)projListOpen=true;
+    autoOpened=false;
+    d.refreshed?.();
+    void run(async()=>{
+      await refresh();
+      if(activeRoom?.id===room.id)tree.querySelector('.ws-chat-row.on')?.scrollIntoView({block:'nearest'});
+    });
+  });
 
 
   /** The active chat and its folder path, for the chat header. */

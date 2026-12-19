@@ -3581,3 +3581,96 @@ body.keyboard-nav #settings-panel .cs-option.cs-active {
   color: var(--btn-disabled-text);
   cursor: default;
 }
+
+/* v1.1.8: Settings -> AI Eklentileri */
+#settings-panel .settings-page[data-category="ai-extensions"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#settings-panel .settings-page :is(.ai-ext-head, .ai-ext-groups) {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ai-ext-heading, .ai-ext-top, .ai-ext-dl, .ai-ext-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.ai-ext-heading, .ai-ext-dl, .ai-ext-presets, .ai-ext-badges {
+  flex-wrap: wrap;
+}
+#settings-panel .ai-ext-heading :is(h3,p) { margin: 0; }
+#settings-panel .ai-ext-head .hint { margin: 6px 0 12px; }
+.ai-ext-summary, .ai-ext-dl-status, .ai-ext-badges {
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+  line-height: 1.5;
+}
+.ai-ext-presets, .ai-ext-badges { display: flex; gap: 6px; }
+#settings-panel .settings-body :is(.ai-ext-preset,.ai-ext-btn) {
+  min-height: 30px;
+  padding: 5px 11px;
+  max-width: 100%;
+  white-space: normal;
+}
+.ai-ext-group { margin: 22px 0 0; }
+#settings-panel .settings-page .ai-ext-group h3 { margin: 0 0 9px; }
+.ai-ext-list {
+  background: var(--ch-card);
+  border: 1px solid var(--sb-line);
+  border-radius: var(--r-lg);
+}
+.ai-ext-card { padding: 14px 16px; }
+.ai-ext-card + .ai-ext-card { border-top: 1px solid var(--sb-line); }
+.ai-ext-title { min-width: 0; line-height: 1.4; color: var(--sb-text); }
+.ai-ext-title strong { font-size: var(--fs-i4); font-weight: var(--fw-strong); }
+#settings-panel .ai-ext-card input[type="checkbox"] { margin: 0; flex: none; }
+#settings-panel .ai-ext-card .ai-ext-desc { margin: 4px 0 7px; line-height: 1.5; }
+.ai-ext-badges { gap: 4px 8px; }
+.ai-ext-badge { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ai-ext-badge:not(:last-child)::after {
+  content: '';
+  width: 3px;
+  height: 3px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .6;
+}
+.ai-ext-dl { margin-top: 9px; }
+.ai-ext-dl-actions { min-width: 0; }
+.ai-ext-bar { height: 4px; margin-top: 8px; border-radius: var(--r-sm); overflow: hidden; background: var(--sb-line); }
+.ai-ext-bar-fill { height: 100%; background: var(--sb-accent); }
+.ai-ext-config { margin-top: 8px; }
+#settings-panel .ai-ext-config summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 2px 3px 0;
+  color: var(--sb-text);
+  cursor: pointer;
+  font-weight: var(--fw-strong);
+  font-size: var(--fs-i3);
+}
+.ai-ext-config summary::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.ai-ext-config[open] summary::after { transform: translateY(2px) rotate(225deg); }
+#settings-panel .settings-page .ai-ext-config label {
+  margin: 9px 0 0;
+  font-size: var(--fs-i3);
+  color: var(--sb-text);
+}
+#settings-panel .ai-ext-config .ai-ext-opt { display: flex; flex-direction: row-reverse; cursor: pointer; }
+#settings-panel .ai-ext-config .ai-ext-field { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+#settings-panel .ai-ext-field input { box-sizing: border-box; width: 100%; min-width: 0; }
+

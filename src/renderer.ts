@@ -1,4 +1,7 @@
 import { settingsCards } from './settings/settings-cards';
+import { chatLinks } from './chat/links';
+import { aiExtPicker } from './chat/ai-ext-picker';
+import { aiExtensionsUI } from './settings/ai-extensions';
 import { languageUI, t } from './settings/i18n';
 import { wakeTraining } from './voice/wake-training';
 import { pluginsUI } from './settings/plugins';
@@ -13,6 +16,7 @@ import { wakeUI } from './voice/wake';
 import { usageUI, LOW_QUOTA, lowQuotaText, type LowQuota, type LowWindow } from './island/usage';
 import { percent } from './settings/time-units';
 import { proposalsUI } from './chat/proposals';
+import { quotaCard, quotaActions } from './chat/quota-card';
 import { stoppedText } from './chat/stop-text';
 import { paintSoundButton } from './ui/sound-button';
 import { micPrivacyUI } from './ui/mic-button';
@@ -42,7 +46,7 @@ import { BotEngine } from './vendor/slime/engine';
 import { Sound } from './vendor/core/sound';
 import type { BotStateName } from './vendor/core/layout';
 import { extraUI } from './settings/extras';
-import { copyIcon, updateMarkdown, messageSource, setQuestionHandler, renderUserMarkdown } from './chat/markdown';
+import { copyIcon, updateMarkdown, setPanelDragging, messageSource, setQuestionHandler, renderUserMarkdown } from './chat/markdown';
 import { formulaClip, copySelection } from './chat/math-copy';
 import { promptMath } from './chat/prompt-math';
 import { questionCard } from './chat/ai-questions';
@@ -587,6 +591,7 @@ function row(text: string, className = '', attachments: any[] = [], sentAt = Dat
   const el = document.createElement('div');
   el.className = `message ${className}`;
   el.textContent = text;
+  if (className.split(' ').includes('agent')) el.dataset.turnIndex=String(userOrdinal-1);
   if (className === 'user') {
     el.dataset.userIndex = String(userOrdinal++);
     const copy = document.createElement('span');
@@ -740,6 +745,7 @@ function agentMessage(id: string, text: string, replace = false) {
     el = markAnswer(row('', 'agent'));
     messages.set(id, el);
   }
+  if(replace) el.dataset.answerId=String(id||'');
   const cut = splitAt.get(id) || 0;
   if (replace && cut) text = text.slice(cut).replace(/^\s+/, '');
   updateMarkdown(el, text, replace);
@@ -754,12 +760,39 @@ feed.addEventListener('copy', (e) => {
   e.clipboardData.setData('text/plain', clip.text);
   if (clip.html) e.clipboardData.setData('text/html', clip.html);
 });
+let branching=false;
 feed.addEventListener('click', (e) => {
   const action = (e.target as HTMLElement).closest<HTMLElement>('[data-answer-action]');
   if (action) {
     e.preventDefault();
     const message = action.closest<HTMLElement>('.message')!;
     const block = action.closest<HTMLElement>('.code-block');
+    if(['branch','side'].includes(action.dataset.answerAction||'')){
+      const target={id:steer.currentRoom(),index:Number(message.dataset.turnIndex),itemId:message.dataset.answerId,local:message.classList.contains('local-answer')};
+      void attempt(async()=>{
+        if(action.dataset.answerAction==='branch'){
+          if(branching)return;
+          branching=true;
+          const owner=roomToken;
+          action.setAttribute('aria-busy','true');
+          try {
+            const snapshot=await api.branch(target);
+            if(owner!==roomToken)return;
+            features.clear();
+            await switchRoom(snapshot,true);
+          } finally {
+            branching=false;
+            action.removeAttribute('aria-busy');
+          }
+        } else {
+          if(!panelUI.isOpen()) await panelUI.enter();
+          if(!panelUI.isOpen()) return;
+          panelUI.showChat();
+          document.dispatchEvent(new CustomEvent('charles-side-question',{detail:target}));
+        }
+      });
+      return;
+    }
     if (action.dataset.answerAction === 'math') {
       if (String(window.getSelection() || '').trim()) return;
       const el = action.closest<HTMLElement>('[data-tex]');
@@ -1111,6 +1144,8 @@ function event(e: any) {
     case 'room-reset':
       // Sync steer and subagents tracker when choose-folder opens a fresh room in main.cjs.
       if (e.data?.id) {
+        linksUI.switchTo(e.data);
+        aiExtPickerUI.switchTo(e.data);
         steer.switchTo(String(e.data.id));
         try {
           subagentsTracker?.setRoom(String(e.data.id), { newThisRun: true });
@@ -1129,6 +1164,9 @@ function event(e: any) {
       markSteer(row(e.data, 'user', e.attachments || [], Number(e.at) || 0), !!e.steer);
       break;
     case 'history-local':
+      if (e.quota?.windows?.length) { row('', 'quota-row').append(quotaCard(e.quota, e.at, true)); break; }
+      if (e.quota?.changed) { row(e.data,'review-notice'); break; }
+      if(e.reviewNotice){row(e.data,'review-notice');break;}
       // answered by Charles himself, not by an AI: no model on its line
       updateMarkdown(row('', 'agent local-answer'), e.data, true);
       break;
@@ -1437,14 +1475,17 @@ function olderMessages(id:string, before:number, token:number) {
   // only once the latest messages are on screen (the list opens scrolled to the bottom)
   window.setTimeout(() => token === roomToken && more.isConnected && observer.observe(more), 600);
 }
-async function switchRoom(r: any) {
+async function switchRoom(r: any, branched=false) {
   document.dispatchEvent(new CustomEvent('charles-conversation-reset', { detail: { busy: !!r.busy } }));
   const token = ++roomToken;
   resetSlices();
+  linksUI.switchTo(r);
+  aiExtPickerUI.switchTo(r);
   steer.switchTo(r.id || r.active || '');
   dispatching = false;
   sendingFiles = [];
-  await voice.stop();
+  // Stopping voice in the old chat must not delay rendering the selected room.
+  void voice.stop().catch(()=>{});
   if (token !== roomToken) return;
   for (const card of requests.values()) card.remove();
   requests.clear();
@@ -1484,6 +1525,15 @@ async function switchRoom(r: any) {
   if (!busy) steer.restoreDraft();
   else steer.paint();
   features.sessions(r.sessions);
+  if(branched){
+    activityState.reset();
+    state('idle','Hazırım.');
+    const selected=r.sessions.find((x:any)=>x.id===r.id);
+    if(selected)document.dispatchEvent(new CustomEvent('charles-branch-opened',{detail:selected}));
+    if(panelUI.isOpen())panelUI.showChat();
+    stickToBottom(feed,true);
+    prompt.focus({preventScroll:true});
+  }
   controls();
   if (!demo) {
     const a = await api.connect();
@@ -1525,6 +1575,7 @@ micPrivacyUI(api, notice);
 wakeUI(api, () => busy || voice.active(), notice);
 wakeTraining(api, notice);
 pluginsUI(api, notice);
+aiExtensionsUI(api, notice);
 gcalCard(api, notice);
 whatsappCard(api, notice);
 // v0.8.0: Ayarlar → Modüller, and Slime's expressions asked for by a module
@@ -1564,11 +1615,28 @@ languageUI(api);
 updatePage(api, notice);
 accountTab(api, notice);
 // v0.7.1 SpecialBeta: the workspace (app) window
-appWindowUI({
+const panelUI=appWindowUI({
   api,
   notice,
   version: document.querySelector('.version-label')?.textContent?.trim() || '',
 });
+const linksUI=chatLinks(api,notice);
+const aiExtPickerUI = aiExtPicker(api, notice, () => panelUI.openSettings('ai-extensions'));
+api.onDrag?.((active: boolean) => setPanelDragging(active));
+document.addEventListener('charles-request-side',()=>{
+  if(panelUI.isOpen())document.dispatchEvent(new CustomEvent('charles-side-question',{
+    detail:{id:steer.currentRoom(),latest:true}
+  }));
+});
+api.onExplorer?.((item:any)=>void attempt(async()=>{
+  if(item.error)throw Error(item.error);
+  if(item.action==='ask'){
+    if(!panelUI.isOpen())await panelUI.enter();
+    if(item.room){features.take([]);await switchRoom(item.room);}
+    panelUI.showChat();
+  }else await api.islandView('shelf');
+  if(item.files.length)await api.explorerFiles(item.action,item.files);
+}));
 settingsPolish();
 document.addEventListener('charles-startup-model', (e: any) => {
   startupModel = e.detail;
@@ -1628,8 +1696,7 @@ const subagentsTracker = createSubagentsView(api, syncAgentPets, agentDetail(api
       subagentsTracker.mountPanel(rightSlot);
       return;
     }
-    const existing = document.getElementById('subagents-panel');
-    if (existing) subagentsTracker.mountPanel(existing);
+    // Never mount into the island, even during a mode change.
   };
   mountWorkspaceSubagents();
   setTimeout(mountWorkspaceSubagents, 300);
@@ -1848,9 +1915,11 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
       const reply = await proposals.typed(text).catch(() => null);
       if (owner !== roomToken) return false;
       if (reply !== null) {
-        row(text, 'user');
         prompt.value = '';
-        updateMarkdown(row('', 'agent'), reply, true);
+        if (reply) {
+          row(text, 'user');
+          updateMarkdown(row('', 'agent'), reply, true);
+        }
         state('finished', 'Tamamlandı');
         return true;
       }
@@ -1901,7 +1970,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
         $('composer-task').hidden = true;
       }
       if (result?.localAction) {
-        updateMarkdown(row('', 'agent'), result.message, true);
+        updateMarkdown(row('', 'agent local-answer'), result.message, true);
         if (result.search) {
           const results = document.createElement('div');
           feed.append(results);
@@ -2144,6 +2213,8 @@ void attempt(async () => {
   // chat after reboot) so previous chats' subagents never appear in a new chat.
   // v1.0.4: the boot chat is made in this run, so tasks read back from disk are never its own
   // (room ids are also no longer handed out twice: app/ai/sessions.cjs).
+  linksUI.switchTo(b.room || {});
+  aiExtPickerUI.switchTo(b.room || {});
   subagentsTracker.setRoom(b.room?.id || null, { newThisRun: !!b.room?.newThisRun });
   if (b.room?.events?.length) {
     await switchRoom(b.room);
@@ -2179,6 +2250,7 @@ void attempt(async () => {
 const tour = onboardingUI(api, bot, notice);
 // v0.5.3: Charles asks things in the chat by himself (calendar dates, low quota).
 const proposals = proposalsUI({
+  quotaCard, quotaActions,
   api,
   row,
   notice,
@@ -2231,22 +2303,23 @@ function lowQuota(q: LowQuota) {
     seen.add(p);
     alternatives.push(o);
   }
-  const text = lowQuotaText(q, alternatives.length);
+  const text = lowQuotaText(q, alternatives.length).split('\n\n').slice(0,2).join('\n\n');
   const named = (o: HTMLOptionElement) => o.textContent || o.value;
   proposals.local(text, [
     ...alternatives.slice(0, 3).map((o, i) => ({
       id: o.value,
+      short: named(o), provider: quotaProvider(o.value),
       label: t('{model} modeline geç').replace('{model}', named(o)),
       primary: i === 0,
       run: () => {
         if (busy) throw Error(t('Önce çalışan iş bitsin, sonra geçebilirim.'));
         model.value = o.value;
         model.dispatchEvent(new Event('change', { bubbles: true }));
-        return t('Tamam, {model} modeline geçtim.').replace('{model}', '**' + named(o) + '**');
+        return t('{model} seçildi').replace('{model}', named(o));
       },
     })),
-    { id: 'stay', label: t(alternatives.length ? 'Böyle kalsın' : 'Tamam'), run: () => t('Peki.') },
-  ]);
+    { id: 'stay', label: t(alternatives.length ? 'Aynı modelle devam' : 'Tamam'), run: () => '' },
+  ], q);
   // one card for the whole event (its id has no window in it: a second card would replace it)
   void api
     .charlesBubble({

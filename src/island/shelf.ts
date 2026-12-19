@@ -733,7 +733,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   }
 
   // ── Araçlar: Renk seçici, Zamanlayıcı, the v0.9.14 tools and the installed modules ──
-  type ToolsSub = 'clipboard' | 'downloads' | 'home' | 'colors' | 'timer' | 'reminders' | 'calendar' | 'mail' | 'usage' | 'home-assistant' | 'monitor';
+  type ToolsSub = 'calculator' | 'clipboard' | 'downloads' | 'home' | 'colors' | 'timer' | 'reminders' | 'calendar' | 'mail' | 'usage' | 'home-assistant' | 'monitor';
   let toolsSub: ToolsSub = 'home';
   // v0.9.14: Hatırlatıcılar, Takvim, E-postalar and Akıllı ev are the app window's own cards
   // (borrowed from src/workspace/dashboard.ts); Kullanım özeti is Ayarlar → Haftalık özet.
@@ -768,6 +768,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   const TOOLS: [Exclude<ToolsSub, 'home'>, string, string][] = [
     ['clipboard', 'copy', 'Pano'],
     ['downloads', 'download', 'İndirme Yöneticisi'],
+    ['calculator','calculator','Bilimsel Hesap Makinesi'],
     ['colors', 'pipette', 'Renk seçici'],
     ['timer', 'timer', 'Zamanlayıcı'],
     ['reminders', 'checklist', 'Hatırlatıcılar'],
@@ -790,7 +791,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     t.dataset.sub = sub;
     // v1.0.0 (tips): the whole name as a tooltip, shown only while the tile cuts it (ui/tooltip.ts)
     t.dataset.tip = title;
-    t.onclick = () => openTools(sub);
+    t.onclick = () => sub==='calculator' ? void attempt(()=>api.calculator()) : openTools(sub);
     return t;
   };
   const modsRow = el('div', 'h13-mods');

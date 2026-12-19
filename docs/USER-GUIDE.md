@@ -1,8 +1,28 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.6 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.8 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.1.8
+
+- **AI Extensions (`Settings → AI Extensions`):** 13 built-in tools for token saving (RepoMap, Graphify knowledge graph, Command & Log Compactor, Concise Reply), code quality (Context7 live docs, Symbolic Code Navigation, ast-grep, Plan/Grill-Me & TDD disciplines, Auto Code Verification, Project Decision & Task Ledger), and UI/UX design (Visual UI Inspector, Design System / `DESIGN.md`, shadcn/ui component catalog). All start off with zero overhead; optional external tools download on demand with SHA-256 verification.
+- **Per-chat extensions picker:** In panel mode, click the puzzle icon beside `@` in the message box to enable or disable ready extensions for that specific chat.
+- **Permissions:** Project tools normally activate when a folder is open. Running project checks or building a graph requires command access. You can still query an existing graph with read access. Temporary chats skip the project ledger.
+- **Services:** The external integrations page (`Gmail`, `Outlook`, `Home Assistant`, `WhatsApp`) is now named **Services** to stay distinct from **AI Extensions**.
+- **Smooth panel dragging & Windows 11 Snap Layouts:** Dragging the app window during long streamed replies stays smooth and opens the Windows 11 top-edge Snap Layouts bar reliably.
+
+## New in 1.1.7
+
+- Open a completed answer’s **Branch chat** button to start a separate conversation at that answer. Later turns stay in the original chat.
+- **Side question** opens the workspace from the island. The side conversation uses the selected answer and a bounded excerpt of earlier messages. Close its tab or panel to discard it.
+- In the workspace, click **@**, then **Link project** or choose individual chats. Folders expand for browsing. The chips beside the model show the links. Click a chip to remove it. Context is limited to excerpts, refreshed when you send a message. The island hides the controls and retains the links.
+- **Temporary chat** appears below New chat. Find temporary chats below Recent chats for the rest of the session. Closing the window to the tray leaves Charles running. Move a chat to a project or folder to save it. Export creates a separate file. Temporary conversations stay out of local history, memory updates, search and classification. Files you create or attach and provider records can persist separately.
+- In the access settings, **Automatic second opinion** allows the main model to request a read-only review when useful. It requires a main model with subagent tools and can use additional provider quota. When a review starts, check the announcement and the agent card in the workspace.
+- Open **Tools → Scientific Calculator**. Enter a formula and press Enter. Use commas between arguments and a period for decimals. Try `x=12`, `sqrt(x^2+5^2)`, `root(3,125)`, `nCr(10,3)` and `sin(30)` in degree mode. Click any previous calculation to edit it. Variables live only in this window.
+- Turn on **Windows context menu** in the access settings. Select files in Explorer and choose **With Charles**. Ask stages attachments for a prompt. Choose one folder to open it as a project. The other actions open the converter, prepare a transfer, or copy to the file shelf. Folders are packed as ZIPs for these tools. Windows can require **Show more options** for unsigned installations. Toggle the setting off to remove the integration.
+
+## Guide
 
 - [The island](#the-island)
 - [Notification cards](#notification-cards)

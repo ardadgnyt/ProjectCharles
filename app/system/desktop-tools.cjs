@@ -26,5 +26,6 @@ const move = worker('panel');
 const clipboard = worker('clipboard');
 module.exports = {
   clipboard,
+  dragHeld: () => move('held'),
   nativeDrag: win => move(win.getNativeWindowHandle().readBigUInt64LE(0) + ' ' + process.pid),
 };

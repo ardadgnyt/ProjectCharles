@@ -23,6 +23,7 @@ class Personal {
     this.file = path.join(dir, 'personal.json');
     this.data = {
       access: 'ask',
+      secondOpinion: false,
       searchRoots: [],
       commands: [],
       memories: [],
@@ -135,6 +136,8 @@ class Personal {
         colors[k] = v;
       }
       this.data.colors = colors;
+    } else if (action === 'secondOpinion') {
+      this.data.secondOpinion = args.value === true;
     } else if (action === 'access') {
       if (!['ask', 'auto', 'full'].includes(args.value)) throw Error('Geçersiz erişim modu.');
       this.data.access = args.value;

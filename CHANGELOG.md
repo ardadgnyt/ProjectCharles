@@ -4,6 +4,40 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.8 Stable — December 19, 2026
+
+- Charles processes Claude and Antigravity output one step at a time. Large intermediate logs no longer count toward a single response limit. Codex can skip oversized progress notifications, and EVREN can shorten older tool results.
+- The **"Creating image"** card no longer appears when the AI only writes code or text that names Charles's drawing tag, and that text is no longer cut. A real drawing completes its card as soon as it is ready instead of waiting for the end of the turn.
+- Stopping an answer or an extension command also ends the programs it started. Long command logs keep their final lines, where errors and test totals appear.
+- Extension choices carry over to branches and edited messages. Links and extensions picked in an empty chat survive a switch to project mode. Chat search treats dotted and dotless i alike, so "api" finds "API".
+- The UI inspector reports page errors again and gives up on pages that never load. The calculator handles exact quarter turns in degrees without rounding nearby angles to zero. Project notes get unique ids.
+- Drawing examples in Markdown code stay visible as text. EVREN keeps the final error lines of long commands, and AST search reports incomplete results.
+- Moved symbol searches, repository maps and graph queries off the desktop UI thread. Streaming redraws now slow down during native Windows moves, including long answers.
+- Fixed Windows npm checks, per-chat extension selection after a folder change, and project context updates when two summaries have the same length. Temporary chats no longer read or write the project ledger.
+- Pinned and verified the TypeScript parser and Graphify wheel. Building a graph leaves existing editor integrations alone. Verification and graph builds require command access.
+
+- Added **Settings → AI Extensions** directly below **AI Models**, and renamed the external integrations page from **Plugins** to **Services**.
+- Included 13 built-in AI extensions across **Token & quota saving** (RepoMap, Graphify knowledge graph, Command & Log Compactor, Concise Reply), **Code quality** (Context7 live docs, Symbolic Code Navigation / LSP, ast-grep structural search, Plan & Grill-Me / TDD coding disciplines, Auto Code Verification, Project Decision & Task Ledger), and **UI / UX design** (Visual UI Inspector via Charles’s hidden sandboxed Electron window, Design System / `DESIGN.md`, shadcn/ui component catalog).
+- All AI extensions start turned off with zero token overhead. Optional external tools (`Graphify`, `ast-grep`, deep LSP runtime) download on demand into `%APPDATA%\Charles\ai-tools` with HTTPS allowlisting, SHA-256 verification, live progress, and one-click removal.
+- Unified extension tools across connected providers (Codex, Claude Code, Antigravity, Cursor, GitHub Copilot, EVREN, and Abacus AI) with an automatic **Lazy Tool Router** when more than 4 tools are active to prevent MCP schema bloat.
+- Added a panel-mode **AI Extensions picker** right beside `@` in the message composer so you can toggle ready extensions on or off per chat.
+- Fixed a Windows panel drag problem that returned as long replies scrolled. Offscreen messages no longer cancel the title bar drag area used by Windows Snap. Charles also reduces redraws during a move and saves the final window position after release.
+- Stability fixes for v1.1.7 features: prevented repeated chat branching from stacking suffixes endlessly, distinguished busy side questions from chat-switch errors, guarded unflushed history forks in `HistoryDB.user`, positioned the `@` menu after rendering, guarded empty quota actions, and removed a leftover unused translation row.
+
+## v1.1.7 Stable — December 19, 2026
+
+- Branch from a completed answer or ask a temporary follow-up in the side panel. Opening a side question from the island brings the conversation into the workspace.
+- Link chats and entire projects from the @ picker. Folders expand for selection. Linked context stays available in the island without taking up space.
+- Temporary chats stay out of local history and automatic filing until moved into a folder or project. You can export or delete them during the session.
+- Optional automatic second opinions use connected models and announce the review in chat. Agent cards and their animated Slimes stay in the workspace.
+- Open a standalone scientific calculator from Tools, with angle modes, variables, statistics and a formula preview.
+- Optional File Explorer commands open selected items in Charles, Convert, Send or File shelf. The classic menu is available when Windows declines modern registration.
+- Low quota alerts show remaining usage and reset times in one compact card. Keep the current model without posting another message, or expand the list to switch providers.
+- Branching selects the new chat, reveals its folder and focuses the composer. Open Side question from the chat header. Background file changes collect tabs without opening the panel.
+- Read-only subagents can inspect folders named in their task under Full access. Gemini resolves relative paths from the assigned folder.
+- Installed copies register File Explorer commands on first launch unless you previously disabled them.
+- Improved title-bar dragging during streaming, question button contrast, composer alignment, review notice spacing and the Performance settings layout.
+
 ## v1.1.6 Stable — December 18, 2026
 
 - Both the installer and the update migrate each Windows profile's chat history to SQLite on first launch. The original JSON stays on disk as a backup.

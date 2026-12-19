@@ -22,7 +22,7 @@ class ChatClassifier {
     if (!manual && this.count >= 20) return;
     const r = [...s.rooms.values()].find(
       (r) =>
-        !r.manualFolder &&
+        !r.temporary && !r.manualFolder &&
         !r.projectId &&
         !r.classified &&
         hasContent(r) &&

@@ -48,17 +48,89 @@ function drawInstruction(task = '') {
   );
 }
 
-/** The text with the drawings taken out, and the drawings (at most MAX_DRAWINGS). */
+// Use the same parser for streamed previews and the final message. A code example is text,
+// and an unfinished drawing must never swallow the rest of the answer.
+function drawingFilter(onStart, onDrawing) {
+  const open = '<' + TAG + '>';
+  const close = '</' + TAG + '>';
+  const boundary = new RegExp('</svg>|</?' + TAG + '>', 'ig');
+  const lead = /^\s*(?:\x60\x60\x60[a-z]*\s*)?[^\x60]{0,200}?<svg[\s>]/i;
+  let pending = '', ticks = 0, count = 0, scan = 0;
+  let drawing = false, suffix = false;
+
+  function read(piece, final) {
+    pending += piece;
+    let out = '';
+    while (pending) {
+      if (suffix) {
+        // Only take whitespace and an optional fence if the wrapper actually ends here.
+        const prefix = /^\s*(?:\x60\x60\x60\s*)?/.exec(pending)[0];
+        const rest = pending.slice(prefix.length).toLowerCase();
+        if (!final && prefix.length < 1024 && (close.startsWith(rest) || /^\x60{1,2}$/.test(rest))) break;
+        if (rest.startsWith(close)) pending = pending.slice(prefix.length + close.length);
+        suffix = false;
+        continue;
+      }
+      if (drawing) {
+        boundary.lastIndex = scan;
+        const m = boundary.exec(pending);
+        if (!m && !final && pending.length <= MAX_SVG) {
+          scan = Math.max(0, pending.length - close.length);
+          break;
+        }
+        drawing = false;
+        if (m && m[0].toLowerCase() === '</svg>') {
+          const svg = cleanSvg(pending.slice(0, boundary.lastIndex));
+          if (svg) {
+            if (++count === 1) onStart?.();
+            if (count <= MAX_DRAWINGS) onDrawing?.(svg);
+            pending = pending.slice(boundary.lastIndex);
+            suffix = true;
+            continue;
+          }
+        }
+        out += open;
+        continue;
+      }
+      const next = pending.search(/[<\x60]/);
+      if (next < 0) { out += pending; pending = ''; break; }
+      if (next) { out += pending.slice(0, next); pending = pending.slice(next); }
+      if (pending[0] === '\x60') {
+        const run = /^\x60+/.exec(pending)[0];
+        if (!final && run.length === pending.length) break;
+        if (!ticks) ticks = run.length;
+        else if (ticks === run.length || (ticks >= 3 && run.length > ticks)) ticks = 0;
+        out += run;
+        pending = pending.slice(run.length);
+        continue;
+      }
+      const head = pending.slice(0, open.length).toLowerCase();
+      if (!ticks && open.startsWith(head)) {
+        if (!final && head.length < open.length) break;
+        const after = pending.slice(open.length, open.length + 400);
+        boundary.lastIndex = 0;
+        const other = boundary.exec(after);
+        const own = other ? after.slice(0, other.index) : after;
+        if (lead.test(own)) {
+          pending = pending.slice(open.length);
+          drawing = true;
+          scan = 0;
+          continue;
+        }
+        if (!final && !other && after.length < 400 && !/^\s*\x60(?!\x60|$)/.test(after)) break;
+      }
+      out += '<';
+      pending = pending.slice(1);
+    }
+    return out;
+  }
+  return { push: (piece) => read(piece, false), flush: () => read('', true), get started() { return count > 0; } };
+}
+
 function extractDrawings(text) {
   const svgs = [];
-  const re = new RegExp(`<${TAG}>([\\s\\S]*?)(?:</${TAG}>|$)`, 'gi');
-  const cleaned = String(text || '').replace(re, (_, inner) => {
-    if (svgs.length < MAX_DRAWINGS) {
-      const svg = cleanSvg(inner);
-      if (svg) svgs.push(svg);
-    }
-    return '';
-  });
+  const filter = drawingFilter(null, (svg) => svgs.push(svg));
+  const cleaned = filter.push(String(text || '')) + filter.flush();
   return { text: cleaned.replace(/\n{3,}/g, '\n\n').trim(), svgs };
 }
 
@@ -102,64 +174,6 @@ function cleanSvg(raw) {
   const ph = Math.max(16, Math.round(h * scale));
   tag = tag.replace(/\s(?:width|height)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/^<svg/i, `<svg width="${pw}" height="${ph}"`);
   return s.slice(0, open.index) + tag + s.slice(open.index + open[0].length);
-}
-
-/**
- * Hides <charles-gorsel> … from text that arrives in pieces (EVREN streams): `push` returns what
- * may be shown now, `onStart` runs once when a drawing begins.
- */
-function drawingFilter(onStart) {
-  let pending = '';
-  let inside = false;
-  let started = false;
-  const open = `<${TAG}>`;
-  const close = `</${TAG}>`;
-  return {
-    push(piece) {
-      pending += piece;
-      let out = '';
-      for (;;) {
-        if (!inside) {
-          const at = pending.indexOf(open);
-          if (at < 0) {
-            // keep back what could still become the opening tag
-            let keep = 0;
-            for (let n = Math.min(open.length - 1, pending.length); n > 0; n--)
-              if (open.startsWith(pending.slice(-n))) {
-                keep = n;
-                break;
-              }
-            out += pending.slice(0, pending.length - keep);
-            pending = pending.slice(pending.length - keep);
-            return out;
-          }
-          out += pending.slice(0, at);
-          pending = pending.slice(at + open.length);
-          inside = true;
-          if (!started) {
-            started = true;
-            onStart?.();
-          }
-        } else {
-          const at = pending.indexOf(close);
-          if (at < 0) {
-            pending = pending.slice(Math.max(0, pending.length - close.length));
-            return out;
-          }
-          pending = pending.slice(at + close.length);
-          inside = false;
-        }
-      }
-    },
-    flush() {
-      const rest = inside ? '' : pending;
-      pending = '';
-      return rest;
-    },
-    get started() {
-      return started;
-    },
-  };
 }
 
 // ── Antigravity's own pictures ─────────────────────────────────────────────────────────────────
@@ -248,7 +262,7 @@ module.exports = {
   providerOf,
   supports,
   unsupportedMessage,
-  SVG_PROVIDERS,
+  SVG_PROVIDERS, MAX_DRAWINGS,
   drawInstruction,
   extractDrawings,
   cleanSvg,

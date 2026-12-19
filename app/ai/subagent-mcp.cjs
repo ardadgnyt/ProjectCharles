@@ -110,7 +110,7 @@ class SubagentMcpServer {
       return;
     }
 
-    let raw = '';
+    const parts = [];
     let size = 0;
     try {
       for await (const chunk of req) {
@@ -120,7 +120,7 @@ class SubagentMcpServer {
           res.end('Payload Too Large');
           return;
         }
-        raw += chunk.toString('utf8');
+        parts.push(chunk);
       }
     } catch {
       res.writeHead(400);
@@ -130,7 +130,7 @@ class SubagentMcpServer {
 
     let msg;
     try {
-      msg = JSON.parse(raw || '{}');
+      msg = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}');
     } catch {
       this.sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
       return;
@@ -163,7 +163,9 @@ class SubagentMcpServer {
       }
 
       if (method === 'tools/list') {
-        return { jsonrpc: '2.0', id: item.id, result: { tools: mcpTools() } };
+        const sub = turn.ctx?.includeSubagents === false ? [] : mcpTools();
+        const extra = Array.isArray(turn.ctx?.extraTools) ? turn.ctx.extraTools : [];
+        return { jsonrpc: '2.0', id: item.id, result: { tools: [...sub, ...extra] } };
       }
 
       if (method === 'resources/list') {
@@ -182,7 +184,16 @@ class SubagentMcpServer {
         const name = String(item.params?.name || '');
         const args = item.params?.arguments || {};
         try {
-          const result = await executeSubagentTool(name, args, turn.ctx);
+          const isSubagent = name === 'list_subagent_providers' || name === 'run_subagents';
+          if (isSubagent && turn.ctx?.includeSubagents === false) {
+            return { jsonrpc: '2.0', id: item.id, result: {
+              isError: true, content: [{ type: 'text', text: 'Alt ajanlar bu turda etkin değil.' }],
+            } };
+          }
+          const result =
+            !isSubagent && typeof turn.ctx?.extraExecute === 'function'
+              ? await turn.ctx.extraExecute(name, args, turn.ctx.signal)
+              : await executeSubagentTool(name, args, turn.ctx);
           return {
             jsonrpc: '2.0',
             id: item.id,
@@ -196,7 +207,7 @@ class SubagentMcpServer {
             jsonrpc: '2.0',
             id: item.id,
             result: {
-              content: [{ type: 'text', text: `Alt ajan aracı hatası: ${e?.message || e}` }],
+              content: [{ type: 'text', text: `Araç hatası: ${e?.message || e}` }],
               isError: true,
             },
           };

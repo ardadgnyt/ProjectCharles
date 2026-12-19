@@ -240,18 +240,25 @@ class Agent extends EventEmitter {
       }
       signal?.throwIfAborted();
       const wantsSubagentTools = Boolean(subagentTools?.specs?.length && typeof subagentTools?.execute === 'function');
+      const wantsHasSubagents = wantsSubagentTools && subagentTools?.includeSubagents !== false;
+      const nextToolSig = String(subagentTools?.signature || '');
       if (
         !this.threadId ||
         this.cwd !== cwd ||
         this.mode !== mode ||
         this.access !== access ||
         this.task !== task ||
-        this.hasSubagentTools !== wantsSubagentTools
+        this.hasSubagentTools !== wantsSubagentTools ||
+        (this.toolSignature || '') !== nextToolSig
       ) {
         const r = await this.rpc.request(
           'thread/start',
           {
-            ...threadParams(cwd, model, mode, access, { subagentTools: wantsSubagentTools }),
+            ...threadParams(cwd, model, mode, access, {
+              subagentTools: wantsHasSubagents,
+              review: !!subagentTools?.review,
+              extraInstructions: subagentTools?.extraInstructions || '',
+            }),
             experimentalRawEvents: true,
             ...(wantsSubagentTools ? { dynamicTools: subagentTools.specs } : {}),
             ...(selectedTask.config ? { config: selectedTask.config } : {}),
@@ -265,6 +272,7 @@ class Agent extends EventEmitter {
         this.access = access;
         this.task = task;
         this.hasSubagentTools = wantsSubagentTools;
+        this.toolSignature = nextToolSig;
         this.items.clear();
         this.publish('thread', { id: this.threadId, cwd });
       }
@@ -446,15 +454,16 @@ class Agent extends EventEmitter {
       }
       const toolName = String(msg.params?.tool || '');
       const callId = String(msg.params?.callId || msg.id || 'dyn');
+      const isSub = toolName === 'run_subagents' || toolName === 'list_subagent_providers';
       const label =
         toolName === 'run_subagents'
           ? 'Alt ajanlar çalıştırılıyor'
           : toolName === 'list_subagent_providers'
             ? 'Bağlı alt ajanlar kontrol ediliyor'
-            : toolName;
+            : require('./extensions/tool-hub.cjs').activityLabel(toolName, msg.params?.arguments || {});
       this.publish('agent', {
         method: 'item/started',
-        params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: 'subagents', status: 'inProgress', command: label } },
+        params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: isSub ? 'subagents' : toolName, status: 'inProgress', command: label } },
       });
       const rpcRef = this.rpc;
       const signal = this.dynamicAbort?.signal || null;
@@ -464,7 +473,7 @@ class Agent extends EventEmitter {
           const text = String(res?.text || (ok ? 'Tamamlandı.' : 'Alt ajan aracı başarısız oldu.'));
           this.publish('agent', {
             method: 'item/completed',
-            params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: 'subagents', status: ok ? 'completed' : 'failed', command: label } },
+            params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: isSub ? 'subagents' : toolName, status: ok ? 'completed' : 'failed', command: label } },
           });
           if (this.rpc === rpcRef && rpcRef) {
             rpcRef.send({
@@ -477,7 +486,7 @@ class Agent extends EventEmitter {
           const text = `Alt ajan aracı hatası: ${e?.message || e}`;
           this.publish('agent', {
             method: 'item/completed',
-            params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: 'subagents', status: 'failed', command: label } },
+            params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: isSub ? 'subagents' : toolName, status: 'failed', command: label } },
           });
           if (this.rpc === rpcRef && rpcRef) {
             rpcRef.send({

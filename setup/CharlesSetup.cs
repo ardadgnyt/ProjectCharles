@@ -27,8 +27,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Charles")]
 [assembly: AssemblyCompany("HzPederPan")]
 [assembly: AssemblyDescription("Charles Setup")]
-[assembly: AssemblyVersion("1.1.6.0")]
-[assembly: AssemblyFileVersion("1.1.6.0")]
+[assembly: AssemblyVersion("1.1.8.0")]
+[assembly: AssemblyFileVersion("1.1.8.0")]
 
 namespace CharlesSetup {
 
@@ -426,6 +426,7 @@ static class Engine {
   /// <summary>Removes the app's own files. What is left in the folder stays and is returned.</summary>
   public static bool Uninstall(string target, Action<int, string> report) {
     if (InstalledVersion(target) == null) throw new SetupError(Tx.T("unNotCharles", target));
+    Shell.RemoveExplorer(target);
     var names = new List<string>();
     names.AddRange(OwnFiles.Select(n => Path.Combine(target, n)));
     string manifest = Path.Combine(target, "charles-manifest.json");
@@ -540,6 +541,13 @@ static class Shell {
     var start = new ProcessStartInfo(file, args) { WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true };
     start.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
     using (var p = Process.Start(start)) if (!p.WaitForExit(wait)) throw new TimeoutException(file);
+  }
+  public static void RemoveExplorer(string target) {
+    try {
+      string script=Path.Combine(target, "setup", "register-explorer.ps1");
+      if (File.Exists(script)) Hidden(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+        "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File \""+script+"\" remove",target,30000,null);
+    } catch (Exception) {}
   }
   public static void RemoveTraces(string target) {
     foreach (string link in new[] { DesktopLink, StartLink, AutoStartLink })

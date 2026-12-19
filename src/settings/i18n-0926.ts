@@ -56,7 +56,6 @@ export const english0926: Record<string, string> = {
   'Kesilmeden devam etmek için başka bir yapay zekâya geçelim mi?': 'Shall we switch to another AI so you can keep going?',
   '{model} modeline geç': 'Switch to {model}',
   'Önce çalışan iş bitsin, sonra geçebilirim.': 'Let the running task finish first, then I can switch.',
-  'Tamam, {model} modeline geçtim.': 'OK, I switched to {model}.',
   'Böyle kalsın': 'Keep it like this',
   Tamam: 'OK',
   'Peki.': 'All right.',

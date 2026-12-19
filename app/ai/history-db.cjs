@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
-const fold = text => String(text || '').toLocaleLowerCase('tr-TR');
+const fold = text => String(text || '').toLocaleLowerCase('tr-TR').replaceAll('ı','i');
 const isUser = e => e.type === 'history-user';
 function message(e) {
   if (isUser(e) || e.type === 'history-local') return String(e.data || '');
@@ -58,7 +58,7 @@ class HistoryDB {
     });
   }
   save(sessions, compact, migrating = false) {
-    const rooms = [...sessions.rooms.values()].filter(r => r._log.users || r._log.tail.some(isUser));
+    const rooms = [...sessions.rooms.values()].filter(r => !r.temporary && (r._log.users || r._log.tail.some(isUser)));
     const ids = new Set(rooms.map(r => r.id));
     const state = JSON.stringify({active:ids.has(sessions.active) ? sessions.active : rooms[0]?.id ?? null,
       counter:sessions.counter, folders:sessions.folders, projects:sessions.projects, autoFolders:sessions.autoFolders});
@@ -115,13 +115,15 @@ class HistoryDB {
   user(r,index) {
     if (!Number.isSafeInteger(index) || index < 0 || index >= r._log.users) throw Error('Mesaj bulunamadı.');
     return this.withDb(db => {
-      const row = db.prepare('SELECT seq,body FROM timeline JOIN events ON event=id WHERE room=? AND user_no=?').get(r.id,index);
+      const row = db.prepare('SELECT seq,body FROM timeline JOIN events ON event=id WHERE room=? AND user_no=?').get(r._log.fork || r.id, index);
+      if (!row) throw Error('Mesaj bulunamadı.');
       return {seq:row.seq,event:JSON.parse(row.body)};
     });
   }
   search(q) {
     return this.withDb(db => new Set(db.prepare(`SELECT DISTINCT room FROM events e INDEXED BY by_text CROSS JOIN timeline t
-      ON t.event=e.id WHERE e.search IS NOT NULL AND instr(e.search,?)>0`).all(q).map(row => row.room)));
+      ON t.event=e.id WHERE e.search IS NOT NULL AND instr(replace(e.search,'ı','i'),?)>0`) // rows of v1.1.6/7 still have ı
+     .all(q).map(row => row.room)));
   }
   page(r, before) {
     const {n,users,tail,fork} = r._log;

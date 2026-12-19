@@ -3,14 +3,19 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.6%20stable-e8e8e8?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-v1.1.8%20stable-e8e8e8?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-2b2f3a?style=flat-square">
   <a href="LICENSE"><img alt="License: GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square"></a>
   <img alt="Electron" src="https://img.shields.io/badge/Electron-44-47848f?style=flat-square">
   <img alt="Interface languages: English, Turkish, German, French, Spanish, Chinese" src="https://img.shields.io/badge/UI-English%20%7C%20Turkish%20%7C%20German%20%7C%20French%20%7C%20Spanish%20%7C%20Chinese-2b2f3a?style=flat-square">
 </p>
 
+<h1 align="center">Project Charles</h1>
+<p align="center"><strong>A Windows desktop companion for your AI accounts, projects and everyday tools</strong></p>
 <p align="center">
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/latest"><b>Get Charles for Windows</b></a> ·
+  <a href="#see-charles-in-action">Product tour</a> ·
+  <a href="#kurulum-ve-güncelleme">Türkçe kurulum</a> ·
   <a href="#install-and-update">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#modules">Modules</a> ·
@@ -19,14 +24,9 @@
   <a href="docs/USER-GUIDE.md">User guide</a>
 </p>
 
-**Charles** is a desktop AI companion for Windows. A small *island* sits at the top of your
-screen with your AI quota, the weather, your music and important mail. Click it and it opens
-into a chat and project workspace. Living on top of it all is **Slime**, a jelly character
-who reacts to what you and the AI are doing: he thinks while the AI thinks, codes on a tiny
-laptop while it writes code, and gets dizzy if you shake him too hard.
+Start a conversation in the **island** at the edge of your screen. Move to the **workspace** when you want to inspect code, read a file or compare several models’ findings. Charles keeps the same conversation open across both views. **Slime** shows when a model is thinking, writing code, waiting for approval or finished.
 
-Charles uses the AI accounts you already have. It does not come with a model of its own and has
-no account of its own to sign up for.
+Connect the accounts you already use, including **ChatGPT via Codex, Claude, Antigravity, Cursor, EVREN, GitHub Copilot and Abacus AI**. Each provider manages its own login and usage limits. You can use local tools such as the calculator and file shelf without signing in to an AI service.
 
 > Charles’s design is inspired by **Charles** from Sam Green’s *Epic Minequest* series on
 > [YouTube](https://www.youtube.com/@SamGreen).
@@ -34,6 +34,62 @@ no account of its own to sign up for.
 <p align="center">
   <img src="docs/images/island.png" alt="The island: the voice chat card, the message box, Charles, the Spotify card and the Files, AI usage, Weather and Tools cards" width="720">
 </p>
+
+## See Charles in action
+
+### Follow a task across models
+
+Imagine building a sensor dashboard. Ask one model to check the sampling interval and another to review the layout. Each task has a coloured Slime, a provider, a model and a status. Open a card to inspect its instructions, progress and result. Switch to the island to keep working while the tasks finish in the background.
+
+![Three models reviewing a sensor dashboard, with a second opinion announced in the conversation](docs/images/second-opinion.png)
+
+Enable **Automatic second opinion** in the access settings if you want the main model to decide when independent review helps. Charles announces the review in chat. A **Second Opinion Agent** appears in the workspace. This optional feature can send task details to another connected provider and use additional quota. It starts off.
+
+### Keep the main conversation focused
+
+| What you want to do | How to do it |
+| --- | --- |
+| Explore another design | Choose **Branch chat** beside Copy. The new chat includes the selected answer and everything before it. The original stays intact. |
+| Clarify a detail | Choose **Side question**. Ask follow-ups beside the answer, even while the main task continues. Closing the side conversation discards it. |
+| Reuse a decision | Choose **@** next to **+**. Link an entire project or individual conversations. Expand a folder to choose a chat. |
+| Try an idea privately in Charles | Open **Temporary chat**. Move it into a folder or project to keep it, or export a copy. Unsaved chats disappear when you quit Charles. Provider retention policies still apply. |
+
+<table>
+<tr><td width="50%"><a href="docs/images/side-question.png"><img src="docs/images/side-question.png" alt="A side question about missed samples beside the original dashboard design"></a></td>
+<td width="50%"><a href="docs/images/linked-chats.png"><img src="docs/images/linked-chats.png" alt="The @ picker showing a project, a folder and an individual linked chat"></a></td></tr>
+<tr><td><strong>Side question</strong><br>Ask why the alert waits for three samples.</td><td><strong>Linked context</strong><br>Reuse the ESP32 pinout without copying the whole conversation.</td></tr>
+</table>
+
+### Work with files and desktop tools
+
+<table><tr>
+<td width="45%"><img src="docs/images/calculator.png" alt="Scientific calculator with variables, roots and calculation history"></td>
+<td valign="top">
+
+**Scientific calculator** opens as a separate, resizable Windows window. Check a formula, store a variable or switch between degrees and radians while you keep typing in Charles.
+
+**File Explorer** can send selected items to Charles. The installed app registers **Windows context menu** on first launch unless you previously disabled it in Settings. Choose **With Charles** to ask about a file, convert it, prepare a transfer or save a copy to the shelf. On Windows systems that reject the unsigned package registration, look under **Show more options**.
+
+**Clipboard** keeps recent text, images and files for the current Charles session. **Download Manager** can save audio, video or a supported time range.
+
+</td></tr></table>
+
+The examples above use sample conversations and simulated provider activity. Click a screenshot to inspect the interface at full size.
+
+<details>
+<summary><strong>Türkçe özellik turu</strong></summary>
+
+Adacıkta hızlıca soru sorabilir, müziği kontrol edebilir ve dosyalarını yönetebilirsin. Daha uzun işler için panele geç. Sohbetin ve devam eden görevlerin korunur.
+
+- **Dallandır** ile aynı yanıttan iki farklı çözüm deneyebilirsin. **Yan soru** ile ana sohbeti bölmeden bir ayrıntıyı sorabilirsin.
+- **@** üzerinden bir projenin tamamını veya ayrı sohbetleri bağlayabilirsin. Klasörleri açıp içlerinden tek tek sohbet seçebilirsin.
+- **Geçici sohbetler** Charles tamamen kapatılana kadar açık kalır. Saklamak istediğin sohbeti bir klasöre veya projeye taşı.
+- **Otomatik ikinci görüş** açıkken ana model gerektiğinde başka bir bağlı modelden inceleme isteyebilir. Bu işlem ek kullanım hakkı tüketebilir.
+- **Bilimsel hesap makinesi** ayrı pencerede çalışır. **Windows sağ tık menüsü** üzerinden dosya dönüştürme, gönderme ve rafa ekleme araçlarına ulaşabilirsin.
+
+[Kurulum ve güncelleme](#kurulum-ve-güncelleme)
+
+</details>
 
 ## Contents
 
@@ -545,12 +601,15 @@ AirDrop/AWDL is not supported on Windows.
 
 ### Tools
 
-The **Tools** card opens eight tools and your installed modules. Reminders, Calendar, Emails and
+The **Tools** card opens built-in utilities and your installed modules. Reminders, Calendar, Emails and
 Smart home are the same cards as in the app window; Usage summary is the weekly summary from
 Settings.
 
 | Tool | What it does |
 | --- | --- |
+| **Scientific Calculator** | Work in an independent window with a formula preview, variables, statistics, trigonometry and calculation history. |
+| **Clipboard** | Pin, reuse and clear text, file and image cards in this session. |
+| **Download Manager** | Choose MP3, MP4 or a time range on compatible sources. |
 | **Color picker** | Pick a color anywhere on the screen with a magnifier (correct on HDR screens too), adjust it, copy it as HEX · RGB · HSL; four shades and your recent colors |
 | **Timer** | Focus sessions with a task name, a break you choose when the focus ends, countdown and stopwatch; it keeps running on the closed island and can mute notifications |
 | **Reminders** | Upcoming reminders, tick them off, add a new one; Charles can also add them by voice |
@@ -687,10 +746,11 @@ display they would appear on, and come up when you leave it.
 | --- | --- |
 | **General** | Language, start with Windows, sounds, auto-hide and collapse, read aloud, Hey Charles, weather location, updates, welcome tour |
 | **AI models** | The default model list, the account cards (each with one status line while connected), Gemini Live with its voice and key settings |
+| **AI extensions** | 13 built-in AI tools for token saving, code quality and UI/UX design — all off by default, with optional SHA-256 verified on-demand downloads and a lazy tool router |
 | **Appearance** | Text, panel, character and island size, the screen to use, Slime studio |
 | **Memory** | Things Charles should remember; “Get to know me from the AI I use” |
 | **Access** | How much the AI may do without asking, in three short lines |
-| **Plugins** | Notifications and keywords, Google, Microsoft, Home Assistant, POP3/IMAP mail, Google Calendar, WhatsApp and its contacts |
+| **Services** | Notifications and keywords, Google, Microsoft, Home Assistant, POP3/IMAP mail, Google Calendar, WhatsApp and its contacts |
 | **Modules** | Install, permissions, granted folder permissions (revoke anytime), remove |
 | **Shortcuts** | Every global shortcut, and push to talk |
 | **Weekly summary** | This week or last week, as described above |

@@ -3170,3 +3170,60 @@ body:not(.workspace) #subagents-panel,
 .step-gallery button:is(:hover,:focus-visible) {border-color:currentColor}
 .step-gallery button:disabled {opacity:.65;cursor:default}
 .step-gallery img {width:100%;height:76px;object-fit:contain;border-radius:var(--r-sm)}
+
+/* Shared question card contrast, including disabled and hover states. */
+body #feed .ai-questions .ai-q-foot button.primary.ai-q-next,
+body.workspace #workspace #feed .ai-q-foot button.primary.ai-q-next,
+body #feed .ai-q-foot button.ai-q-next {
+  color:#000!important; -webkit-text-fill-color:#000!important; background:#fff!important;
+  border:1px solid #c9c9c9!important; font-weight:var(--fw-strong);
+}
+body #feed .ai-q-foot button.ai-q-next:disabled{opacity:1!important;cursor:not-allowed}
+body #feed .ai-q-foot button.ai-q-next:enabled:hover{border-color:#999!important}
+body:not(.workspace) :is(.ws-subagents-pane,#subagents-panel,.sa-view,.link-chips,.link-trigger,.link-menu,.ext-trigger,.ext-menu),
+#subagents-island, .link-chips[hidden],.link-menu[hidden],.ext-menu[hidden]{display:none!important}
+
+/* Local quota notices in the chat and in read-only history. */
+#feed .message.quota-row {
+  align-self:stretch; width:100%; max-width:100%; min-width:0; padding:0; margin:8px 0;
+  background:none; border:0; box-shadow:none; white-space:normal;
+}
+#feed .quota-card {
+  --qc-ink:var(--ws-text,var(--sb-text));
+  --qc-quiet:color-mix(in srgb, var(--qc-ink) 73%, transparent);
+  --qc-edge:color-mix(in srgb, var(--qc-ink) 11%, transparent);
+  --qc-warm:var(--warn);
+  width:min(100%,410px); box-sizing:border-box; padding:14px 16px;
+  background:color-mix(in srgb,var(--qc-ink) 3%,transparent); color:var(--qc-ink);
+  border:1px solid var(--qc-edge); border-radius:var(--r-lg);
+  font-size:var(--fs-i4); line-height:1.4; container-type:inline-size;
+}
+.quota-card :is(.qc-head,.qc-line,.qc-reset) { display:flex; align-items:center; gap:7px; }
+.quota-card svg { flex:none; width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+.quota-card .qc-icon { display:flex; color:var(--qc-warm); }
+.quota-card .qc-icon svg { width:19px; height:19px; }
+.quota-card .qc-name { font-size:var(--fs-i5); font-weight:var(--fw-strong); }
+.quota-card .qc-title { margin-left:auto; text-align:right; color:var(--qc-quiet); font-size:var(--fs-i3); }
+.quota-card .qc-line { margin-top:12px; justify-content:space-between; flex-wrap:wrap; }
+.quota-card .qc-left { color:var(--qc-warm); font-variant-numeric:tabular-nums; font-weight:var(--fw-strong); }
+.quota-card .qc-track { margin-top:7px; height:4px; background:var(--qc-edge); border-radius:var(--r-pill); overflow:hidden; }
+.quota-card .qc-fill { height:100%; border-radius:inherit; background:var(--qc-warm); }
+.quota-card .qc-reset { margin-top:8px; color:var(--qc-quiet); font-size:var(--fs-i3); font-variant-numeric:tabular-nums; }
+#feed .quota-card .proposal-actions { display:flex; gap:8px; flex-wrap:wrap; margin:14px 0 0; padding:0; }
+#feed .quota-card .proposal-actions button {
+  display:flex; align-items:center; justify-content:center; gap:8px; flex:1 1 auto;
+  min-width:0; max-width:100%; min-height:32px; height:auto; padding:7px 10px; border-radius:var(--r-md);
+  background:transparent; border:1px solid var(--qc-edge); color:var(--qc-ink);
+  font:inherit; font-size:var(--fs-i3); line-height:1.35; white-space:normal;
+  overflow-wrap:anywhere; box-shadow:none;
+}
+#feed .quota-card .proposal-actions button:is(:hover,:focus-visible,[aria-expanded=true]) { background:var(--qc-edge); }
+#feed .quota-card .proposal-actions .qc-switch { background:var(--sb-accent); color:var(--cream-ink); font-weight:var(--fw-strong); }
+#feed .quota-card .proposal-actions .qc-switch:is(:hover,:focus-visible,[aria-expanded=true]) { background:var(--sb-accent); filter:brightness(.92); }
+#feed .quota-card .qc-list:not([hidden]) { display:grid; flex-basis:100%; min-width:0; gap:2px; padding-top:6px; border-top:1px solid var(--qc-edge); }
+#feed .quota-card .qc-list button { justify-content:flex-start; text-align:left; border:0; }
+.quota-card .qc-dot { width:7px; height:7px; flex:none; border-radius:50%; }
+#feed .quota-card .proposal-reply { color:var(--qc-quiet); overflow-wrap:anywhere; font-size:var(--fs-i3); }
+@container (max-width:290px) {
+  #feed .quota-card .proposal-actions > button { flex-basis:100%; }
+}

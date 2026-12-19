@@ -7,12 +7,13 @@ class ChatFolders {
   state(scope) {
     const s = this.sessions;
     const rooms = s.list();
-    if (!scope) return { folders:s.folders,projects:s.projects || [],activeId:s.active,auto:s.autoFolders,rooms };
+    if (!scope || scope.references === true) return { folders:s.folders,projects:s.projects || [],activeId:s.active,auto:s.autoFolders,rooms };
     const selected = key => new Set(Array.isArray(scope[key]) ? scope[key] : []);
     const folders = selected('folders'), projects = selected('projects'), hits = selected('hits');
     const counts = new Map(), parent = new Map(s.folders.map(f => [f.id,f.parentId]));
     const add = id => counts.set(id,(counts.get(id)||0)+1);
     const visible = rooms.filter(r => {
+      if (r.temporary) return !scope.island && !scope.search && !scope.current;
       if (r.projectId) add(r.projectId);
       for (let id=r.folderId,depth=0; id && depth++<=parent.size; id=parent.get(id)) add(id);
       if (scope.search) return hits.has(r.id);
@@ -45,7 +46,7 @@ class ChatFolders {
       room.folderId = parentId;
       room.manualFolder = true;
       // a chat moved into a folder leaves its project
-      if (parentId) room.projectId = null;
+      if (parentId) { room.projectId = null; delete room.temporary; }
     } else {
       const folder = folders.find((f) => f.id === id);
       if (action !== 'create' && !folder) throw Error('Klasör bulunamadı.');
@@ -91,7 +92,7 @@ class ChatFolders {
   applyAI(roomId, result) {
     const s = this.sessions,
       r = s.rooms.get(roomId);
-    if (!r || r.manualFolder || r.projectId) return false;
+    if (!r || r.temporary || r.manualFolder || r.projectId) return false;
     const value = JSON.parse(
       String(result)
         .trim()

@@ -422,6 +422,15 @@ export function usageUI(
   // Keep the "resets in" labels current between quota reads.
   setInterval(() => {
     resets(lastValue.get(provider));
+    for (const node of document.querySelectorAll<HTMLElement>('.qc-reset[data-reset]')) {
+      const end = Number(node.dataset.reset);
+      const expired = end * 1000 <= Date.now();
+      if (!node.lastChild || !end) continue;
+      node.lastChild.textContent = expired
+        ? t('Yenilenme {date}').replace('{date}', new Date(end*1000).toLocaleString(document.documentElement.lang || 'tr', {dateStyle:'medium',timeStyle:'short'}))
+        : t('{time} sonra yenilenir').replace('{time}', resetLabel(end));
+      if (expired) delete node.dataset.reset;
+    }
     // a window reset or an error's time ran out: nothing else tells the page (Antigravity is
     // read only on demand)
     judge(lastValue.get(provider), false);

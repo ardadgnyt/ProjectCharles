@@ -54,6 +54,7 @@ function editProject(s, { action, id, name, instructions, roomId, projectId }) {
     room.projectSeenAt = 0;
     // a chat is either in a project or in a folder
     if (projectId) {
+      delete room.temporary;
       room.folderId = null;
       room.manualFolder = true;
     }

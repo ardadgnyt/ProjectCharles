@@ -1,0 +1,28 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#17181b;--ink:#f4f4f4;--pad:#28292d;--num:#35363b;--sub:#b1b3ba;--accent:#bad3ff;--hover:#434752;--line:#ffffff17}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#f4f5f7;--ink:#21222a;--pad:#e7eaf0;--num:#fff;--sub:#545965;--accent:#214993;--hover:#dae3f3;--line:#0001}}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px "Segoe UI",sans-serif}
+main{display:grid;grid-template-rows:minmax(55px,1fr) auto auto min(49vh,370px);height:100vh;gap:10px;padding:12px}
+#history{overflow-y:auto;scrollbar-width:thin}
+button,input{font:inherit;border:0;color:inherit;background:none}
+button{cursor:pointer;border-radius:9px;transition:background .1s}
+#history button{display:flex;align-items:center;justify-content:space-between;width:100%;gap:14px;text-align:left;padding:11px 14px;font-size:17px;overflow-wrap:anywhere}
+#history button span{color:var(--sub);font-size:14px}
+.entry{padding:10px 15px;border-radius:13px;border:1px solid var(--line);background:var(--num);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.entry:focus-within{border-color:var(--accent)}
+input{width:100%;font-size:20px;outline:none;grid-column:1/-1}
+#pretty,output{overflow:auto;white-space:nowrap;max-width:100%;font-size:20px;min-height:30px;scrollbar-width:thin}
+output{font-weight:600;color:var(--accent);grid-area:1/2}
+#pretty{font-family:"Cambria Math";padding-right:8px}
+nav,nav div{display:flex;align-items:center;gap:3px}
+nav{gap:6px}#tabs{margin-right:auto}nav button{font-size:13px;padding:6px 8px;color:var(--sub)}
+nav .on{background:var(--num);color:var(--accent);font-weight:600}
+#undo,#redo{font-size:19px;padding:2px 6px}
+#keys{display:grid;gap:8px;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(4,1fr)}
+#keys button{background:var(--pad);font-size:clamp(15px,3vw,21px);min-width:0;box-shadow:0 1px 1px var(--line);font-variant-numeric:tabular-nums}
+#keys .digit{background:var(--num);font-weight:600}
+#keys .op{color:var(--accent)}
+#keys .enter{background:#3565b7;color:white}
+button:hover,#keys button:hover{background:var(--hover)}#keys .enter:hover{background:#4176ce}
+button:active{transform:translateY(1px)}
+@media(max-width:535px){nav,nav div{gap:1px}nav button{font-size:12px;padding:5px}#keys{gap:5px}}

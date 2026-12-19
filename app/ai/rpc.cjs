@@ -2,6 +2,8 @@
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 
+const MAX_MESSAGE = 48 * 1024 * 1024; // characters of one line
+
 // JSONL framing works across split UTF-8 chunks. No shell, local TCP listener or token copying.
 class Rpc extends EventEmitter {
   constructor(command, args, options = {}) {
@@ -22,35 +24,28 @@ class Rpc extends EventEmitter {
     // Drain diagnostics without exposing account data or writing them to disk.
     this.child.stderr.on('data', () => {});
     this.child.on('error', (e) => this.finish(e));
-    this.child.on('exit', (code, signal) =>
+    this.child.on('close', (code, signal) =>
       this.finish(new Error(`Codex bağlantısı kapandı (${signal ?? code}). Yeniden bağlanın.`)),
     );
   }
   receive(chunk) {
-    // A raw tool preview can contain a batch of pictures. Discard oversized optional
-    // notifications at a line boundary without losing the turn or relaxing the RPC limit.
-    if (this.skippingPreview) {
+    // v1.1.8: one message that is too large (pictures in a tool result, an endless command output) is
+    // left out at its line break and the turn goes on. It used to end the whole connection.
+    if (this.skipping) {
       const nl = chunk.indexOf('\n');
       if (nl < 0) return;
-      this.skippingPreview = false;
+      this.skipping = false;
       chunk = chunk.slice(nl + 1);
     }
     this.buffer += chunk;
-    if (Buffer.byteLength(this.buffer) > 16 * 1024 * 1024) {
-      if (/^\s*\{[^{}\n]{0,300}"method"\s*:\s*"rawResponseItem\/completed"/.test(this.buffer.slice(0,400))) {
-        const nl = this.buffer.indexOf('\n');
-        const rest = nl < 0 ? '' : this.buffer.slice(nl + 1);
-        this.buffer = '';
-        this.skippingPreview = nl < 0;
-        if (rest) this.receive(rest);
-        return;
+    if (chunk.indexOf('\n') < 0 && this.buffer.length <= MAX_MESSAGE) return;
+    while (!this.closed) {
+      const pos = this.buffer.indexOf('\n');
+      if (pos > MAX_MESSAGE || (pos < 0 && this.buffer.length > MAX_MESSAGE)) {
+        this.skipMessage(pos);
+        continue;
       }
-      this.finish(new Error('Codex mesaj boyutu sınırı aşıldı.'));
-      this.child.kill();
-      return;
-    }
-    let pos;
-    while ((pos = this.buffer.indexOf('\n')) !== -1) {
+      if (pos < 0) break;
       const line = this.buffer.slice(0, pos);
       this.buffer = this.buffer.slice(pos + 1);
       if (!line.trim()) continue;
@@ -71,6 +66,28 @@ class Rpc extends EventEmitter {
         else p.resolve(msg.result);
       }
     }
+  }
+  /** Drops the message at the start of the buffer (`nl`: its end, -1 = not here yet). */
+  skipMessage(nl) {
+    const head = this.buffer.slice(0, 400);
+    const rest = nl < 0 ? '' : this.buffer.slice(nl + 1);
+    this.buffer = '';
+    this.skipping = nl < 0;
+    const method = /^\s*\{[^{}\n]{0,300}?"method"\s*:\s*"([^"]{1,80})"/.exec(head)?.[1];
+    const id = Number(/^\s*\{[^{}\n]{0,300}?"id"\s*:\s*(\d+)/.exec(head)?.[1] ?? NaN);
+    if (method ? method === 'turn/completed' || !Number.isNaN(id) : !this.pending.has(id)) {
+      // the end of a turn or a question cannot be left out: the turn would wait forever
+      this.finish(new Error('Codex mesaj boyutu sınırı aşıldı.'));
+      this.child.kill();
+      return;
+    }
+    if (!method) {
+      const p = this.pending.get(id);
+      this.pending.delete(id);
+      clearTimeout(p.timer);
+      p.reject(new Error('Codex yanıtı okunamayacak kadar büyük.'));
+    }
+    this.buffer = rest;
   }
   send(message) {
     if (this.closed) throw new Error('Codex bağlı değil.');

@@ -352,7 +352,7 @@ class SubagentManager extends EventEmitter {
     if (!this.file) return;
     try {
       // `restored` describes this run only (load() sets it again), so it is not written
-      const all = [...this.tasks.values()].slice(-MAX_STORED_TASKS).map((t) => {
+      const all = [...this.tasks.values()].filter(t=>!this.temporary?.(t.parentId) && !t.privateTurn).slice(-MAX_STORED_TASKS).map((t) => {
         const { restored, ...stored } = cloneTask(t);
         return stored;
       });
@@ -449,6 +449,7 @@ class SubagentManager extends EventEmitter {
     workspaceDir = null,
     mode = 'chat',
     access = 'ask',
+    allowTaskReads = false,
     folders = [],
     attachments = [],
     context = '',
@@ -568,6 +569,7 @@ class SubagentManager extends EventEmitter {
         startedAt: null,
         finishedAt: null,
       };
+      if(this.temporary?.(task.parentId)) task.privateTurn=true;
       this.tasks.set(id, task);
       createdIds.push(id);
       this.notify(task);
@@ -585,6 +587,15 @@ class SubagentManager extends EventEmitter {
       });
       batchWaiters.push(taskPromise);
 
+      // Only the task itself can add a scoped read under full parent access.
+      // Shared history, other tasks, attachments and upstream reports never add roots.
+      let readFolders=safeFolders;
+      if(!untrusted && (access==='full'||allowTaskReads===true)){
+        const {namedFolders}=require('../core/explicit-workspace.cjs');
+        const {cleanFolders}=require('./provider-tools.cjs');
+        const requested=namedFolders([String(spec.prompt||'')],{appRoot:this.root,userData:this.userData});
+        if(requested.length)readFolders=cleanFolders([...requested,...safeFolders]);
+      }
       this.queue.push({
         task,
         spec: taskSpec,
@@ -592,7 +603,7 @@ class SubagentManager extends EventEmitter {
         mode: safeMode,
         access: safeAccess,
         cwd: safeCwd,
-        folders: safeFolders,
+        folders: readFolders,
         attachments: safeAttachments,
         timeoutMs: Math.max(1000, Number(spec.timeoutMs || timeoutMs) || DEFAULT_TIMEOUT_MS),
         retriesLeft: allowedRetries,
@@ -847,7 +858,7 @@ class SubagentManager extends EventEmitter {
         }
         if (e.type !== 'agent') return;
         const { method, params } = e.data || {};
-        if (method === 'item/completed' && params?.item && this.userData) {
+        if (method === 'item/completed' && params?.item && this.userData && !task.privateTurn) {
           const item = require('./step-images.cjs').capture(params.item,{
             dir:path.join(this.userData,'history-images'), roots:[cwd,...folders], seen:new Set(task.stepImages || []),
             store:require('./sessions.cjs').storeImage,

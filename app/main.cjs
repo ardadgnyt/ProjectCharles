@@ -497,10 +497,68 @@ function createAppWindow() {
     if (activeWindow() === appWin && view && !view.webContents.isDestroyed()) view.webContents.focus();
   });
   appWin.on('blur', keepAppWindowOrdinary);
-  appWin.on('moved', saveWorkspace);
-  appWin.on('resized', saveWorkspace);
-  // v0.9.18: notification cards stay in the corner of the app window
-  for (const ev of ['moved', 'resized', 'minimize', 'restore', 'maximize', 'unmaximize']) appWin.on(ev, () => mailBubble?.place());
+  for(const event of ['blur','hide','minimize','closed']) appWin.on(event,()=>{
+    nativePress=null;
+    if(event==='hide'||event==='closed')titleArea=null;
+    if (wsDrag || nativeMoveIdle || nativeSizing) {
+      nativeSizing = false;
+      clearInterval(wsDrag);
+      wsDrag = null;
+      wsDragMoved = false;
+      clearTimeout(nativeMoveIdle);
+      nativeMoveIdle = null;
+      notifyWorkspaceDrag(false);
+    }
+  });
+  let saveWsTimer = null;
+  let bubblePlaceTimer = null;
+  let nativeMoveIdle = null;
+  // Keep the renderer in its low-redraw mode for the native gesture, even
+  // when the pointer pauses on the Snap Bar. No per-move IPC or timers.
+  let nativeSizing = false;
+  if (process.platform === 'win32' && typeof appWin.hookWindowMessage === 'function') {
+    appWin.hookWindowMessage(0x0231, () => { // WM_ENTERSIZEMOVE
+      nativeSizing = true;
+      clearTimeout(nativeMoveIdle);
+      nativeMoveIdle = null;
+      notifyWorkspaceDrag(true);
+    });
+    appWin.hookWindowMessage(0x0232, () => { // WM_EXITSIZEMOVE
+      nativeSizing = false;
+      notifyWorkspaceDrag(false);
+      scheduleSaveWorkspace();
+    });
+  }
+  appWin.on('will-move', () => {
+    if (nativeSizing) return;
+    if (!nativeMoveIdle) notifyWorkspaceDrag(true);
+    clearTimeout(nativeMoveIdle);
+    nativeMoveIdle = setTimeout(() => {
+      nativeMoveIdle = null;
+      notifyWorkspaceDrag(false);
+    }, 180);
+  });
+  const scheduleSaveWorkspace = () => {
+    if (wsDrag || nativeSizing) return;
+    clearTimeout(saveWsTimer);
+    saveWsTimer = setTimeout(() => {
+      saveWsTimer = null;
+      if (!wsDrag && !nativeSizing) saveWorkspace();
+    }, 350);
+  };
+  const scheduleBubblePlace = () => {
+    if (!mailBubble?.items?.length) return;
+    if (bubblePlaceTimer) return;
+    bubblePlaceTimer = setTimeout(() => {
+      bubblePlaceTimer = null;
+      mailBubble?.place();
+    }, 50);
+  };
+  appWin.on('moved', scheduleSaveWorkspace);
+  appWin.on('resized', scheduleSaveWorkspace);
+  // v0.9.18: notification cards stay in the corner of the app window (throttled on move/resize so dragging stays silky smooth)
+  for (const ev of ['moved', 'resized']) appWin.on(ev, scheduleBubblePlace);
+  for (const ev of ['minimize', 'restore', 'maximize', 'unmaximize']) appWin.on(ev, () => mailBubble?.place());
   // the caption ×, Alt+F4 and the taskbar's "Close window": back to the island, never quit
   appWin.on('close', (event) => {
     if (quitting) return;
@@ -699,8 +757,40 @@ function taskbarRecheck() {
     if (islandWin && !islandWin.isDestroyed()) islandWin.setSkipTaskbar(true);
   } catch {}
 }
-function workspaceWindow(action) {
+let titleArea=null, nativePress=null;
+function titleMouse(event,mouse){
+  if (!workspace || !appWin || appWin.isDestroyed()) return;
+  if(nativePress && mouse.type==='mouseMove' && Array.isArray(mouse.modifiers) && !mouse.modifiers.includes('leftButtonDown')){
+    // Some Chromium moves omit the modifier during capture changes. Check the
+    // physical button before cancelling a legitimate press during streaming.
+    const tools=process.platform==='win32' && require('./system/desktop-tools.cjs');
+    if(tools?.dragHeld){
+      const owner=wsDrag;
+      if(!nativePress.checking){
+        nativePress.checking=true;
+        void tools.dragHeld().then(held=>{
+          if(!nativePress || wsDrag!==owner)return;
+          nativePress.checking=false;
+          if(held===false){nativePress=null;stopWorkspaceDrag();}
+        }).catch(()=>{if(nativePress && wsDrag===owner)nativePress.checking=false;});
+      }
+    } else {nativePress=null;stopWorkspaceDrag();}
+    return;
+  }
+  if(mouse.type==='mouseUp' && nativePress){
+    nativePress=null;stopWorkspaceDrag();event.preventDefault();return;
+  }
+  if(mouse.type!=='mouseDown'||mouse.button!=='left')return;
+  nativePress=null;
+  if(!titleArea || !Number.isFinite(mouse.x) || !Number.isFinite(mouse.y) || mouse.y<4 || mouse.y>=titleArea.bottom || mouse.x<titleArea.left || mouse.x>=titleArea.right)return;
+  event.preventDefault();
+  if(mouse.clickCount===2){workspaceWindow('maximize');return;}
+  nativePress={checking:false};
+  startWorkspaceDrag();
+}
+function workspaceWindow(action,value) {
   if (!workspace || !appWin || appWin.isDestroyed()) return null;
+  if(action==='title-area'){titleArea=value;return;}
   if (action === 'minimize') appWin.minimize();
   else if (action === 'maximize') {
     if (appWin.isMaximized()) appWin.unmaximize();
@@ -718,17 +808,24 @@ function workspaceWindow(action) {
 // The page only gets the press when Windows did not take it, so both never run together.
 let wsDrag = null,
   wsDragMoved = false;
-function startWorkspaceDrag(fallback = false) {
+function notifyWorkspaceDrag(active) {
+  try {
+    if (typeof win !== 'undefined' && win && !win.isDestroyed()) win.webContents.send('ui-drag', Boolean(active));
+  } catch {}
+}
+function startWorkspaceDrag(fallback = false, origin = null) {
   stopWorkspaceDrag();
   wsDragMoved = false;
   if (!appWin || appWin.isDestroyed()) return;
-  const start = screen.getCursorScreenPoint();
-  const b0 = appWin.getBounds();
+  const start = origin?.start || screen.getCursorScreenPoint();
+  const b0 = origin?.b0 || appWin.getBounds();
+  let checking=false;
   let offset = { x: start.x - b0.x, y: start.y - b0.y };
   const until = Date.now() + 60000;
+  if (fallback) notifyWorkspaceDrag(true);
   wsDrag = setInterval(async () => {
     if (!appWin || appWin.isDestroyed() || !workspace || Date.now() > until) return stopWorkspaceDrag();
-    const p = screen.getCursorScreenPoint();
+    let p = screen.getCursorScreenPoint();
     if (!wsDragMoved && Math.abs(p.x - start.x) + Math.abs(p.y - start.y) < 4) return; // a click
     if (!fallback && !wsDragMoved && process.platform === 'win32') {
       // Stop polling before handing control to DefWindowProc. Its move loop owns mouse-up.
@@ -739,9 +836,24 @@ function startWorkspaceDrag(fallback = false) {
       catch { /* window changed or the native helper could not start, fall back below */ }
       if (wsDrag !== pending) return;
       wsDrag = null;
-      if (moved || !workspace || !appWin || appWin.isDestroyed()) return;
-      startWorkspaceDrag(true);
+      if (moved || moved===null) nativePress=null;
+      if (moved || moved===null || !workspace || !appWin || appWin.isDestroyed()) return;
+      // If the native loop was not entered, retain the original grip, including
+      // movement while waiting. A lost mouse-up outside the window ends polling.
+      if(nativePress)nativePress.checking=false;
+      startWorkspaceDrag(true,{start,b0});
       return;
+    }
+    if(fallback && process.platform==='win32'){
+      // Do not move after release outside the view. At most one poll at a time.
+      if (checking) return;
+      const owner = wsDrag;
+      checking = true;
+      const held = await require('./system/desktop-tools.cjs').dragHeld().catch(() => null);
+      checking = false;
+      if (wsDrag !== owner) return;
+      if (held === false) { nativePress = null; return stopWorkspaceDrag(); }
+      p = screen.getCursorScreenPoint();
     }
     if (appWin.isMaximized()) {
       // like Windows: the restored window comes away under the pointer at the same relative spot
@@ -753,14 +865,18 @@ function startWorkspaceDrag(fallback = false) {
     const cur = appWin.getBounds();
     const x = p.x - offset.x,
       y = p.y - offset.y;
-    if (x !== cur.x || y !== cur.y) appWin.setBounds({ x, y, width: cur.width, height: cur.height });
+    if (x !== cur.x || y !== cur.y) {
+      if (typeof appWin.setPosition === 'function') appWin.setPosition(x, y);
+      else appWin.setBounds({ x, y, width: cur.width, height: cur.height });
+    }
     wsDragMoved = true;
-  }, 12);
+  }, 8);
 }
 function stopWorkspaceDrag() {
   if (!wsDrag) return;
   clearInterval(wsDrag);
   wsDrag = null;
+  notifyWorkspaceDrag(false);
   if (appWin && !appWin.isDestroyed()) {
     // a window let go above the top edge snaps to full screen, as with Windows' own drag
     const p = screen.getCursorScreenPoint();
@@ -772,7 +888,11 @@ function stopWorkspaceDrag() {
       const half = Math.round(area.width / 2);
       appWin.setBounds({ x: p.x <= area.x + 2 ? area.x : area.x + area.width - half, y: area.y, width: half, height: area.height });
     }
-    if (wsDragMoved) saveWorkspace();
+    if (wsDragMoved) {
+      saveWorkspace();
+      if (typeof mailBubble !== 'undefined') mailBubble?.place();
+    }
+    wsDragMoved=false;
   }
 }
 // v0.6.5: web search / YouTube / web address in the default browser (system/web-commands.cjs)
@@ -1734,8 +1854,13 @@ function eventToUi(event) {
   if (event.type === 'resolved') attention.clear();
 }
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
-let gotSingleLock = app.requestSingleInstanceLock({ root });
-if (!gotSingleLock && process.platform === 'win32' && !demo) {
+const explorer=require('./system/explorer.cjs');
+const initialFiles=explorer.request(process.argv);
+const queuedFiles=initialFiles?[initialFiles]:[];
+let openFilesFromExplorer;
+let gotSingleLock = app.requestSingleInstanceLock({ root, files:initialFiles });
+if(initialFiles)process.argv.splice(process.argv.findIndex(v=>v.startsWith('--charles-files=')));
+if (!gotSingleLock && !initialFiles && process.platform === 'win32' && !demo) {
   // If another Charles installation (e.g. 9.1 vs vArgon) is running in the tray and holding
   // %APPDATA%\Charles, close that background host so this installation can bind to %APPDATA%\Charles.
   try {
@@ -1752,6 +1877,14 @@ if (!gotSingleLock && process.platform === 'win32' && !demo) {
 if (!gotSingleLock) app.quit();
 else {
   app.on('second-instance', (_event, commandLine, workingDirectory, additionalData) => {
+    const input=additionalData?.files;
+    const incoming=input && Array.isArray(input.paths) && input.paths.every(x=>typeof x==='string')
+      ? explorer.request(['--charles-files='+input.action,...input.paths]) : explorer.request(commandLine);
+    if(incoming){
+      if(openFilesFromExplorer)void openFilesFromExplorer(incoming);
+      else queuedFiles.push(incoming);
+      return;
+    }
     const otherRoot = additionalData?.root || workingDirectory;
     if (
       otherRoot &&
@@ -2009,6 +2142,23 @@ else {
       // v1.0.2 / v1.0.3 / v1.1.2: In-Charles Subagent Execution Engine
       const { SubagentManager } = require('./ai/subagents.cjs');
       const { codexDynamicTools, executeSubagentTool } = require('./ai/subagent-tool.cjs');
+      // v1.1.8: Built-in AI Extensions (default OFF, optional on-demand downloads)
+      const { AiExtensionInstaller } = require('./ai/extensions/installer.cjs');
+      const { AiExtensionsRegistry } = require('./ai/extensions/registry.cjs');
+      const aiExtToolHub = require('./ai/extensions/tool-hub.cjs');
+      const aiExtInstaller = new AiExtensionInstaller(app.getPath('userData'));
+      const aiExtRegistry = new AiExtensionsRegistry(app.getPath('userData'), { installer: aiExtInstaller });
+      aiExtInstaller.on('progress', (ev) => {
+        if (win && !win.isDestroyed()) win.webContents.send('ai-ext-progress', ev);
+      });
+      const emitAiExtChanged = (roomId = null) => {
+        if (!win || win.isDestroyed()) return;
+        const r = roomId ? agent.rooms.get(String(roomId)) : agent.current;
+        win.webContents.send('ai-ext-changed', {
+          roomId: r?.id || null,
+          ...aiExtRegistry.snapshot(r?.aiExtensions || null),
+        });
+      };
       subagents = new SubagentManager({
         root,
         userData: app.getPath('userData'),
@@ -2018,6 +2168,7 @@ else {
           if (win && !win.isDestroyed()) win.webContents.send('subagents-updated', { tasks, changed });
         },
       });
+      subagents.temporary = id => !!agent.rooms.get(String(id))?.temporary;
       subagents.on('preview', (v) => {
         if (win && !win.isDestroyed()) win.webContents.send('subagent-preview', v);
       });
@@ -2148,9 +2299,15 @@ else {
         agent.local(String(said || action).slice(0, 200), result.reply || 'Tamam.');
         return result;
       });
-      safeHandler('chat-local', (prompt, message) => {
+      safeHandler('chat-local', (prompt, message, data) => {
         if (typeof message !== 'string' || !message.trim()) return false;
-        agent.local(String(prompt || '').slice(0, 2000), message.slice(0, 4000));
+        let quota = data?.changed === true ? { changed: true } : null;
+        if (typeof data?.name === 'string' && Array.isArray(data.windows)) {
+          const windows = data.windows.slice(0,2).filter(w => w && ['fiveHour','weekly'].includes(w.window) && Number.isFinite(w.remaining))
+            .map(w => ({window:w.window, remaining:w.remaining, resetsAt:Number.isFinite(w.resetsAt) && Math.abs(w.resetsAt)<8e12 ? w.resetsAt : null}));
+          if (windows.length) quota = {name:data.name.slice(0,80), windows};
+        }
+        agent.local(String(prompt || '').slice(0, 2000), message.slice(0, 4000), quota);
         return true;
       });
       // Quota watcher (renderer, src/island/quota-watch.ts) also shows a bubble when small.
@@ -2339,6 +2496,7 @@ else {
         }, 800);
       });
       win.webContents.on('will-navigate', (event) => event.preventDefault());
+      win.webContents.on('before-mouse-event',titleMouse);
       win.webContents.on('before-input-event', () => {
         lastInside = Date.now();
       });
@@ -2825,7 +2983,7 @@ else {
         const room = agent.rooms.get(String(id || '')) || agent.current;
         if (!room) throw Error('Sohbet bulunamadı.');
         const { savedEvents } = require('./ai/sessions.cjs');
-        const events = savedEvents(room.events, { imageDir: agent.imageDir });
+        const events = savedEvents(room.events, { imageDir: room.temporary ? null : agent.imageDir });
         if (!events.some((e) => e.type === 'history-user' || e.type === 'history-local')) throw Error('Bu sohbette henüz mesaj yok.');
         const result = await chatFileDialog(false, {
           title: chatEn() ? 'Export chat' : 'Sohbeti dışarı aktar',
@@ -3108,7 +3266,45 @@ else {
         win.webContents.send('extras-changed', result);
         return result;
       });
+      // Serialize first-launch registration and manual toggles so an opt-out always wins.
+      let menuQueue=Promise.resolve();
+      function setExplorerMenu(enabled){
+        const job=menuQueue.then(async()=>{
+          if(demo || process.platform!=='win32'||typeof enabled!=='boolean') throw Error('Windows');
+          const result=await explorer.register(root,enabled);
+          if(!(enabled?['modern','classic']:['removed']).includes(result))throw Error('Windows Explorer');
+          personal.data.explorerMenu=result;
+          personal.data.explorerRegistration=path.resolve(root,'setup','menu-v2');
+          personal.save();
+          if(win&&!win.isDestroyed())win.webContents.send('personal-changed',personal.data);
+          return result;
+        });
+        menuQueue=job.catch(()=>{});
+        return job;
+      }
+      safeHandler('explorer-menu',setExplorerMenu);
+      let calculator;
+      safeHandler('calculator',async()=>{
+        if(!calculator || calculator.isDestroyed()){
+          const w=calculator=new BrowserWindow({width:632,height:630,minWidth:470,minHeight:460,show:false,
+            icon:path.join(root,'dist/icon.png'),autoHideMenuBar:true,backgroundColor:'#17181b',
+            webPreferences:{sandbox: true, contextIsolation: true, nodeIntegration: false}});
+          w.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+          w.webContents.on('will-navigate',e=>e.preventDefault());
+          w.on('closed',()=>{if(calculator===w) calculator=null;});
+          try{await w.loadURL('charles://app/calculator.html?lang='+encodeURIComponent(v2.data.language||'tr'));}
+          catch(e){w.destroy();throw e;}
+        }
+        if(calculator?.isMinimized())calculator.restore();
+        calculator?.show();calculator?.focus();
+      });
+      const links = require('./ai/chat-links.cjs');
       safeHandler('session-new', () => agent.add());
+      safeHandler('session-temporary', () => agent.add(true));
+      safeHandler('session-branch', args => links.branch(agent,{...args,label:
+        ({en:'Branch',de:'Zweig',fr:'Branche',es:'Rama',zh:'分支'})[v2.data.language]||'Dal'}));
+      safeHandler('session-link', args => links.setLink(agent,args));
+      safeHandler('side-question',links.sideQuestions(agent,root,path.join(app.getPath('userData'),'chat-workspace'),demo));
       safeHandler('session-select', (id) => agent.select(id));
       safeHandler('session-close', () => agent.close());
       safeHandler('open-project', async () => {
@@ -4378,7 +4574,7 @@ else {
               } catch {}
             }
           }
-          const recalled = memoryCommand(typedText(), personal);
+          const recalled = !agent.rooms.get(turnRoom)?.temporary && memoryCommand(typedText(), personal);
           if (recalled) {
             win.webContents.send('personal-changed', personal.data);
             agent.local(args.prompt, recalled);
@@ -4401,7 +4597,7 @@ else {
             )
           )
             return finish(agent.summary(/bugun/.test(text)));
-          const tools = await conversationTools(typedText(), {
+          const tools = !agent.rooms.get(turnRoom)?.temporary && await conversationTools(typedText(), {
             personal,
             library,
             desktop,
@@ -4424,7 +4620,7 @@ else {
           }
         }
         const local =
-          !args.attachments?.length && !args.task && personalCommand(typedText(), personal);
+          !args.attachments?.length && !args.task && !agent.rooms.get(turnRoom)?.temporary && personalCommand(typedText(), personal);
         if (local) {
           win.webContents.send('personal-changed', personal.data);
           agent.local(args.prompt, local);
@@ -4506,11 +4702,24 @@ else {
           !!room.agent.signedIn ||
           !!agent.readyAgent()?.signedIn ||
           [...(agent.rooms?.values?.() || [])].some((r) => r._agent?.signedIn);
+        const reviewCopy=({
+          en:['Second Opinion Agent','I’m getting a second opinion.'],
+          de:['Zweitmeinungsagent','Ich hole eine zweite Meinung ein.'],
+          fr:['Agent de second avis','Je demande un second avis.'],
+          es:['Agente de segunda opinión','Voy a pedir una segunda opinión.'],
+          zh:['复核助手','我正在征求第二份意见。']
+        })[v2.data.language]||['İkinci Görüş Ajanı','İkinci Görüş Ajanı’ndan bağımsız bir değerlendirme istiyorum.'];
         const subagentCtx =
           !untrusted && !args.task && subagents
             ? {
                 subagents,
                 providers: agent.providers,
+                reviewLabel:reviewCopy[0],
+                announceReview:()=>{
+                  const e={type:'history-local',data:reviewCopy[1],reviewNotice:true,at:Date.now()};
+                  room._log.tail.push(e);agent.scheduleSave();
+                  if(agent.current===room) agent.emit('event',e);
+                },
                 parentId: turnRoom,
                 roomId: turnRoom,
                 mode,
@@ -4530,12 +4739,52 @@ else {
                 gptModels: (agent.modelCache?.list || []).map((m) => m.id),
               }
             : null;
-        const subagentTools = subagentCtx
-          ? {
-              specs: codexDynamicTools(),
-              execute: (name, toolArgs, signal) => executeSubagentTool(name, toolArgs, { ...subagentCtx, signal }),
-            }
-          : null;
+        const reach = require('./ai/provider-tools.cjs').fileAccess({
+          mode,
+          access: untrusted ? 'ask' : personal.data.access,
+          projectDir: mode === 'project' ? projectDir : null,
+          folders,
+        });
+        const aiExt = await aiExtToolHub.prepareTurn({
+          registry: aiExtRegistry,
+          installer: aiExtInstaller,
+          electron: { BrowserWindow, session },
+          dataDir: app.getPath('userData'),
+          roomOverrides: room?.aiExtensions || null,
+          temporary: Boolean(room?.temporary),
+          mode,
+          access: untrusted ? 'ask' : personal.data.access,
+          projectDir: mode === 'project' ? projectDir : null,
+          folders,
+          reach,
+          untrusted: Boolean(untrusted || args.task),
+        });
+        const baseSubSpecs = subagentCtx ? codexDynamicTools() : [];
+        const extCodexSpecs = aiExt?.codexDynamicTools ? aiExt.codexDynamicTools() : [];
+        const combinedSpecs = [...baseSubSpecs, ...extCodexSpecs];
+        const hasExtInstructions = Boolean(aiExt?.instructions);
+        const subagentTools =
+          combinedSpecs.length || hasExtInstructions
+            ? {
+                review: personal.data.secondOpinion === true,
+                includeSubagents: Boolean(subagentCtx),
+                specs: combinedSpecs,
+                extraInstructions: aiExt?.instructions || '',
+                signature:
+                  combinedSpecs.map((s) => s.name).join(',') +
+                  '|' +
+                  (aiExt?.activeIds || []).join(',') +
+                  '|' +
+                  (aiExt?.instructions ? require('node:crypto').createHash('sha256').update(aiExt.instructions).digest('hex') : ''),
+                execute: (name, toolArgs, signal) => {
+                  if (subagentCtx && (name === 'list_subagent_providers' || name === 'run_subagents')) {
+                    return executeSubagentTool(name, toolArgs, { ...subagentCtx, signal });
+                  }
+                  if (aiExt?.execute) return aiExt.execute(name, toolArgs, signal);
+                  return Promise.resolve({ ok: false, text: `Bilinmeyen araç: ${name}` });
+                },
+              }
+            : null;
         const turn = await agent.send({
           roomId: turnRoom,
           prompt: args.prompt,
@@ -4549,7 +4798,7 @@ else {
           attachments: inputs,
           displayAttachments: await shownAttachments(args.attachments || []),
           memory:
-            personal.memory() +
+            (room.temporary ? '' : personal.memory()) +
             '\nResponse language: ' +
             ({ en: 'English', de: 'German', fr: 'French', es: 'Spanish', zh: 'Simplified Chinese' }[v2.data.language] || 'Turkish'),
           access: untrusted ? 'ask' : personal.data.access,
@@ -4558,11 +4807,59 @@ else {
           untrusted,
           subagentTools,
           subagentCtx,
+          aiExt,
         });
         // v0.9.24: what did not fit in one message is said, not left out in silence
         const shown = turnTask.dropped ? { ...turn, webOff: true } : turn;
         return inputs.cut?.length ? { ...shown, cut: inputs.cut } : shown;
       }));
+      // v1.1.8: Built-in AI Extensions IPC
+      safeHandler('ai-ext-list', (roomId = null) => {
+        const r = roomId ? agent.rooms.get(String(roomId)) : agent.current;
+        return { roomId: r?.id || null, ...aiExtRegistry.snapshot(r?.aiExtensions || null) };
+      });
+      safeHandler('ai-ext-toggle', ({ id, enabled } = {}) => {
+        const snap = aiExtRegistry.setEnabled(id, enabled);
+        emitAiExtChanged();
+        return { roomId: agent.current?.id || null, ...snap };
+      });
+      safeHandler('ai-ext-config', ({ id, config } = {}) => {
+        const snap = aiExtRegistry.setConfig(id, config);
+        emitAiExtChanged();
+        return { roomId: agent.current?.id || null, ...snap };
+      });
+      safeHandler('ai-ext-preset', (presetId) => {
+        const snap = aiExtRegistry.applyPreset(presetId);
+        emitAiExtChanged();
+        return { roomId: agent.current?.id || null, ...snap };
+      });
+      safeHandler('ai-ext-install', async (id) => {
+        if (demo) throw Error('Önizleme modunda eklenti indirilemez.');
+        await aiExtInstaller.install(String(id || ''));
+        emitAiExtChanged();
+        return { roomId: agent.current?.id || null, ...aiExtRegistry.snapshot(agent.current?.aiExtensions || null) };
+      });
+      safeHandler('ai-ext-uninstall', (id) => {
+        if (demo) throw Error('Önizleme modunda eklenti kaldırılamaz.');
+        const key = String(id || '');
+        const def = aiExtRegistry.getDef(key);
+        if (def?.installKind === 'download' && aiExtRegistry.data.items[key]?.enabled) {
+          aiExtRegistry.setEnabled(key, false);
+        }
+        aiExtInstaller.uninstall(key);
+        emitAiExtChanged();
+        return { roomId: agent.current?.id || null, ...aiExtRegistry.snapshot(agent.current?.aiExtensions || null) };
+      });
+      safeHandler('ai-ext-room-toggle', ({ roomId, id, enabled } = {}) => {
+        const def = aiExtRegistry.getDef(id);
+        if (!def) throw Error('Bilinmeyen AI eklentisi.');
+        if (enabled && !aiExtRegistry.isUsable(id)) {
+          throw Error(`${def.name} henüz indirilmedi. Ayarlardan indirebilirsin.`);
+        }
+        const overrides = agent.setRoomExtension(roomId || agent.active, id, enabled);
+        emitAiExtChanged(roomId || agent.active);
+        return { roomId: roomId || agent.active || null, ...aiExtRegistry.snapshot(overrides) };
+      });
       // v0.7.1: Ayarlar → Hesap → "Tüm verileri sıfırla" / "Hesap bağlantılarını kaldır"
       safeHandler('reset-all', async (scope) => {
         if (demo) throw Error('Önizleme modunda sıfırlanmaz.');
@@ -5267,6 +5564,30 @@ else {
       position();
       if (process.argv.includes('--autostart')) win.showInactive();
       else win.show();
+      if(!demo){
+        if(process.platform==='win32' && explorer.needsRegistration(root,personal.data)){
+          void setExplorerMenu(true).catch(e=>console.warn('Explorer registration:',e.message));
+        }
+        openFilesFromExplorer=async request=>{
+          try{
+            const item=await explorer.prepare(request,app.getPath('temp'));
+            if(item.action==='ask'){
+              setWorkspace(true);
+              if(item.folder){
+                agent.add();
+                agent.current.cwd=item.folder;
+                agent.current.mode='project';
+                item.room=agent.snapshot();
+              }
+            } else {
+              if(workspace)setWorkspace(false);
+              expand(true,false,false);
+            }
+            win.webContents.send('explorer-files',item);
+          }catch(e){win.webContents.send('explorer-files',{error:e.message});}
+        };
+        for(const request of queuedFiles.splice(0)) await openFilesFromExplorer(request);
+      }
       // Native cursor poll: window-relative logical pixels, also
       // when another application has focus. Electron already returns DIP units.
       let lastCursor = null;

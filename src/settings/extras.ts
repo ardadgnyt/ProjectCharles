@@ -251,11 +251,11 @@ export function extraUI(
   // v0.7.1 SpecialBeta: the workspace window opens and starts chats the same way.
   setRoomActions({
     open: openRoom,
-    create: async () => {
+    create: async (temporary=false) => {
       files = [];
       attachments();
       closeRooms();
-      await switchRoom(await api.sessionNew());
+      await switchRoom(temporary ? await api.temporary() : await api.sessionNew());
     },
   });
   const renderHistory = historyFolders(

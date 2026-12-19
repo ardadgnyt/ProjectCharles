@@ -5,9 +5,12 @@ import { el, icon, iconButton } from './icons';
 import { highlightInto, languageOfFile, LANGUAGE_NAMES } from '../chat/highlight';
 import { liveText, stickToBottom } from '../chat/follow';
 
+import {sideThread} from '../chat/links';
+import {t as translate} from '../settings/i18n';
 type Tab = {
+  question?:ReturnType<typeof sideThread>;
   id: string;
-  kind: 'file' | 'code' | 'terminal';
+  kind: 'file' | 'code' | 'terminal' | 'question';
   title: string;
   path?: string;
   language: string;
@@ -33,7 +36,8 @@ export function sidePanel(d: SidePanelDeps) {
   const tabBar = el('div', 'ws-panel-tabs');
   tabBar.setAttribute('role', 'tablist');
   const closePanel = iconButton('x', 'Paneli kapat', () => hide(), 'ws-icon ws-panel-close');
-  const head = el('div', 'ws-panel-head', tabBar, closePanel);
+  const ask = iconButton('chat', translate('Yan soru'), () => requestQuestion(), 'ws-icon ws-panel-ask');
+  const head = el('div', 'ws-panel-head', tabBar, ask, closePanel);
   const crumbs = el('div', 'ws-panel-crumbs');
   const copyB = iconButton('copy', 'Kopyala', () => void copy());
   const reloadB = iconButton('refresh', 'Dosyayı yeniden oku', () => void reload());
@@ -104,7 +108,7 @@ export function sidePanel(d: SidePanelDeps) {
   } catch {}
   const setWidth = (w: number) => {
     width = Math.max(340, Math.min(Math.round(window.innerWidth * 0.62), Math.round(w)));
-    panel.style.setProperty('--panel-w', width + 'px');
+    panel.parentElement?.style.setProperty('--panel-w', width + 'px');
   };
   setWidth(width);
   splitter.onpointerdown = (e) => {
@@ -130,10 +134,37 @@ export function sidePanel(d: SidePanelDeps) {
     for (const other of panel.parentElement?.querySelectorAll<HTMLElement>(':scope > .ws-panel') || []) {
       if (other !== panel) other.hidden = true;
     }
+    setWidth(width);
     panel.hidden = false;
     panel.closest('.ws-chat-view')?.classList.add('with-panel');
   }
+  function dropQuestion(){
+    const q=tabs.find(x=>x.question);
+    if(!q)return;
+    q.question!.dispose();
+    tabs.splice(tabs.indexOf(q),1);
+    if(active===q.id)active=tabs[0]?.id||'';
+    paint();
+  }
+  function requestQuestion(){
+    const existing=tabs.find(t=>t.question);
+    if(existing){
+      active=existing.id;
+      show();
+      paint();
+      existing.question!.focus();
+    } else document.dispatchEvent(new CustomEvent('charles-request-side'));
+  }
+  document.addEventListener('charles-side-question',(e:any)=>{
+    dropQuestion();
+    const question=sideThread(api,e.detail);
+    open({id:'side-ask',kind:'question',title:translate('Yan soru'),language:'',text:'',question});
+    window.setTimeout(()=>question.focus(),60);
+  });
+  document.addEventListener('charles-conversation-reset',()=>{if(tabs.some(x=>x.question))hide();});
+  new MutationObserver(()=>{if(panel.hidden)dropQuestion();}).observe(panel,{attributeFilter:['hidden']});
   function hide() {
+    dropQuestion();
     panel.hidden = true;
     const view = panel.closest('.ws-chat-view');
     if (view && ![...view.querySelectorAll<HTMLElement>(':scope > .ws-panel')].some((p) => !p.hidden)) view.classList.remove('with-panel');
@@ -150,21 +181,26 @@ export function sidePanel(d: SidePanelDeps) {
     const old = tabs.findIndex((t) => t.id === tab.id);
     if (old >= 0) tabs[old] = tab;
     else tabs.push(tab);
-    while (tabs.length > 8) tabs.shift();
+    while (tabs.length > 8) tabs.splice(tabs.findIndex(t=>!t.question),1);
     if (reveal || panel.hidden || !active) active = tab.id;
     if (reveal) show();
-    if (!panel.hidden) paint();
+    if (!panel.hidden) {
+      if (!reveal && current()?.question) paintTabs();
+      else paint();
+    }
   }
   function closeTab(id: string) {
     const i = tabs.findIndex((t) => t.id === id);
     if (i < 0) return;
+    tabs[i].question?.dispose();
     tabs.splice(i, 1);
     if (active === id) active = tabs[Math.max(0, i - 1)]?.id || '';
     if (!tabs.length) hide();
     paint();
   }
 
-  function paint() {
+  function paintTabs() {
+    ask.hidden=tabs.some(t=>t.question);
     tabBar.replaceChildren(
       ...tabs.map((t) => {
         const name = el('span', 'ws-tab-name', t.title);
@@ -172,7 +208,7 @@ export function sidePanel(d: SidePanelDeps) {
         const b = el(
           'div',
           'ws-tab' + (t.id === active ? ' on' : ''),
-          icon(t.kind === 'terminal' ? 'terminal' : t.kind === 'file' ? 'file' : 'code'),
+          icon(t.question?'chat':t.kind === 'terminal' ? 'terminal' : t.kind === 'file' ? 'file' : 'code'),
           name,
         );
         b.setAttribute('role', 'tab');
@@ -188,6 +224,11 @@ export function sidePanel(d: SidePanelDeps) {
         return b;
       }),
     );
+    const selected=tabBar.querySelector<HTMLElement>('.on');
+    if(selected)tabBar.scrollLeft=Math.max(0,selected.offsetLeft-tabBar.offsetLeft+selected.offsetWidth-tabBar.clientWidth);
+  }
+  function paint() {
+    paintTabs();
     const t = current();
     // v0.9.16: a redraw of the tab being read keeps its place
     const same = t && t.id === paintedTab;
@@ -195,7 +236,9 @@ export function sidePanel(d: SidePanelDeps) {
     paintedTab = t?.id || '';
     crumbs.replaceChildren();
     body.replaceChildren();
-    toolbar.hidden = !t;
+    toolbar.hidden = !t || !!t.question;
+    panel.classList.toggle('question-panel',!!t?.question);
+    if(t?.question){body.append(t.question.box);return;}
     if (!t) {
       body.append(empty);
       return;
@@ -480,7 +523,7 @@ export function sidePanel(d: SidePanelDeps) {
           : f.truncated
             ? 'Dosya büyük: ilk 600 KB gösteriliyor.'
             : note,
-      });
+      }, false);
     } catch (e) {
       // the file may be outside the allowed folders or deleted again
       if (d.isOpen()) d.notice((e as Error).message);
@@ -508,7 +551,7 @@ export function sidePanel(d: SidePanelDeps) {
   let terminal = '';
   const commands = new Map<string, string>();
   // v0.7.4: Charles' own work (drawing a picture, its chat folder, its data) is not shown; the
-  // panel opens by itself only for files written in the user's project, never for commands
+  // panel collects tabs silently. Only an explicit click reveals it.
   const internal = (p: string) =>
     /(chat-workspace|AppData[\\/]Roaming[\\/]Charles|[\\/]\.codex[\\/]|generated_images|[\\/]providers[\\/]workspace)/i.test(String(p || '')) ||
     /\.(png|jpe?g|gif|webp|bmp|ico)$/i.test(String(p || ''));
@@ -537,5 +580,5 @@ export function sidePanel(d: SidePanelDeps) {
   });
 
   paint();
-  return { element: panel, toggle, hide, open, loadFile, clear: () => (tabs.length = 0) };
+  return { element: panel, toggle, hide, open, loadFile, requestQuestion, clear: () => {dropQuestion();tabs.length=0;} };
 }

@@ -14,6 +14,7 @@ export const ICONS: Record<string, string> = {
   // v0.7.7
   undo: 'M9 7.5 5 11.5l4 4M5.5 11.5h8.5a4.5 4.5 0 0 1 0 9H11',
   stop: 'M7.5 7.5h9v9h-9z',
+  mention: 'M21.5 12a9.5 9.5 0 1 0-4.5 8.08M16 8v5a2.75 2.75 0 0 0 5.5 0v-1M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   link: 'M10 14a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11.5 6.8M14 10a4 4 0 0 0-5.7 0l-2.8 2.8a4 4 0 0 0 5.7 5.7l1.3-1.3',
   queue: 'M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01',
   diff: 'M8 4.5v9M3.5 9h9M3.5 18.5h9M15.5 4.5l5 5-5 5',
@@ -39,6 +40,7 @@ export const ICONS: Record<string, string> = {
   checklist: 'M9 4.5h6M8.5 3.5h7v3h-7zM6 5.5H5v15h14v-15h-1M8.5 12l2 2 4-4',
   calendar: 'M4.5 6h15v14h-15zM4.5 10h15M8.5 3.5V7M15.5 3.5V7',
   home: 'M4 11 12 4.5l8 6.5M6 9.5V20h12V9.5M10 20v-5.5h4V20',
+  calculator: 'M5 2h14v20H5zM8 5h8v4H8zM8 13h.1M12 13h.1M16 13h.1M8 17h.1M12 17h.1M16 17h.1',
   chart: 'M5 20v-7M10 20V6M15 20v-9M20 20V9',
   pulse: 'M3 12h4l3-7 4 14 3-7h4',
   cpu: 'M8 8h8v8H8zM5 6h14v12H5zM9 3v3M15 3v3M9 18v3M15 18v3M2 10h3M2 14h3M19 10h3M19 14h3',

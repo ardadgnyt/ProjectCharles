@@ -41,10 +41,11 @@ export function settingsPages(api: any) {
   for (const [id, label] of [
     ['general', 'Genel'],
     ['account', 'AI Modelleri'], // v0.7.1: was "Hesap"
+    ['ai-extensions', 'AI Eklentileri'], // v1.1.8: built-in AI extensions (default OFF)
     ['look', 'Görünüm'],
     ['memory', 'Hafıza'],
     ['access', 'Erişim'],
-    ['connections', 'Eklentiler'],
+    ['connections', 'Servisler'], // v1.1.8: was "Eklentiler"
     ['modules', 'Modüller'], // v0.8.0
     ['shortcuts', 'Kısayollar'],
     ['weekly', 'Haftalık özet'],

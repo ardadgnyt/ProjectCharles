@@ -7,9 +7,26 @@ export function workspaceUI(api: any, notice: (s: string) => void, attempt: any)
     b.onclick = () => attempt(run);
     return b;
   };
+  const explorer=$('explorer-menu') as HTMLInputElement;
+  function showMenu(mode:string){
+    explorer.checked=mode==='modern'||mode==='classic';
+    $('explorer-state').textContent=mode==='classic'?'Daha fazla seçenek göster → Charles ile':mode==='modern'?'Charles ile':'';
+  }
+  explorer.onchange=()=>attempt(async()=>{
+    explorer.disabled=true;
+    try{ showMenu(await api.explorerMenu(explorer.checked)); }
+    catch(e){showMenu((await api.personalRead()).explorerMenu);throw e;}
+    finally{explorer.disabled=false;}
+  });
   function paint(data: any) {
+    showMenu(data.explorerMenu);
+    ($('auto-review') as HTMLInputElement).checked = !!data.secondOpinion;
     ($('access-mode') as HTMLSelectElement).value = data.access || 'ask';
   }
+  $('auto-review').onchange = () => attempt(async () => {
+    try { paint(await api.personalEdit('secondOpinion',{value:($('auto-review') as HTMLInputElement).checked})); }
+    catch(e) { paint(await api.personalRead()); throw e; }
+  });
   $('access-mode').onchange = () =>
     attempt(async () => {
       const select = $('access-mode') as HTMLSelectElement;

@@ -338,7 +338,7 @@ contextBridge.exposeInMainWorld('charles', {
   onMailExplain: (cb) => ipcRenderer.on('mail-explain', (_e, v) => cb(v)),
   onProposal: (cb) => ipcRenderer.on('charles-proposal', (_e, v) => cb(v)),
   proposalAnswer: (id, action, said = '') => invoke('proposal-answer', id, action, said),
-  chatLocal: (prompt, message) => invoke('chat-local', prompt, message),
+  chatLocal: (prompt, message, quota) => invoke('chat-local', prompt, message, quota),
   charlesBubble: (v) => invoke('charles-bubble', v),
   onSweat: (cb) => ipcRenderer.on('charles-sweat', (_e, v) => cb(v)),
   wakeTrainingArm: () => invoke('wake-training-arm'),
@@ -447,6 +447,19 @@ contextBridge.exposeInMainWorld('charles', {
   quit: () => invoke('quit'),
   autoStart: (value) => invoke('auto-start', value),
   settings: (value) => invoke('settings', value),
+  explorerMenu:value=>invoke('explorer-menu',value),
+  onExplorer:cb=>ipcRenderer.on('explorer-files',(_,item)=>cb(item)),
+  explorerFiles:async(action,paths)=>{
+    if(action==='ask')dropCallback({items:await invoke('drop-files',paths)});
+    if(action==='convert')convertCallback({batch:await invoke('convert-drop',paths)});
+    if(action==='share')shareDropCallback({state:await invoke('share-drop',paths)});
+    if(action==='rack')rackDropCallback({result:await invoke('rack-add',paths)});
+  },
+  calculator:()=>invoke('calculator'),
+  temporary: () => invoke('session-temporary'),
+  branch: args => invoke('session-branch',args),
+  linkChat: args => invoke('session-link',args),
+  sideQuestion: args => invoke('side-question',args),
   sessionNew: () => invoke('session-new'),
   sessionSelect: (id) => invoke('session-select', id),
   sessionClose: () => invoke('session-close'),
@@ -488,6 +501,29 @@ contextBridge.exposeInMainWorld('charles', {
     const listener = (_e, value) => callback(value);
     ipcRenderer.on('agent-event', listener);
     return () => ipcRenderer.removeListener('agent-event', listener);
+  },
+  // v1.1.8: Built-in AI Extensions & panel drag state
+  aiExtList: (roomId = null) => invoke('ai-ext-list', roomId),
+  aiExtToggle: (id, enabled) => invoke('ai-ext-toggle', { id, enabled }),
+  aiExtConfig: (id, config) => invoke('ai-ext-config', { id, config }),
+  aiExtPreset: (presetId) => invoke('ai-ext-preset', presetId),
+  aiExtInstall: (id) => invoke('ai-ext-install', id),
+  aiExtUninstall: (id) => invoke('ai-ext-uninstall', id),
+  aiExtRoomToggle: (roomId, id, enabled) => invoke('ai-ext-room-toggle', { roomId, id, enabled }),
+  onAiExtProgress: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('ai-ext-progress', fn);
+    return () => ipcRenderer.removeListener('ai-ext-progress', fn);
+  },
+  onAiExtChanged: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('ai-ext-changed', fn);
+    return () => ipcRenderer.removeListener('ai-ext-changed', fn);
+  },
+  onDrag: (callback) => {
+    const fn = (_e, value) => callback(Boolean(value));
+    ipcRenderer.on('ui-drag', fn);
+    return () => ipcRenderer.removeListener('ui-drag', fn);
   },
   onExpanded: (callback) => {
     const listener = (_e, value) => callback(value);

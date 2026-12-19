@@ -8,16 +8,22 @@
 // element's content on the next frame, which used to wipe them), and a typed answer such as
 // "evet" / "hayır" / "sadece hatırlat" answers the open question instead of going to the AI.
 import { updateMarkdown } from './markdown';
+import type * as QuotaView from './quota-card';
+import type { LowQuota } from '../island/usage';
 
 export type ProposalAction = {
   id: string;
   label: string;
   primary?: boolean;
+  provider?: string;
+  short?: string;
   // Local proposals run in the renderer; remote ones are answered through the main process.
   run?: () => string | Promise<string>;
 };
 
 type Deps = {
+  quotaCard: typeof QuotaView.quotaCard;
+  quotaActions: typeof QuotaView.quotaActions;
   api: any;
   row: (text: string, className?: string) => HTMLElement;
   ask: () => void; // Slime: question face
@@ -29,6 +35,7 @@ type Open = {
   actions: ProposalAction[];
   choose: (id: string, said?: string) => Promise<string>;
   at: number;
+  el: HTMLElement;
 };
 
 const OPEN_FOR = 2 * 3600 * 1000;
@@ -45,6 +52,7 @@ export function typedChoice(text: string, actions: { id: string; primary?: boole
   const t = fold(text);
   if (!t || t.length > 40) return null;
   const has = (id: string) => actions.some((a) => a.id === id);
+  if (has('stay') && t === 'aynı modelle devam') return 'stay';
   const no =
     /^(hayır|hayir|yok|gerek yok|istemiyorum|istemem|kalsın|kalsin|böyle kalsın|boyle kalsin|vazgeç|vazgec|hiç gerek yok|olmaz|no|nope|ekleme|takvime ekleme|hatırlatma kurma|kurma|hatırlatma istemiyorum)( teşekkürler| sağ ol| sagol| teşekkür ederim| lütfen)?$/;
   if (no.test(t)) {
@@ -65,7 +73,7 @@ export function typedChoice(text: string, actions: { id: string; primary?: boole
   return null;
 }
 
-export function proposalsUI({ api, row, ask, settle, notice }: Deps) {
+export function proposalsUI({ api, row, ask, settle, notice, quotaCard, quotaActions }: Deps) {
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let open: Open | null = null;
 
@@ -73,17 +81,20 @@ export function proposalsUI({ api, row, ask, settle, notice }: Deps) {
     text: string,
     actions: ProposalAction[],
     answer: (id: string, said?: string) => Promise<string>,
+    quota?: LowQuota,
   ) {
-    const el = row('', 'agent proposal');
-    const body = document.createElement('div');
-    body.className = 'proposal-body';
+    const el = row('', quota ? 'quota-row' : 'agent proposal');
+    const body = quota ? quotaCard(quota) : document.createElement('div');
     el.append(body);
-    updateMarkdown(body, text, true);
+    if (!quota) {
+      body.className = 'proposal-body';
+      updateMarkdown(body, text, true);
+    }
     const bar = document.createElement('div');
     bar.className = 'proposal-actions';
     const current: Open = {
       actions,
-      at: Date.now(),
+      at: Date.now(), el,
       choose: async (id, said) => {
         if (open === current) open = null;
         for (const x of bar.querySelectorAll('button')) x.disabled = true;
@@ -91,12 +102,13 @@ export function proposalsUI({ api, row, ask, settle, notice }: Deps) {
         try {
           const reply = await answer(id, said || label);
           bar.replaceChildren();
+          if (quota && !reply) { bar.remove(); return ''; }
           const done = document.createElement('div');
           done.className = 'proposal-reply';
-          done.textContent =
-            (label ? '✓ ' + label + ' — ' : '') + (reply || 'Tamam.').replace(/\*\*/g, '');
+          done.textContent = (reply || 'Tamam.').replace(/\*\*/g, '');
+          done.setAttribute('role','status');
           bar.append(done);
-          return reply || 'Tamam.';
+          return quota ? '' : reply || 'Tamam.';
         } catch (e) {
           notice((e as Error).message);
           for (const x of bar.querySelectorAll('button')) x.disabled = false;
@@ -108,12 +120,15 @@ export function proposalsUI({ api, row, ask, settle, notice }: Deps) {
     for (const action of actions) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = action.label;
-      if (action.primary) b.className = 'primary';
+      b.textContent = action.short || action.label;
+      if (action.short) b.setAttribute('aria-label',action.label);
+      if (action.provider) b.dataset.provider = action.provider;
+      if (!quota && action.primary) b.className = 'primary';
       b.onclick = () => void current.choose(action.id).catch(() => {});
       bar.append(b);
     }
-    el.append(bar);
+    if (quota) quotaActions(body,bar,[...bar.querySelectorAll('button')]);
+    else el.append(bar);
     open = current;
     el.scrollIntoView({ block: 'end', behavior: 'smooth' });
     clearTimeout(settleTimer);
@@ -132,21 +147,20 @@ export function proposalsUI({ api, row, ask, settle, notice }: Deps) {
 
   return {
     // From the renderer itself (quota watcher).
-    local(text: string, actions: ProposalAction[]) {
-      show(text, actions, async (id, said) => {
+    local(text: string, actions: ProposalAction[], quota: LowQuota) {
+      show(text, actions, async (id) => {
         const action = actions.find((a) => a.id === id);
         const reply = action?.run ? await action.run() : '';
-        // Keep the exchange in the chat history so the AI knows what was answered.
-        void api.chatLocal(said || action?.label || id, reply || 'Tamam.').catch(() => {});
+        // Staying is a dismissal. Do not manufacture a chat turn for it.
+        if (reply) void api.chatLocal('', reply, {changed:true}).catch(() => {});
         return reply;
-      });
-      // The question itself goes to the history too (as Charles' message).
-      void api.chatLocal('', text).catch(() => {});
+      }, quota);
+      void api.chatLocal('', text, quota).catch(() => {});
     },
     // A typed reply ("hayır", "evet", "sadece hatırlat") to the open question.
     // Returns Charles' reply, or null when the text is not an answer to it.
     async typed(text: string): Promise<string | null> {
-      if (!open || Date.now() - open.at > OPEN_FOR) return null;
+      if (!open || !open.el.isConnected || Date.now() - open.at > OPEN_FOR) return null;
       const id = typedChoice(text, open.actions);
       if (!id) return null;
       return open.choose(id, text);

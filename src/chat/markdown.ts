@@ -77,17 +77,26 @@ const pending = new WeakSet<HTMLElement>();
 const renderedAt = new WeakMap<HTMLElement, number>();
 // answers still being written: their code boxes follow the text (a finished one opens at its top)
 const growing = new WeakSet<HTMLElement>();
+// v1.1.8: while the workspace panel is being dragged, ease streaming redraw cadence so dragging stays silky smooth
+let panelDragging = false;
+export function setPanelDragging(active: boolean) {
+  panelDragging = Boolean(active);
+}
 export function updateMarkdown(element: HTMLElement, text: string, replace = false) {
   sources.set(element, (replace ? text : (sources.get(element) || '') + text).slice(-300000));
   if (replace) growing.delete(element);
   else growing.add(element);
   if (pending.has(element)) return;
   pending.add(element);
-  // v0.9.10: a long answer was rebuilt (Markdown, formulas, code colouring) on every frame while
-  // it streamed in, which made the panel and Slime stutter. Long answers are redrawn a few times
-  // a second instead; short ones still every frame.
+  // v0.9.10 / v1.1.8: throttle full Markdown + highlight + reflow redraws while streaming so
+  // both short and long answers leave the UI/compositor responsive during window dragging.
   const length = (sources.get(element) || '').length;
-  const gap = length > 4000 ? Math.min(400, 60 + length / 100) : 0;
+  const normalGap = length > 4000
+      ? Math.min(400, 60 + length / 100)
+      : !replace && length > 500
+        ? 36
+        : 0;
+  const gap = panelDragging ? Math.max(110, normalGap) : normalGap;
   const wait = Math.max(0, (renderedAt.get(element) || 0) + gap - performance.now());
   const frame = (cb: FrameRequestCallback) =>
     wait > 0 ? window.setTimeout(() => requestAnimationFrame(cb), wait) : requestAnimationFrame(cb);
@@ -118,6 +127,8 @@ export function updateMarkdown(element: HTMLElement, text: string, replace = fal
     actions.className = 'answer-tools';
     for (const [label, type] of [
       ['Kopyala', 'copy'],
+      ['Sohbeti dallandır','branch'],
+      ['Yan soru','side'],
       ['Seslendir', 'speak'],
     ]) {
       const b = document.createElement('button');
@@ -127,7 +138,9 @@ export function updateMarkdown(element: HTMLElement, text: string, replace = fal
       // until no-native-tooltips.ts gave up and left the native one in place
       b.dataset.tip = t(label);
       b.setAttribute('aria-label', t(label));
-      b.innerHTML = type === 'copy' ? copyIcon : speakIcon;
+      b.innerHTML = type === 'copy' ? copyIcon : type==='speak'? speakIcon :
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+
+        (type==='branch'?'<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M6 8v8m0-1c0-5 12 0 12-6"/>':'<path d="M4 4h16v13H10l-6 4zM10 9a2 2 0 1 1 3 1.7L12 12m0 2h.01"/>')+'</svg>';
       b.dataset.answerAction = type;
       actions.append(b);
     }
@@ -200,7 +213,7 @@ if (typeof document !== 'undefined') document.addEventListener('charles-language
   }
   // the answer's own Kopyala / Seslendir row
   for (const b of document.querySelectorAll<HTMLElement>('.answer-tools button[data-answer-action], .copy-user')) {
-    const word = b.dataset.answerAction === 'copy' ? 'Kopyala' : b.dataset.answerAction === 'speak' ? 'Seslendir' : '';
+    const word = b.dataset.answerAction === 'copy' ? 'Kopyala' : b.dataset.answerAction === 'speak' ? 'Seslendir' : b.dataset.answerAction==='branch'?'Sohbeti dallandır':b.dataset.answerAction==='side'?'Yan soru':'';
     if (!word) continue;
     b.setAttribute('aria-label', t(word));
     b.setAttribute('data-tip', t(word));

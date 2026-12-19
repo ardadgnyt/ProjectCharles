@@ -170,6 +170,12 @@ body.workspace #mini-music {
   display: none !important;
 }
 /* ── Title bar ─────────────────────────────────────────────────────────────── */
+/* The island's no-drag is inherited. Chromium subtracts those rectangles
+   even when chat scrolling clips the message above the viewport. Keep the
+   workspace neutral and define hit regions only on the caption and controls. */
+body.workspace #workspace {
+  -webkit-app-region: initial;
+}
 .ws-titlebar {
   display: flex;
   align-items: center;
@@ -183,6 +189,12 @@ body.workspace #mini-music {
   user-select: none;
   padding-right: 150px;
 }
+/* Windows owns the empty chat heading too. Keep search, mode, rename
+   and tool controls in the client area. */
+body.workspace .ws-chat-head:not(.ws-drag-reset) {
+  -webkit-app-region: drag;
+}
+body.workspace .ws-chat-head :is(input,button,textarea,select,a,.ws-chat-tools,.ws-chat-modes,[contenteditable]),
 .ws-titlebar button,
 .ws-titlebar input {
   -webkit-app-region: no-drag;

@@ -167,20 +167,60 @@ static class DesktopTools {
  [DllImport("user32.dll")] static extern int GetSystemMetrics(int key);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
+ [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint timeout, out IntPtr result);
+ [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+ [DllImport("user32.dll")] static extern bool ReleaseCapture();
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
  [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
  [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint fmt);
  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterClipboardFormat(string fmt);
  static readonly uint Private = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
  static readonly uint History = RegisterClipboardFormat("CanIncludeInClipboardHistory");
+ [StructLayout(LayoutKind.Sequential)]
+ struct GuiState {
+  public uint Size, Flags;
+  public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+  public int Left, Top, Right, Bottom;
+ }
+ [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiState info);
+ static bool Pressed() { return GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0; }
  public static void Move(QueueWorker w, string line) {
+  if (line == "held") { w.Emit(Json.B(Pressed())); return; }
   var parts = line.Split(' ');
   var h = new IntPtr(long.Parse(parts[0]));
   uint pid; Point p;
-  // SC_MOVE | HTCAPTION enters the native modal move loop, including Windows 11 Snap.
-  bool ok = GetWindowThreadProcessId(h, out pid) != 0 && pid == uint.Parse(parts[1])
-   && GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0 && GetCursorPos(out p)
-   && PostMessage(h, 0x0112, new IntPtr(0xF012), new IntPtr((p.X & 65535) | (p.Y << 16)));
-  w.Emit(Json.B(ok));
+  // Release any child-HWND mouse capture (Chromium WebContentsView) before posting
+  // WM_NCLBUTTONDOWN(HTCAPTION) so Windows enters the interactive DWM move loop
+  // (including Windows 11 top-edge Snap Layouts) cleanly even during heavy streaming.
+  uint thread = GetWindowThreadProcessId(h, out pid);
+  if (thread == 0 || pid != uint.Parse(parts[1])) { w.Emit("false"); return; }
+  if (!Pressed()) { w.Emit("null"); return; }
+  var state = new GuiState { Size = (uint)Marshal.SizeOf(typeof(GuiState)) };
+  if (GetGUIThreadInfo(thread, ref state) && state.Capture != IntPtr.Zero) {
+   IntPtr ignored;
+   SendMessageTimeout(state.Capture, 0x001F, IntPtr.Zero, IntPtr.Zero, 0x0002, 40, out ignored);
+   uint me = GetCurrentThreadId();
+   if (AttachThreadInput(me, thread, true)) {
+    try { ReleaseCapture(); } finally { AttachThreadInput(me, thread, false); }
+   }
+  }
+  if (GetCursorPos(out p)) {
+   IntPtr lp = new IntPtr((int)(((uint)(p.Y & 0xFFFF) << 16) | (uint)(p.X & 0xFFFF)));
+   // Primary: WM_NCLBUTTONDOWN + HTCAPTION enters the full DWM interactive drag + Win11 Snap Bar.
+   bool posted = PostMessage(h, 0x00A1, new IntPtr(2), lp);
+   for (int i = 0; i < 16 && posted; i++) {
+    Thread.Sleep(8);
+    if (!Pressed()) { w.Emit("null"); return; }
+    if (GetGUIThreadInfo(thread, ref state) && (state.Flags & 2) != 0 && state.MoveSize == h) {
+     w.Emit("true"); return;
+    }
+    // Secondary fallback at halfway mark: SC_MOVE | HTCAPTION if WM_NCLBUTTONDOWN did not start.
+    if (i == 7) {
+     PostMessage(h, 0x0112, new IntPtr(0xF012), lp);
+    }
+   }
+  }
+  w.Emit("false");
  }
  public static void Clipboard(QueueWorker w, string line) {
   if (line.StartsWith("files ")) {

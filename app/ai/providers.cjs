@@ -5,6 +5,7 @@ const fs = require('node:fs'),
   { randomUUID } = require('node:crypto');
 const { ClaudeUsage } = require('../usage/claude-usage.cjs');
 const { launchPlan, claudeItems } = require('./provider-tools.cjs');
+const MAX_WORK_MS = 6 * 60 * 60 * 1000; // v1.1.8: a run that keeps reporting steps may take this long
 const { ASK_FORMAT } = require('../core/ask-format.cjs');
 const abacus = require('./abacus.cjs');
 const imagesKit = require('./provider-images.cjs');
@@ -1550,17 +1551,23 @@ class Providers {
     // It lives where picture folders do, so the same cleanup removes it.
     const folders = Array.isArray(args.folders) ? args.folders : [];
     const reachNow = require('./provider-tools.cjs').fileAccess({ mode: args.mode, access: args.access, projectDir: args.mode === 'project' ? args.cwd : null, folders });
-    // v1.1.2: real agent-controlled subagent tools for top-level trusted turns (never for subagent
-    // child turns, untrusted content, task-specific runs, or Abacus AI).
+    // v1.1.2 / v1.1.8: real agent-controlled subagent tools + built-in AI extension tools
+    // for top-level trusted turns (never for subagent child turns, untrusted content, or task runs).
     const allowSubagentTools =
       args.background !== true &&
       !args.untrusted &&
       !task &&
       Boolean(args.subagentCtx) &&
       !isAbacus;
+    const aiExt =
+      args.background !== true && !args.untrusted && !task && args.aiExt && typeof args.aiExt === 'object'
+        ? args.aiExt
+        : null;
+    const aiExtMcpTools = !isAbacus && aiExt && typeof aiExt.mcpTools === 'function' ? aiExt.mcpTools() : [];
+    const allowAnyMcp = allowSubagentTools || aiExtMcpTools.length > 0;
     let mcpTurn = null;
     let mcpConfigFile = null;
-    const turnAbort = allowSubagentTools && !isHttp ? new AbortController() : null;
+    const turnAbort = allowAnyMcp && !isHttp ? new AbortController() : null;
     const cleanupSubagentMcp = () => {
       try {
         turnAbort?.abort?.();
@@ -1576,10 +1583,16 @@ class Providers {
         mcpConfigFile = null;
       }
     };
-    const wantCliMcp = allowSubagentTools && !isHttp && (provider !== 'cursor' || args.mode !== 'project');
+    const wantCliMcp = allowAnyMcp && !isHttp && (provider !== 'cursor' || args.mode !== 'project');
     if (wantCliMcp) {
       try {
-        mcpTurn = await this.subagentMcp.registerTurn({ ...args.subagentCtx, signal: turnAbort.signal });
+        mcpTurn = await this.subagentMcp.registerTurn({
+          ...(args.subagentCtx || {}),
+          includeSubagents: allowSubagentTools,
+          extraTools: aiExtMcpTools,
+          extraExecute: aiExt?.execute ? (n, a, sig) => aiExt.execute(n, a, sig) : null,
+          signal: turnAbort.signal,
+        });
       } catch {
         mcpTurn = null;
       }
@@ -1607,6 +1620,7 @@ class Providers {
     // Sign-in was verified by refreshAuth above (claude.ai subscription only, see probe);
     // no extra `claude auth status` launch before every message.
     const planArgs = {
+      subagent: args.subagent === true,
       provider,
       model,
       effort: EFFORT_BY_PARAM.has(provider) ? effort : '',
@@ -1617,9 +1631,11 @@ class Providers {
       images: images.length > 0,
       imageDir: staged?.dir || null,
       task,
-      // v1.1.2: per-turn loopback subagent MCP server for Claude, Antigravity, Cursor, and Copilot
+      // v1.1.2 / v1.1.8: per-turn loopback MCP server for subagents + enabled AI extensions
       claudeMcpFile: provider === 'claude' ? mcpConfigFile : null,
       subagentMcp: Boolean(mcpTurn),
+      includeSubagentMcp: allowSubagentTools,
+      claudeExtraMcpTools: aiExtMcpTools.map((t) => t.name),
       subagentMcpFile: provider === 'copilot' ? mcpConfigFile : null,
       // v1.0.7: folders the user named in this chat (main.cjs; none in a turn with outside content)
       folders,
@@ -1726,26 +1742,45 @@ class Providers {
       cards.push(iid);
       emit('item/started', { item: { id: iid, type: 'imageGeneration', status: 'inProgress' } });
     };
-    const drawFinish = (results) => {
-      results.forEach((result, i) => {
-        if (i >= cards.length) cards.push(`${id}-img-${i + 1}`);
-        emit('item/completed', { item: { id: cards[i], type: 'imageGeneration', status: 'completed', result } });
-      });
-      for (const iid of cards.slice(results.length)) emit('item/completed', { item: { id: iid, type: 'imageGeneration', status: 'failed' } });
+    const drawEnd = (iid, result) =>
+      emit('item/completed', { item: result ? { id: iid, type: 'imageGeneration', status: 'completed', result } : { id: iid, type: 'imageGeneration', status: 'failed' } });
+    // v1.1.8: an SVG becomes its picture as soon as it is written. Its card used to wait for the end of
+    // the whole turn, which is an hour later when the model goes on working with its tools.
+    const drawn = new Map(); // SVG → a promise of its picture (null: it could not be drawn)
+    const drawSvg = (svg) => {
+      if (!drawn.has(svg)) {
+        if (drawn.size >= drawing.MAX_DRAWINGS) return Promise.resolve(null);
+        while (cards.length <= drawn.size) drawStart();
+        const iid = cards[drawn.size];
+        drawn.set(
+          svg,
+          (async () => this.renderSvg(svg))()
+            .catch(() => null)
+            .then((result) => {
+              drawEnd(iid, result);
+              return result;
+            }),
+        );
+      }
+      return drawn.get(svg);
     };
-    /** SVG drawings in an answer → [text without them, PNG data URLs] (Claude, EVREN). */
+    /** Closes every card that is still open; `results`: pictures that were not drawn from an SVG. */
+    const drawFinish = async (results = []) => {
+      await Promise.all(drawn.values());
+      const open = cards.slice(drawn.size);
+      results.forEach((result, i) => drawEnd(open[i] || `${id}-img-${drawn.size + i + 1}`, result));
+      for (const iid of open.slice(results.length)) drawEnd(iid, null);
+    };
+    /** Draws the SVGs of an answer → the text without them (Claude, EVREN, Copilot). */
     const drawSvgs = async (answer) => {
       const { text: rest, svgs } = drawing.extractDrawings(answer);
-      if (!svgs.length) return [answer, []];
-      while (cards.length < svgs.length) drawStart();
-      const results = [];
-      for (const svg of svgs) {
-        try {
-          if (typeof this.renderSvg !== 'function') throw Error('no renderer');
-          results.push(await this.renderSvg(svg));
-        } catch {}
-      }
-      return [rest || (results.length ? '' : 'Çizim resme dönüştürülemedi.'), results];
+      if (!svgs.length) return answer;
+      const results = await Promise.all(svgs.map(drawSvg));
+      return rest || (results.some(Boolean) ? '' : 'Çizim resme dönüştürülemedi.');
+    };
+    /** The model's own words while it works: a drawing in them opens its card and completes it. */
+    const drawSpoken = (text) => {
+      if (typeof text === 'string') for (const svg of drawing.extractDrawings(text).svgs) void drawSvg(svg);
     };
     // These CLIs report no tool steps. When the answer is based on a document or on
     // mail Charles fetched, report one reading step so Slime shows its reading animation.
@@ -1777,11 +1812,13 @@ class Providers {
     const subagentToolsActive = isHttp
       ? allowSubagentTools
       : provider === 'cursor'
-        ? Boolean(plan.cursorSubagentMcp && mcpTurn)
-        : Boolean(mcpTurn);
+        ? Boolean(plan.cursorSubagentMcp && mcpTurn && allowSubagentTools)
+        : Boolean(mcpTurn && allowSubagentTools);
+    const aiExtHeader = aiExt?.instructions ? String(aiExt.instructions) : '';
     const prompt =
       accessHeader +
-      (!isHttp && subagentToolsActive ? SUBAGENT_TOOL_INSTRUCTION + '\n' : '') +
+      (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review) + '\n' : '') +
+      aiExtHeader +
       // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
       (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
       (provider === 'gemini'
@@ -1836,21 +1873,20 @@ class Providers {
       let answer = '';
       let startedItem = false;
       // v0.9.25: a drawing never shows as code while it streams; its card opens instead
-      const shown = drawing.drawingFilter(drawStart);
+      const shown = drawing.drawingFilter(drawStart, drawSvg);
       const done = async (error) => {
         if (job.finished) return;
         job.finished = true;
         this.jobs.delete(agent);
         if (!error && !answer.trim()) error = 'EVREN yanıtı boş geldi.';
-        let pictures = [];
-        if (!error) [answer, pictures] = await drawSvgs(answer);
+        if (!error) answer = await drawSvgs(answer);
         if (reading) emit('item/completed', { item: readItem(error ? 'failed' : 'completed') });
         // v1.0.8: EVREN works in the project now too: its project step ends like the CLIs' do
         if (plan.tools)
           emit('item/completed', {
             item: { id: id + '-work', type: 'mcpToolCall', tool: 'project', status: error ? 'failed' : 'completed', command: 'Proje klasöründe çalışıldı: ' + plan.cwd },
           });
-        drawFinish(pictures);
+        await drawFinish();
         agent.busy = false;
         if (answer) {
           if (!startedItem) emit('item/started', { item: { id, type: 'agentMessage', text: '' } });
@@ -1882,10 +1918,12 @@ class Providers {
       const subagentTool = allowSubagentTools
         ? (name, rawArgs, { signal }) => executeSubagentTool(name, rawArgs, { ...args.subagentCtx, signal })
         : null;
+      const evrenExtraTools = aiExt && typeof aiExt.openaiFunctionTools === 'function' ? aiExt.openaiFunctionTools() : [];
+      const evrenExtraExec = aiExt?.execute ? (name, rawArgs, { signal }) => aiExt.execute(name, rawArgs, signal) : null;
       const evrenPrompt = subagentTool
-        ? accessHeader + SUBAGENT_TOOL_INSTRUCTION + '\n' + prompt.slice(accessHeader.length)
+        ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review) + '\n' + prompt.slice(accessHeader.length)
         : prompt;
-      const answering = (subagentTool || evrenTools.toolSpecs(plan.reach).length)
+      const answering = (subagentTool || evrenExtraTools.length || evrenTools.toolSpecs(plan.reach).length)
         ? Promise.resolve()
             .then(() => this.evren.prepare({ model, prompt: evrenPrompt, effort, images: evrenImages }))
             .then((ready) =>
@@ -1898,6 +1936,10 @@ class Providers {
                 onDelta,
                 onItem: (method, item) => emit(method, { item }),
                 subagentTool,
+                extraTools: evrenExtraTools,
+                extraToolExecute: evrenExtraExec,
+                compactCommandOutput: Boolean(aiExt?.compactorActive),
+                compactMaxLines: aiExt?.compactMaxLines,
               }),
             )
             .catch((e) => {
@@ -1915,7 +1957,11 @@ class Providers {
     }
     const cli = plan.cli;
     const started = new Map();
-    let lineBuffer = '';
+    // v1.1.8: the steps are read line by line and not kept; `lastResult` is the line with the answer
+    const { LineReader, MAX_ANSWER, killTree } = require('./cli-output.cjs');
+    const reader = new LineReader();
+    const streaming = provider === 'claude' || provider === 'gemini';
+    let lastResult = null;
     const child = spawn(spec.exe, [...spec.args, ...cli], {
       cwd: plan.cwd,
       env:
@@ -1931,6 +1977,7 @@ class Providers {
     });
     child.charlesAbort = turnAbort;
     this.jobs.set(agent, child);
+    const plainOutput = isAbacus || kit ? new (require('./cli-output.cjs').OutputTail)(MAX_ANSWER) : null;
     let stdout = '',
       stderr = '',
       finished = false;
@@ -1969,18 +2016,8 @@ class Providers {
       let text = '';
       if (!error) {
         try {
-          const lines = () =>
-            stdout
-              .trim()
-              .split(/\r?\n/)
-              .map((line) => {
-                try {
-                  return JSON.parse(line);
-                } catch {
-                  return null;
-                }
-              })
-              .filter(Boolean);
+          if (plainOutput) stdout = String(plainOutput);
+          if (streaming) readLine(reader.rest()); // a last line without a line break
           if (isAbacus) {
             text = abacus.abacusAnswer(stdout) || '';
             if (!text) throw Error('Yanıt boş.');
@@ -2003,15 +2040,9 @@ class Providers {
           }
           const r = isAbacus || kit
             ? { result: text }
-            : provider === 'gemini'
-              ? lines()
-                  .filter((e) => e.event === 'result')
-                  .at(-1)?.result
-              : provider === 'claude'
-                ? lines()
-                    .filter((e) => e.type === 'result')
-                    .at(-1)
-                : JSON.parse(stdout);
+            : streaming
+              ? lastResult
+              : JSON.parse(stdout);
           if (!r || r.error || r.is_error || (provider === 'gemini' && r.status !== 'SUCCESS'))
             throw Error('Sağlayıcı yanıt vermedi.');
           text = provider === 'gemini' ? r.response : r.result;
@@ -2048,9 +2079,8 @@ class Providers {
         if (!text && agyPictures.length) text = ' ';
       }
       const tail = async () => {
-        let pictures = agyPictures;
-        if (!error && drawing.SVG_PROVIDERS.includes(provider)) [text, pictures] = await drawSvgs(text);
-        drawFinish(error ? [] : pictures);
+        if (!error && drawing.SVG_PROVIDERS.includes(provider)) text = await drawSvgs(text);
+        await drawFinish(error ? [] : agyPictures);
         text = String(text || '').trim();
         afterPictures();
       };
@@ -2089,72 +2119,68 @@ class Providers {
     // The manager owns the task deadline. Do not let a short chat timeout cancel a long review.
     const responseTimeout = args.subagent === true ? Math.max(plan.timeoutMs || 0, 20 * 60 * 1000) : plan.timeoutMs;
     const timeout = setTimeout(() => {
-      child.kill();
+      killTree(child);
       finish('Yanıt zaman aşımına uğradı.');
     }, responseTimeout);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (s) => {
-      stdout += s;
-      // Claude reports each tool step as a stream-json line: show it in the activity list
-      // and let Slime switch to its search / reading / laptop / keyboard animations.
+    // Claude reports each tool step as a stream-json line: show it in the activity list
+    // and let Slime switch to its search / reading / laptop / keyboard animations.
+    const readLine = (line) => {
+      if (!line) return;
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (!event || typeof event !== 'object') return;
       if (kit?.items) {
         // the tool reports its steps as JSON lines: they go to the steps list as they happen
-        lineBuffer += s;
-        const parts = lineBuffer.split(/\r?\n/);
-        lineBuffer = parts.pop() || '';
-        for (const line of parts) {
-          let event;
-          try {
-            event = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          if (!cards.length && typeof event?.content === 'string' && event.content.includes('<charles-gorsel>')) drawStart();
-          for (const { method, item } of kit.items(event)) {
-            if (method === 'item/started') started.set(item.id, item);
-            const known = started.get(item.id);
-            if (method === 'item/completed' && known) {
-              started.delete(item.id);
-              emit(method, { item: { ...known, status: item.status } });
-            } else if (method === 'item/started') emit(method, { item });
-          }
+        drawSpoken(event.content);
+        for (const { method, item } of kit.items(event)) {
+          if (method === 'item/started') started.set(item.id, item);
+          const known = started.get(item.id);
+          if (method === 'item/completed' && known) {
+            started.delete(item.id);
+            emit(method, { item: { ...known, status: item.status } });
+          } else if (method === 'item/started') emit(method, { item });
         }
-      } else if (provider === 'claude' || provider === 'gemini') {
-        lineBuffer += s;
-        const parts = lineBuffer.split(/\r?\n/);
-        lineBuffer = parts.pop() || '';
-        for (const line of parts) {
-          let event;
-          try {
-            event = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          // v0.9.25: the "Görsel oluşturuluyor" card opens as soon as a picture is being made
-          if (provider === 'gemini') {
-            const step = event.step_update?.step_index;
-            if (drawing.agyDrawingStarts(event) && event.step_update?.state !== 'DONE' && !agySteps.has(step)) {
-              agySteps.add(step);
-              drawStart();
-            }
-            continue;
-          }
-          if (!cards.length && event?.type === 'assistant' && JSON.stringify(event.message?.content || '').includes('<charles-gorsel>')) drawStart();
-          for (const { method, item } of claudeItems(event)) {
-            if (method === 'item/started') started.set(item.id, item);
-            const known = started.get(item.id);
-            if (method === 'item/completed' && known) {
-              started.delete(item.id);
-              emit(method, { item: { ...known, status: item.status } });
-            } else emit(method, { item });
-          }
+        return;
+      }
+      // v0.9.25: the "Görsel oluşturuluyor" card opens as soon as a picture is being made
+      if (provider === 'gemini') {
+        if (event.event === 'result') lastResult = event.result;
+        const step = event.step_update?.step_index;
+        if (drawing.agyDrawingStarts(event) && event.step_update?.state !== 'DONE' && !agySteps.has(step)) {
+          agySteps.add(step);
+          drawStart();
         }
+        return;
       }
-      if (stdout.length > 2000000) {
-        child.kill();
-        finish('Yanıt boyutu sınırı aşıldı.');
+      if (event.type === 'result') lastResult = event;
+      // v1.1.8: only what the model says. The file it writes or the command it runs may hold the tag too.
+      if (event.type === 'assistant' && Array.isArray(event.message?.content))
+        for (const part of event.message.content) if (part?.type === 'text') drawSpoken(part.text);
+      for (const { method, item } of claudeItems(event)) {
+        if (method === 'item/started') started.set(item.id, item);
+        const known = started.get(item.id);
+        if (method === 'item/completed' && known) {
+          started.delete(item.id);
+          emit(method, { item: { ...known, status: item.status } });
+        } else emit(method, { item });
       }
+    };
+    child.stdout.on('data', (s) => {
+      if (finished) return;
+      if (streaming || kit?.items) {
+        // a run that still reports steps is working: the time limit counts from its last sign of life
+        if (Date.now() - startedAt < MAX_WORK_MS) timeout.refresh?.();
+        for (const line of reader.push(s)) readLine(line);
+      }
+      // only a tool that prints nothing but its answer is kept; no answer is as long as the limit
+      if (plainOutput) plainOutput.add(s);
+      else if (!streaming && stdout.length < MAX_ANSWER) stdout += s;
     });
     child.stderr.on('data', (s) => {
       stderr = (stderr + s).slice(-2000);
@@ -2197,7 +2223,8 @@ class Providers {
     try {
       child.charlesAbort?.abort?.();
     } catch {}
-    child.kill();
+    // v1.1.8: with Tam erişim the tool may have started commands: they stop with it, as in Codex
+    require('./cli-output.cjs').killTree(child);
     return true;
   }
   stop() {
@@ -2206,7 +2233,7 @@ class Providers {
       try {
         child.charlesAbort?.abort?.();
       } catch {}
-      child.kill();
+      require('./cli-output.cjs').killTree(child);
     }
     try {
       this.subagentMcp?.close?.();

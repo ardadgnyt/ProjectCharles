@@ -5,7 +5,7 @@ export type RoomActions = {
   /** Opens a saved chat (same as a click in the chat history). */
   open: (id: string) => Promise<void>;
   /** Starts a new, separate chat. */
-  create: () => Promise<void>;
+  create: (temporary?:boolean) => Promise<void>;
 };
 
 let actions: RoomActions | null = null;

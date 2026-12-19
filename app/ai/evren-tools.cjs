@@ -47,8 +47,8 @@ const TOOLS = {
   ),
 };
 
-/** The tools one message gets for its reach; [] when it may reach nothing and has no subagent tools. */
-function toolSpecs(reach, { subagents = false } = {}) {
+/** The tools one message gets for its reach; [] when it may reach nothing and has no subagent/extension tools. */
+function toolSpecs(reach, { subagents = false, extraTools = [] } = {}) {
   const list = [];
   if (reach && (reach.everywhere || (reach.dirs || []).length)) {
     list.push(TOOLS.list_dir, TOOLS.read_file, TOOLS.find_files);
@@ -57,6 +57,9 @@ function toolSpecs(reach, { subagents = false } = {}) {
   }
   if (subagents) {
     list.push(...require('./subagent-tool.cjs').openaiFunctionTools());
+  }
+  if (Array.isArray(extraTools) && extraTools.length) {
+    list.push(...extraTools);
   }
   return list;
 }
@@ -204,6 +207,7 @@ function findFiles(dir, pattern, io) {
 /** A PowerShell command (Tam erişim), output read as UTF-8, its whole process tree ended on stop. */
 function runCommand(command, cwd, { signal, spawnFn = spawn, timeoutMs = COMMAND_MS } = {}) {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve({ code: -1, output: 'Komut durduruldu.' });
     const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
@@ -215,30 +219,27 @@ function runCommand(command, cwd, { signal, spawnFn = spawn, timeoutMs = COMMAND
       resolve({ code: -1, output: 'Komut başlatılamadı: ' + e.message });
       return;
     }
-    let output = '';
-    const take = (d) => {
-      if (output.length < MAX_OUTPUT * 2) output += d.toString('utf8');
-    };
-    child.stdout?.on('data', take);
-    child.stderr?.on('data', take);
+    const { OutputTail, killTree } = require('./cli-output.cjs');
+    const output = new OutputTail(MAX_OUTPUT);
+    let stopped = '';
+    child.stdout?.on('data', (d) => output.add(d));
+    child.stderr?.on('data', (d) => output.add(d, 'err'));
     const stop = () => {
-      try {
-        spawnFn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-      } catch {}
+      if (stopped) return;
+      stopped = signal?.aborted ? 'Komut durduruldu.' : '(' + Math.round(timeoutMs / 1000) + ' saniyede bitmedi, durduruldu)';
+      killTree(child, spawnFn);
     };
-    const timer = setTimeout(() => {
-      output += `\n(${Math.round(timeoutMs / 1000)} saniyede bitmedi, durduruldu)`;
-      stop();
-    }, timeoutMs);
+    const timer = setTimeout(stop, timeoutMs);
     signal?.addEventListener?.('abort', stop, { once: true });
     child.on('error', (e) => {
       clearTimeout(timer);
+      signal?.removeEventListener?.('abort', stop);
       resolve({ code: -1, output: 'Komut başlatılamadı: ' + e.message });
     });
     child.on('close', (code) => {
       clearTimeout(timer);
       signal?.removeEventListener?.('abort', stop);
-      resolve({ code: code ?? -1, output: cut(output.trim(), MAX_OUTPUT) });
+      resolve({ code: stopped ? -1 : (code ?? -1), output: (String(output) + '\n' + stopped).trim() });
     });
   });
 }
@@ -254,12 +255,19 @@ function itemFor(name, args) {
       command: name === 'run_subagents' ? 'Alt ajanlar çalıştırılıyor' : 'Bağlı alt ajanlar kontrol ediliyor',
     };
   }
+  if (!TOOLS[name]) {
+    return {
+      type: 'mcpToolCall',
+      tool: name,
+      command: require('./extensions/tool-hub.cjs').activityLabel(name, args),
+    };
+  }
   return { type: 'mcpToolCall', tool: 'read_file', command: String(args.path || name).slice(0, 300) };
 }
 
 /** Runs one call. → the text the model gets (a refusal or an error is text too, never thrown). */
 async function runTool(name, rawArgs, ctx) {
-  const { reach, cwd, io = fs, signal, spawnFn, subagentTool = null } = ctx;
+  const { reach, cwd, io = fs, signal, spawnFn, subagentTool = null, extraTools = [], extraToolExecute = null, compactCommandOutput = false, compactMaxLines } = ctx;
   let args = {};
   try {
     args = typeof rawArgs === 'string' ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs || {};
@@ -267,10 +275,13 @@ async function runTool(name, rawArgs, ctx) {
     return { ok: false, text: 'Hata: araç argümanları geçerli JSON değil.' };
   }
   if (!args || typeof args !== 'object') args = {};
-  const offered = toolSpecs(reach, { subagents: typeof subagentTool === 'function' }).some((t) => t.function.name === name);
+  const offered = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools }).some((t) => t.function.name === name);
   if (!offered) return { ok: false, text: `Hata: "${name}" aracı bu sohbette yok.` };
   if (name === 'list_subagent_providers' || name === 'run_subagents') {
     return await subagentTool(name, args, { signal });
+  }
+  if (!TOOLS[name] && typeof extraToolExecute === 'function') {
+    return await extraToolExecute(name, args, { signal });
   }
   try {
     if (name === 'list_dir') return { ok: true, text: listDir(allowedPath(args.path, reach, { cwd, io }), args.recursive === true, io) };
@@ -295,7 +306,10 @@ async function runTool(name, rawArgs, ctx) {
         } catch {}
       }
       const r = await runCommand(command, dir, { signal, spawnFn });
-      return { ok: r.code === 0, text: `Çıkış kodu: ${r.code}\n${r.output || '(çıktı yok)'}` };
+      const body = compactCommandOutput && r.output
+        ? require('./extensions/compactor.cjs').compactOutput(r.output, { maxLines: compactMaxLines })
+        : r.output;
+      return { ok: r.code === 0, text: `Çıkış kodu: ${r.code}\n${body || '(çıktı yok)'}` };
     }
   } catch (e) {
     return { ok: false, text: 'Hata: ' + (e?.code === 'ENOENT' ? 'yol bulunamadı: ' + (args.path || args.cwd || '') : e?.message || String(e)) };
@@ -304,12 +318,30 @@ async function runTool(name, rawArgs, ctx) {
 }
 
 /**
+ * v1.1.8: a long job used to end with "araç sonuçları çok büyüdü". The oldest tool results are shortened
+ * instead (the model can ask for them again); the newest ones and what the model wrote stay whole.
+ * → false when that is not enough.
+ */
+function shrinkHistory(messages, max = MAX_HISTORY) {
+  let size = JSON.stringify(messages).length;
+  const last = messages.findLastIndex((m) => m.role === 'assistant');
+  for (let i = 0; size > max && i < last; i++) {
+    const m = messages[i];
+    if (m.role !== 'tool' || m.content.length < 1200) continue;
+    const before = JSON.stringify(m.content).length;
+    m.content = m.content.slice(0, 600) + '\n… (Charles: eski araç sonucu yer açmak için kısaltıldı; gerekirse aracı yeniden çağır)';
+    size -= before - JSON.stringify(m.content).length;
+  }
+  return size <= max;
+}
+
+/**
  * One answer with tools. `evren` is the Evren connection, `ready` its prepare() result. onDelta gets
  * the answer's text as it streams (a step after a tool call starts on a new paragraph); onItem(method,
  * item) the activity items. → the whole answer text.
  */
-async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem, io = fs, spawnFn = spawn, maxSteps = MAX_STEPS, subagentTool = null }) {
-  const tools = toolSpecs(reach, { subagents: typeof subagentTool === 'function' });
+async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem, io = fs, spawnFn = spawn, maxSteps = MAX_STEPS, subagentTool = null, extraTools = [], extraToolExecute = null, compactCommandOutput = false, compactMaxLines }) {
+  const tools = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools });
   const messages = [{ role: 'user', content: ready.content }];
   let answer = '';
   let n = 0;
@@ -348,11 +380,11 @@ async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem,
       } catch {}
       const itemId = `evren-tool-${++n}`;
       onItem?.('item/started', { id: itemId, status: 'inProgress', ...itemFor(c.name, parsed) });
-      const result = await runTool(c.name, c.arguments, { reach, cwd, io, signal, spawnFn, subagentTool });
+      const result = await runTool(c.name, c.arguments, { reach, cwd, io, signal, spawnFn, subagentTool, extraTools, extraToolExecute, compactCommandOutput, compactMaxLines });
       onItem?.('item/completed', { id: itemId, status: result.ok ? 'completed' : 'failed', ...itemFor(c.name, parsed) });
       messages.push({ role: 'tool', tool_call_id: c.id, content: result.text });
     }
-    if (JSON.stringify(messages).length > MAX_HISTORY) {
+    if (!shrinkHistory(messages)) {
       const note = '\n\n(Charles: araç sonuçları bu yanıt için çok büyüdü; işlem burada durdu.)';
       answer += note;
       onDelta?.(note);
@@ -362,4 +394,4 @@ async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem,
   return answer;
 }
 
-module.exports = { toolSpecs, allowedPath, runTool, runCommand, runWithTools, MAX_STEPS, TOOLS };
+module.exports = { toolSpecs, allowedPath, runTool, runCommand, runWithTools, shrinkHistory, MAX_STEPS, TOOLS };
