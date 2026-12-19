@@ -18,6 +18,7 @@
   <a href="#ai-workspace">AI workspace</a> ·
   <a href="#file-tools">File tools</a> ·
   <a href="#desktop-controls">Desktop controls</a> ·
+  <a href="#more-tools">More tools</a> ·
   <a href="docs/USER-GUIDE.md">User guide</a>
 </p>
 
@@ -46,9 +47,15 @@ When you move away, the island folds into a thin strip. Keep the strip visible, 
 
 ## AI workspace
 
+### Your day on one page
+
+Open the full panel and the home page puts your music, calendar, reminders, email, smart home and AI usage around one message box. Choose from 16 cards and drag them into the order you want. [Explore the panel](docs/USER-GUIDE.md#the-app-window)
+
+![Panel home page with Spotify, reminders, calendar, weather, email, smart home, AI usage, notes and modules](docs/images/workspace.png)
+
 ### From a quick chat to a project
 
-Open the full panel to keep related chats, files and project instructions together. Ask a side question about one answer, branch the conversation to try another approach or link an earlier chat with **@**.
+Use the panel to keep related chats, files and project instructions together. Ask a side question about one answer, branch the conversation to try another approach or link an earlier chat with **@**.
 
 ![Weather lab project with a sensor dashboard conversation and three active subagent cards](docs/images/project-agents.png)
 
@@ -78,6 +85,8 @@ Run independent checks in parallel or pass one agent’s findings to the next. S
 ## File tools
 
 Collect a report, convert it to a PDF and send it to your phone from the same island. The file shelf and converter work without an AI account.
+
+![Files open in the island with buttons to convert a file, send it or keep it on the shelf](docs/images/files.png)
 
 <table>
 <tr>
@@ -116,7 +125,7 @@ Open the Spotify card to follow synced lyrics, skip a track or jump to a favouri
 
 ### Voice assistant
 
-<p align="center"><img src="docs/images/voice-chat.png" width="320" alt="Charles listening during a voice conversation, with a live audio meter"></p>
+![The island listening during a voice conversation, with a live audio meter](docs/images/voice-chat.png)
 
 Say **“Hey Charles”** to start a conversation or dictate text into the app you’re using. Local Whisper handles dictation. Real-time conversation uses Gemini Live and requires a Gemini API key. [Voice setup](docs/USER-GUIDE.md#voice)
 
@@ -135,7 +144,76 @@ Say **“Hey Charles”** to start a conversation or dictate text into the app y
 </tr>
 </table>
 
-<sub>Tour screenshots use sample accounts, conversations, media and device data. Agent activity is simulated. The Download Manager preview includes English translations for labels that still appear in Turkish in v1.1.9.</sub>
+## More tools
+
+Open **Tools** in the island for the small jobs that usually need a separate app. Your modules are there too.
+
+![Tools menu with clipboard, downloads, calculator, color picker, timer, reminders, calendar, emails, usage summary, smart home, system monitor and modules](docs/images/tools.png)
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<h4>Clipboard</h4>
+<a href="docs/images/tool-clipboard.png" aria-label="Clipboard history with an image, text and copied files" title="Clipboard history with an image, text and copied files"><img src="docs/images/tool-clipboard.png" width="100%" alt="Clipboard history with an image, text and copied files"></a>
+<p>Find the text, image or files you copied earlier. Pin what you want to keep at hand. The list is cleared when you quit Charles. <a href="docs/USER-GUIDE.md#clipboard">Clipboard guide</a></p>
+</td>
+<td width="50%" valign="top">
+<h4>Scientific calculator</h4>
+<a href="docs/images/calculator.png" aria-label="Scientific calculator with variables, roots and earlier results" title="Scientific calculator with variables, roots and earlier results"><img src="docs/images/calculator.png" width="100%" alt="Scientific calculator with variables, roots and earlier results"></a>
+<p>Type a formula, store a variable and click an earlier calculation to edit it. The calculator opens in its own window. <a href="docs/USER-GUIDE.md#new-in-119">Example formulas</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h4>Color picker</h4>
+<a href="docs/images/tool-colors.png" aria-label="Color picker with shades, recent colors and HEX, RGB and HSL values" title="Color picker with shades, recent colors and HEX, RGB and HSL values"><img src="docs/images/tool-colors.png" width="100%" alt="Color picker with shades, recent colors and HEX, RGB and HSL values"></a>
+<p>Pick a color from anywhere on your screen and copy it as HEX, RGB or HSL.</p>
+</td>
+<td width="50%" valign="top">
+<h4>Timer</h4>
+<a href="docs/images/tool-timer.png" aria-label="Focus timer set to 50 minutes with a 10 minute break" title="Focus timer set to 50 minutes with a 10 minute break"><img src="docs/images/tool-timer.png" width="100%" alt="Focus timer set to 50 minutes with a 10 minute break"></a>
+<p>Plan focus sessions with breaks and mute notifications while you work. Countdown and stopwatch are one tab away.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h4>Calendar</h4>
+<a href="docs/images/tool-calendar.png" aria-label="Month calendar with a meeting and a reminder for today" title="Month calendar with a meeting and a reminder for today"><img src="docs/images/tool-calendar.png" width="100%" alt="Month calendar with a meeting and a reminder for today"></a>
+<p>See the month and today’s events next to your reminders.</p>
+</td>
+<td width="50%" valign="top">
+<h4>Reminders</h4>
+<a href="docs/images/tool-reminders.png" aria-label="Four upcoming reminders with their dates and times" title="Four upcoming reminders with their dates and times"><img src="docs/images/tool-reminders.png" width="100%" alt="Four upcoming reminders with their dates and times"></a>
+<p>Add a reminder from the island and tick it off when it’s done.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h4>Emails</h4>
+<a href="docs/images/tool-mail.png" aria-label="Two important emails with a short reason for each" title="Two important emails with a short reason for each"><img src="docs/images/tool-mail.png" width="100%" alt="Two important emails with a short reason for each"></a>
+<p>Read why an email matters before you open it. Select one and Charles explains it in a chat.</p>
+</td>
+<td width="50%" valign="top">
+<h4>Weather</h4>
+<a href="docs/images/weather.png" aria-label="Current weather, hourly forecast and six-day forecast" title="Current weather, hourly forecast and six-day forecast"><img src="docs/images/weather.png" width="100%" alt="Current weather, hourly forecast and six-day forecast"></a>
+<p>Check the next few hours and the days ahead for your city.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h4>System monitor</h4>
+<a href="docs/images/system-monitor.png" aria-label="CPU, GPU and memory charts with current, average and peak values" title="CPU, GPU and memory charts with current, average and peak values"><img src="docs/images/system-monitor.png" width="100%" alt="CPU, GPU and memory charts with current, average and peak values"></a>
+<p>Follow CPU, GPU and memory use for the last minute, five minutes or hour. <a href="docs/USER-GUIDE.md#system-monitor">Monitor guide</a></p>
+</td>
+<td width="50%" valign="top">
+<h4>Usage summary</h4>
+<a href="docs/images/tool-usage.png" aria-label="Weekly summary of computer time and AI requests" title="Weekly summary of computer time and AI requests"><img src="docs/images/tool-usage.png" width="100%" alt="Weekly summary of computer time and AI requests"></a>
+<p>Look back on your week with time at the computer, AI requests and your most used apps.</p>
+</td>
+</tr>
+</table>
+
+<sub>Tour screenshots use sample accounts, conversations, media and device data. Agent activity is simulated. The Download Manager, Clipboard and Weather previews include English labels or units that still appear in Turkish format in v1.1.9.</sub>
 
 ## Privacy and resources
 
@@ -150,7 +228,7 @@ Charles stores chats and settings in `%APPDATA%\Charles`. AI tasks go to the pro
 
 Get [Study with Charles or FRP](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules) and install the ZIP in **Settings → Modules**. [Module guide](docs/MODULES.md) · [Release history](https://github.com/ardadgnyt/ProjectCharles/releases#release-Modules)
 
-![Optional modules gallery](docs/images/modules.png)
+![Study with Charles and FRP module windows](docs/images/modules.png)
 
 </details>
 
