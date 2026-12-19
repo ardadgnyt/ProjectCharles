@@ -1551,6 +1551,46 @@ function finishLayout(id) {
   layoutTarget = null;
   win.webContents.send('ui-layout-done', { id, width: target.width, height: target.height });
 }
+let stripReader, stripAt = 0, stripClear = false, stripMonitor, stripSent;
+function refreshStrip() {
+  if (!win || win.isDestroyed() || workspace || detached || !extras) return;
+  const p = extras.prefs;
+  const check = hidden && !p.showStrip && p.stripOnDesktop;
+  if (check) {
+    const monitor = screen.getDisplayMatching(win.getBounds()).id;
+    if (stripMonitor !== monitor) {
+      stripMonitor = monitor;
+      stripClear = false;
+      stripAt = 0;
+      stripReader?.kill();
+    }
+    if (Date.now() - stripAt >= 650) {
+      stripAt = Date.now();
+      if (!stripReader) {
+        const channel = require('./system/helper-hub.cjs').open('strip');
+        stripReader = channel;
+        channel.on('error', () => {});
+        channel.on('exit', () => {
+          if (stripReader === channel) { stripReader = null; stripClear = false; }
+        });
+        require('node:readline').createInterface({ input: channel.stdout }).on('line', line => {
+          if (stripReader === channel) stripClear = line === 'true';
+        });
+      }
+      const handle = win.getNativeWindowHandle();
+      const id = handle.length >= 8 ? handle.readBigUInt64LE() : handle.readUInt32LE();
+      stripReader.stdin.write(id.toString() + '\n');
+    }
+  } else if (stripReader) {
+    stripReader.kill();
+    stripAt = 0;
+  }
+  const invisible = hidden && !p.showStrip && !(check && stripClear && !fullscreenOther);
+  if (stripSent !== invisible) {
+    stripSent = invisible;
+    win.webContents.send('strip-invisible', invisible);
+  }
+}
 function position(animate = false) {
   if (!win || workspace) return;
   if (pluginGuide) {
@@ -1581,6 +1621,7 @@ function position(animate = false) {
     shelf: shelfHeight,
     island: personal?.data.appearance.island === 'small' ? ISLAND_SMALL : 1,
   });
+  stripSent = undefined;
   // Keep the transparent native surface stable across notch/shelf/chat/hidden states.
   // Only moving displays, docking or explicitly resizing changes the native bounds.
   const surface = surfaceBounds(area, {
@@ -1592,6 +1633,7 @@ function position(animate = false) {
   const native = win.getBounds();
   const surfaceMoved = ['x', 'y', 'width', 'height'].some((k) => native[k] !== surface[k]);
   if (surfaceMoved) win.setBounds(surface);
+  refreshStrip();
   const previous = visibleBounds || target;
   // The renderer centres the panel inside the native surface, except when it is docked:
   // then the body is pinned to that edge (see styles: body.docked-left / docked-right).
@@ -3053,7 +3095,16 @@ else {
         }
         return panelPinned;
       });
-      let mediaNote = '';
+      let mediaNote = '', spotifyTrack = null;
+      safeHandler('spotify-lyrics', async () => {
+        if (!extras.prefs.spotifyLyrics) return { disabled: true };
+        if (!spotifyTrack) return { lines: [] };
+        return require('./system/lyrics.cjs').lookup(spotifyTrack);
+      });
+      safeHandler('spotify-search', query => {
+        if (typeof query !== 'string' || query.length > 500 || !query.trim()) return false;
+        return shell.openExternal('spotify:search:' + encodeURIComponent(query));
+      });
       // v0.9.20: Windows says when the player changed, so the page need not keep asking
       desktop.onMediaChange(() => {
         if (win && !win.isDestroyed()) win.webContents.send('media-changed');
@@ -3061,6 +3112,8 @@ else {
       safeHandler('media-control', async (action) => {
         require('./system/media-request.cjs').mediaRequest(action);
         const r = await desktop.media(action);
+        if (action?.action === 'volume') return r;
+        spotifyTrack = r?.ok && r.title && r.artist ? { title: r.title, artist: r.artist, duration: r.duration } : null;
         // v0.8.15: which part of Windows' media connection hung (or that Spotify's window was
         // read instead) goes to logs/perf.log once per change, for the next fix
         const note = r?.restart || r?.reason === 'timeout' ? 'timeout at ' + (r.stage || '?') : r?.fallback ? 'window title' : r?.ok ? 'session' : String(r?.reason || '');
@@ -5611,10 +5664,11 @@ else {
         const outside = petOut && petWin && !petWin.isDestroyed() ? petWin.getBounds() : null;
         if (outside) petPointer(point);
         const cursor = outside ? { x: point.x - outside.x, y: point.y - outside.y } : { x: point.x - bounds.x, y: point.y - bounds.y };
+        if (hidden || stripSent || stripReader) refreshStrip();
         const visible = visibleBounds || bounds;
         const onBubble = Boolean(mailBubble?.contains(point));
         // v0.8.13: a notification card is never under the island's pointer area
-        const inside =
+        const overIsland =
           point.x >= visible.x &&
           point.x < visible.x + visible.width &&
           point.y >= visible.y &&
@@ -5625,16 +5679,20 @@ else {
         mailBubble?.hover(point);
         // Transparent space belongs to the desktop, not to the larger native surface.
         // The workspace window is a normal window: it always takes the pointer.
+        // The invisible top edge is a hover target only. Never make it a native click target.
+        const invisible = hidden && stripSent;
+        const inside = overIsland && !invisible;
+        const hovering = inside || (overIsland && invisible && point.y === visible.y);
         const ignore = workspace ? false : !inside;
         if (ignore !== ignoringPointer) {
           win.setIgnoreMouseEvents(ignore, { forward: true });
           ignoringPointer = ignore;
         }
-        if (!inside || !hidden) stripSince = 0;
-        if (!inside) stripAsleep = false;
+        if (!hovering || !hidden) stripSince = 0;
+        if (!hovering) stripAsleep = false;
         if (workspace || onBubble || mailBubble?.active()) {
           lastInside = Date.now();
-        } else if (inside) {
+        } else if (hovering) {
           lastInside = Date.now();
           if (stripAsleep) {
             // the closing click's pointer is still here
@@ -5656,6 +5714,7 @@ else {
           !expanded &&
           !detached &&
           musicState !== 'playing' &&
+          extras.prefs.autoHide &&
           !notchTool &&
           !voiceHeld &&
           !dialogOpen &&
@@ -5668,12 +5727,13 @@ else {
           !hidden &&
           expanded &&
           !chatOpen &&
+          extras.prefs.autoClose &&
           !panelPinned &&
           !shelfHeld &&
           !voiceHeld &&
           !dialogOpen &&
           Date.now() > dropHeldUntil &&
-          Date.now() - lastInside > 2500
+          Date.now() - lastInside > Math.min(2500, extras.prefs.closeSeconds * 1000)
         ) {
           // v0.8.10: the card shelf folds back into the notch soon after the mouse leaves
           expand(false);

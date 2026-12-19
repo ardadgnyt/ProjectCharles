@@ -1823,7 +1823,7 @@ class Providers {
       (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
       (provider === 'gemini'
         ? (task === 'image' ? 'Kullanıcı Görsel oluştur seçti: bu mesajda yerleşik görsel oluşturucunla bir görsel üret. ' : '') +
-          'Kullanıcı bir resim, çizim ya da görsel isterse ASCII çizme; yerleşik görsel oluşturucunla gerçek bir görsel üret. Charles onu sohbette gösterir; dosya yolunu yazma. Görseli üretirken "oluşturuyorum" gibi ara bilgi cümlesi yazma; görsel hazır olunca kullanıcının dilinde kısa bir cümle yaz.\n'
+          'Kullanıcı bir resim, çizim ya da görsel isterse ASCII çizme; yerleşik image-generator aracını invoke_subagent ile çağır (varsa doğrudan generate_image kullanabilirsin). Üretim sonucunu bekle. Başarısız olursa açıkça belirt. Charles onu sohbette gösterir; dosya yolunu yazma. Görseli üretirken "oluşturuyorum" gibi ara bilgi cümlesi yazma; görsel hazır olunca kullanıcının dilinde kısa bir cümle yaz.\n'
         : '') +
       (task === 'web'
         ? 'Kullanıcı Web’de arama seçti. Bu soruyu web arama aracınla güncel kaynaklardan araştır ve gerçekten açtığın kaynakları bağlantılarıyla belirt.\n'

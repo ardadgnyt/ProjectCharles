@@ -300,14 +300,32 @@ export function extraUI(
       await switchRoom(await api.sessionClose());
     });
   $('open-project').onclick = () => attempt(() => api.openProject());
+  const speeds: Record<string, number[]> = { fast: [2, 2], medium: [30, 5], slow: [60, 15] };
+  function showDelays(hide: number, close: number) {
+    $('pref-seconds').textContent = hide + ' sn';
+    $('pref-close-seconds').textContent = close + ' sn';
+  }
+  function stripOptions() {
+    $('pref-desktop').closest<HTMLElement>('.row')!.hidden = input('pref-strip').checked;
+  }
+  input('pref-strip').onchange = stripOptions;
+  input('pref-delay').onchange = () => {
+    const [hide, close] = speeds[input('pref-delay').value];
+    showDelays(hide, close);
+  };
   function paint(value: any) {
     current = value;
     input('pref-sound').checked = value.sound;
     input('pref-volume').value = String(value.volume);
     input('pref-hide').checked = value.autoHide;
     input('pref-close').checked = value.autoClose;
-    input('pref-close-seconds').value = String(value.closeSeconds);
-    input('pref-seconds').value = String(value.hideSeconds);
+    input('pref-lyrics').checked = value.spotifyLyrics !== false;
+    input('pref-strip').checked = value.showStrip !== false;
+    input('pref-desktop').checked = !!value.stripOnDesktop;
+    stripOptions();
+    input('pref-delay').value = Object.keys(speeds).find(k =>
+      speeds[k][0] === value.hideSeconds && speeds[k][1] === value.closeSeconds) || 'custom';
+    showDelays(value.hideSeconds, value.closeSeconds);
     input('pref-screen').value = value.screen;
     Sound.setEnabled(value.sound);
     Sound.setVolume(value.volume);
@@ -323,23 +341,20 @@ export function extraUI(
     Sound.setVolume(Number(input('pref-volume').value));
     if (Sound.enabled) Sound.play('blip');
   });
-  $('save-prefs').onclick = () =>
-    attempt(async () => {
-      paint(
-        await api.settings({
-          sound: input('pref-sound').checked,
-          volume: Number(input('pref-volume').value),
-          autoHide: input('pref-hide').checked,
-          autoClose: input('pref-close').checked,
-          closeSeconds: Number(input('pref-close-seconds').value),
-          hideSeconds: Number(input('pref-seconds').value),
-          screen: input('pref-screen').value,
-        }),
-      );
-      notice('Ayarlar kaydedildi.');
-    });
-  // v0.5.1: panel behaviour and sound settings apply as soon as they change (the separate
-  // save button made the "Sesler" switch look broken).
+  function values() {
+    const [hideSeconds, closeSeconds] = speeds[input('pref-delay').value] || [current.hideSeconds, current.closeSeconds];
+    return {
+      sound: input('pref-sound').checked, volume: Number(input('pref-volume').value),
+      autoHide: input('pref-hide').checked, autoClose: input('pref-close').checked,
+      spotifyLyrics: input('pref-lyrics').checked,
+      showStrip: input('pref-strip').checked, stripOnDesktop: input('pref-desktop').checked,
+      hideSeconds, closeSeconds, screen: input('pref-screen').value,
+    };
+  }
+  $('save-prefs').onclick = () => attempt(async () => {
+    paint(await api.settings(values()));
+    notice('Ayarlar kaydedildi.');
+  });
   let autoSave: ReturnType<typeof setTimeout> | undefined;
   const saveSoon = () => {
     clearTimeout(autoSave);
@@ -347,15 +362,7 @@ export function extraUI(
       () =>
         void attempt(async () =>
           paint(
-            await api.settings({
-              sound: input('pref-sound').checked,
-              volume: Number(input('pref-volume').value),
-              autoHide: input('pref-hide').checked,
-              autoClose: input('pref-close').checked,
-              closeSeconds: Number(input('pref-close-seconds').value),
-              hideSeconds: Number(input('pref-seconds').value),
-              screen: input('pref-screen').value,
-            }),
+            await api.settings(values()),
           ),
         ),
       250,
@@ -366,14 +373,17 @@ export function extraUI(
     'pref-volume',
     'pref-hide',
     'pref-close',
-    'pref-close-seconds',
-    'pref-seconds',
+    'pref-lyrics',
+    'pref-strip',
+    'pref-desktop',
+    'pref-delay',
     'pref-screen',
   ])
     input(id).addEventListener('change', saveSoon);
   $('save-prefs').hidden = true;
   api.onExtras(paint);
   api.onSettings(() => showSettings());
+  api.onStripInvisible?.((v: boolean) => document.body.classList.toggle('strip-invisible', v));
   api.onHidden((v: boolean) => {
     document.body.classList.toggle('hidden-island', !!v);
     if (v) Sound.idle();

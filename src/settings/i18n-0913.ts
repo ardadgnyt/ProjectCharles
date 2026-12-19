@@ -27,7 +27,7 @@ export const english0913: Record<string, string> = {
     'The rules were written but Windows still blocks it; restart the PC and try again.',
   'Aktarım tamamlanamadı': 'The transfer could not be completed',
   'Spotify · Hazır': 'Spotify · Ready',
-  'Spotify · Şimdi çalıyor': 'Spotify · Now playing',
+  'Spotify · Çalıyor': 'Spotify · Now playing',
   'Spotify · Duraklatıldı': 'Spotify · Paused',
   'Sohbeti aç': 'Open the chat',
   'Geri': 'Back',

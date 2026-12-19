@@ -161,6 +161,8 @@ contextBridge.exposeInMainWorld('charles', {
   notchTool: (value) => invoke('notch-tool', value),
   focusQuiet: (value) => invoke('focus-quiet', value),
   notchMusic: (value) => invoke('notch-music', value),
+  spotifyLyrics: () => invoke('spotify-lyrics'),
+  spotifySearch: (query) => invoke('spotify-search', query),
   spotifyOpen: () => invoke('spotify-open'),
   spotifyIcon: () => invoke('spotify-icon'),
   onConvertDrop: (cb) => {
@@ -483,6 +485,7 @@ contextBridge.exposeInMainWorld('charles', {
     ipcRenderer.on('extras-changed', fn);
     return () => ipcRenderer.removeListener('extras-changed', fn);
   },
+  onStripInvisible: (callback) => ipcRenderer.on('strip-invisible', (_e, value) => callback(value)),
   onHidden: (callback) => {
     ipcRenderer.on('ui-hidden', (_e, v) => callback(v));
   },

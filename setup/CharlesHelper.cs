@@ -254,6 +254,7 @@ static class Hub {
  }
  static Worker Open(string name) {
   switch (name) {
+   case "strip": return new QueueWorker(name, ForegroundWorker.DesktopState, "false", ApartmentState.MTA, null);
    case "fg": return new ForegroundWorker();
    case "media": return new QueueWorker(name, Media.Handle, "{\"ok\":false,\"reason\":\"media-unavailable\"}", ApartmentState.MTA, Media.Closing);
    case "metrics": return new QueueWorker(name, (w, l) => { if (l == "top") w.Emit("{\"top\":" + Metrics.Top() + "}"); else if (l == "sample") w.Emit(Metrics.Sample()); }, "{\"ok\":false}", ApartmentState.MTA, null);
@@ -348,6 +349,44 @@ class ForegroundWorker : Worker {
   readable = true; mon = mi.rcMonitor;
   var cls = c.ToString(); if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") return false;
   return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+ }
+ [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+ [DllImport("user32.dll", EntryPoint="GetWindowLongW")] static extern int WindowStyle(IntPtr h, int index);
+ [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int key, out int value, int size);
+ // Only queried for a hidden strip in desktop-only mode. No titles or process names leave this thread.
+ public static void DesktopState(QueueWorker w, string line) {
+  long id;
+  if (!long.TryParse(line, out id)) { w.Emit("false"); return; }
+  try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch {}
+  var island = new IntPtr(id);
+  var mon = MonitorFromWindow(island, 0);
+  var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+  if (mon == IntPtr.Zero || !GetMonitorInfo(mon, ref mi)) { w.Emit("false"); return; }
+  uint owner; GetWindowThreadProcessId(island, out owner);
+  var fg = GetForegroundWindow();
+  var name = new StringBuilder(128);
+  GetClassName(fg, name, name.Capacity);
+  bool desktop = (name.ToString() == "Progman" || name.ToString() == "WorkerW") && MonitorFromWindow(fg, 2) == mon;
+  bool clear = true;
+  EnumWindows((h, _) => {
+   if (!IsWindowVisible(h) || IsIconic(h)) return true;
+   uint pid; GetWindowThreadProcessId(h, out pid);
+   if (pid == owner || (WindowStyle(h, -20) & 0x80) != 0) return true;
+   RECT rect;
+   if (!GetWindowRect(h, out rect)) return true;
+   var m = mi.rcMonitor;
+   if (Math.Min(m.Right, rect.Right) - Math.Max(m.Left, rect.Left) < 16 ||
+       Math.Min(m.Bottom, rect.Bottom) - Math.Max(m.Top, rect.Top) < 16) return true;
+   name.Clear(); GetClassName(h, name, name.Capacity);
+   switch (name.ToString()) {
+    case "Progman": case "WorkerW": case "Shell_TrayWnd": case "Shell_SecondaryTrayWnd": return true;
+   }
+   int cloaked;
+   if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+   if (desktop && !(rect.Left <= m.Left && rect.Top <= m.Top && rect.Right >= m.Right && rect.Bottom >= m.Bottom)) return true;
+   clear = false; return false;
+  }, IntPtr.Zero);
+  w.Emit(Json.B(clear));
  }
  static string AppName(uint pid) {
   var p = OpenProcess(0x1000, false, pid);
@@ -535,6 +574,46 @@ class ForegroundWorker : Worker {
 }
 
 // ── Spotify's media session ───────────────────────────────────────────────────────────────────
+// Windows Core Audio master volume for the default multimedia playback endpoint.
+// Unused COM slots are retained in vtable order.
+static class WindowsMixer {
+ [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Devices {}
+ [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface Enumerator { void Skip(); void Default(int flow, int role, out Device device); }
+ [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface Device { void Activate(ref Guid id, int context, IntPtr args, [MarshalAs(UnmanagedType.IUnknown)] out object instance); }
+ [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IAudioEndpointVolume {
+  void RegisterControlChangeNotify(); void UnregisterControlChangeNotify(); void GetChannelCount();
+  void SetMasterVolumeLevel();
+  void SetMasterVolumeLevelScalar(float value, ref Guid context);
+  void GetMasterVolumeLevel();
+  void GetMasterVolumeLevelScalar(out float value);
+ }
+ public static double? Level(double? target) {
+  var devices = (Enumerator)new Devices();
+  Device device = null; object endpoint = null;
+  try {
+   devices.Default(0, 1, out device);
+   Guid id = typeof(IAudioEndpointVolume).GUID;
+   device.Activate(ref id, 23, IntPtr.Zero, out endpoint);
+   var volume = (IAudioEndpointVolume)endpoint;
+   var context = Guid.Empty;
+   if (target.HasValue) volume.SetMasterVolumeLevelScalar((float)(target.Value / 100), ref context);
+   float current;
+   volume.GetMasterVolumeLevelScalar(out current);
+   return Math.Round(current * 100);
+  } catch (COMException) {
+   // No device or a device change. The next read resolves the default endpoint again.
+   return null;
+  } finally {
+   if (endpoint != null) Marshal.ReleaseComObject(endpoint);
+   if (device != null) Marshal.ReleaseComObject(device);
+   Marshal.ReleaseComObject(devices);
+  }
+ }
+}
+
 static class Media {
  [DllImport("shcore.dll", PreserveSig = false)] static extern void CreateStreamOverRandomAccessStream([MarshalAs(UnmanagedType.IUnknown)] object source, ref Guid iid, out IStream result);
  const int WAIT = 3000;
@@ -588,6 +667,13 @@ static class Media {
  }
  static void Request(QueueWorker w, string line) {
   var c = Json.Flat(line); var action = Json.Str(c, "action");
+  if (action == "volume") {
+   var level = Json.Num(c, "level");
+   if (level.HasValue && (level < 0 || level > 100)) throw new ArgumentException();
+   var current = WindowsMixer.Level(level);
+   w.Emit("{\"ok\":" + Json.B(current.HasValue) + ",\"level\":" + Json.N(current) + "}");
+   return;
+  }
   if (Array.IndexOf(Actions, action) < 0) throw new ArgumentException();
   // one session manager for the whole life of this channel (asking Windows for a new one on every
   // status could leave Windows' media connection stuck)

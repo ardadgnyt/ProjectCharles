@@ -1,6 +1,11 @@
 // Validates Spotify media actions.
 function mediaRequest(value) {
   const r = typeof value === 'string' ? { action: value } : value;
+  if (r?.action === 'volume') {
+    if (r.level === undefined) return { action: 'volume' };
+    if (!Number.isInteger(r.level) || r.level < 0 || r.level > 100) throw Error('Geçersiz ses seviyesi.');
+    return { action: 'volume', level: r.level };
+  }
   if (
     !r ||
     !['status', 'play', 'pause', 'next', 'previous', 'seek', 'shuffle', 'repeat'].includes(r.action)

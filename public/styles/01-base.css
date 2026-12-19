@@ -258,9 +258,6 @@ summary {
   max-width: 100%;
   margin: 5px 0;
 }
-#pref-seconds {
-  width: 60px;
-}
 #add-session,
 #close-session {
   font-size: var(--fs-i1);
@@ -269,9 +266,6 @@ summary {
 body.hidden-island .island {
   border-radius: 0;
   background: #1a1b1e;
-}
-#pref-close-seconds {
-  width: 60px;
 }
 #settings-toggle {
   width: 32px;

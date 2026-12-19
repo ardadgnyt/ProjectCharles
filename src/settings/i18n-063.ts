@@ -248,7 +248,6 @@ export const english063: Record<string, string> = {
     'Show the first-run tour where Charles introduces itself again.',
   'Tanışmayı yeniden başlat': 'Restart the welcome tour',
   'Yanıtı sesli oku': 'Read the answer aloud',
-  'Panel davranışı ve sesler': 'Panel behavior and sounds',
   'Hey Charles duydum. Konuşabilirsin.': 'I heard Hey Charles. Go ahead.',
   'Algılandı: ': 'Detected: ',
   'Algılanamadı: ': 'Not detected: ',

@@ -31,7 +31,7 @@ const SETTINGS_ICONS: Record<string, string> = {
   memory: 'bulb',
   access: 'lock',
   'ai-extensions': 'puzzle',
-  connections: 'puzzle',
+  connections: 'globe',
   modules: 'blocks',
   shortcuts: 'keyboard',
   weekly: 'chart',

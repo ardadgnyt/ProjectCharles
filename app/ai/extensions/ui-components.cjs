@@ -1,5 +1,5 @@
 'use strict';
-// v1.1.8: Official shadcn/ui component registry bridge (`search_ui_components`, `get_ui_component`).
+// v1.1.9: Official shadcn/ui component registry bridge (`search_ui_components`, `get_ui_component`).
 // Fetches verified component metadata and source files from https://ui.shadcn.com/r/ with
 // strict HTTPS host validation, in-memory cache, and untrusted fencing.
 const { fence } = require('../../core/untrusted.cjs');
@@ -35,7 +35,7 @@ async function fetchJson(url, { fetcher = globalThis.fetch, signal = null } = {}
   try {
     const res = await fetcher(url, {
       signal: ac.signal,
-      headers: { 'User-Agent': 'ProjectCharles/1.1.8', Accept: 'application/json' },
+      headers: { 'User-Agent': 'ProjectCharles/1.1.9', Accept: 'application/json' },
     });
     if (!res || !res.ok) throw Error(`shadcn/ui kayıt defteri yanıt vermedi (HTTP ${res?.status || 'hata'}).`);
     const text = (await res.text()).slice(0, 512 * 1024);

@@ -12,6 +12,9 @@ const DEFAULTS = {
   // v0.6.5: microphone privacy switch in the panel header.
   micOff: false,
   volume: 0.12,
+  spotifyLyrics: true,
+  showStrip: true,
+  stripOnDesktop: false,
   autoHide: true,
   hideSeconds: 60,
   autoClose: true,
@@ -72,10 +75,13 @@ class Extras {
         sound: !!value.sound,
         micOff: !!this.prefs.micOff,
         volume: Math.max(0, Math.min(0.2, Number(value.volume) || 0)),
+        spotifyLyrics: value.spotifyLyrics === undefined ? this.prefs.spotifyLyrics : value.spotifyLyrics === true,
+        showStrip: value.showStrip === undefined ? this.prefs.showStrip : value.showStrip !== false,
+        stripOnDesktop: value.stripOnDesktop === undefined ? this.prefs.stripOnDesktop : value.stripOnDesktop === true,
         autoHide: !!value.autoHide,
-        hideSeconds: Math.max(10, Math.min(600, Number(value.hideSeconds) || 60)),
+        hideSeconds: value.hideSeconds === 2 ? 2 : Math.max(10, Math.min(600, Number(value.hideSeconds) || 60)),
         autoClose: value.autoClose === undefined ? this.prefs.autoClose : !!value.autoClose,
-        closeSeconds: Math.max(
+        closeSeconds: value.closeSeconds === 2 ? 2 : Math.max(
           5,
           Math.min(120, Number(value.closeSeconds) || this.prefs.closeSeconds),
         ),

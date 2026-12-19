@@ -90,10 +90,23 @@ export function settingsPages(api: any) {
     else if (node.querySelector('#weather-config')) target = 'general';
     pages.get(target)!.append(node);
   }
+  const island = document.createElement('section');
+  island.className = 'setting-section';
+  island.id = 'island-settings';
+  island.innerHTML = `<h3>Adacık Ayarları</h3>
+    <div class="row"><label><input type="checkbox" id="pref-strip" checked /> Gizlenmiş adacığı göster</label></div>
+    <div class="row" hidden><label><input type="checkbox" id="pref-desktop" /> Gizlenmiş adacığı masaüstünde göster</label></div>
+    <div class="row"><label for="pref-delay">Gizlenme Süresi</label>
+      <select id="pref-delay"><option value="fast">Hızlı</option><option value="medium">Orta</option><option value="slow" selected>Yavaş</option><option value="custom" hidden>Özel süre</option></select>
+    </div>`;
+  // Keep the two independent switches.
+  for (const id of ['pref-hide', 'pref-close']) island.append($(id).closest('.row')!);
+  island.insertAdjacentHTML('beforeend', '<div class="row"><label><input type="checkbox" id="pref-lyrics" checked /> Spotify şarkı sözlerini LRCLIB’de ara</label></div><p class="hint">Oynatıcıyı büyüttüğünde şarkı ve sanatçı adı LRCLIB’e gönderilir.</p>');
+  pages.get('general')!.append(island);
   const behavior = document.createElement('section');
   behavior.className = 'setting-section';
-  behavior.innerHTML = '<h3>Panel davranışı ve sesler</h3>';
-  for (const id of ['pref-sound', 'pref-hide', 'pref-close', 'save-prefs'])
+  behavior.innerHTML = '<h3>Sesler</h3>';
+  for (const id of ['pref-sound', 'save-prefs'])
     behavior.append($(id).closest('.row')!);
   pages.get('general')!.append(behavior);
   // v1.0.0: the rows above were all that was left of this section (the developer services draft

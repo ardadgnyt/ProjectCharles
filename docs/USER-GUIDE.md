@@ -1,8 +1,14 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.8 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.1.9 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.1.9
+
+Under **General → Island Settings**, turn off **Show the hidden island** to let clicks through. Rest the pointer on the top edge where the strip used to be. The additional desktop option checks just the island display. The **Fast**, **Medium** and **Slow** presets set idle and pointer-away timers to 2/2, 30/5 and 60/15 seconds respectively. Sound settings stay in **Sounds**.
+
+Click the Spotify card or the playing track in the notch. The expanded view follows the Windows media session and controls Spotify's local mixer volume on the default audio device. Click empty space, use the back arrow or press Escape to return. When enabled, LRCLIB receives the song and artist on expansion. Only timed matches are displayed. The last three tracks seen by Charles are stored locally and open a Spotify search when clicked.
 
 ## New in 1.1.8
 

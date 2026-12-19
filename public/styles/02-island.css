@@ -1625,3 +1625,20 @@ body.v10[data-view='chat']:not(.desktop-pet):not(.quota-blocked) #toggle .status
 body.v10[data-view='chat']:not(.desktop-pet):not(.quota-blocked) #toggle {
   column-gap: 0 !important;
 }
+
+body.v10.hidden-island.strip-invisible:not(.desktop-pet, .workspace) .island {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+#island-settings [hidden] { display: none !important; }
+#settings-panel #island-settings .row:has(> output) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: 8px;
+}
+#settings-panel #island-settings .row > label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#settings-panel #island-settings input[type="checkbox"] { margin: 0; }
+#island-settings output { white-space: nowrap; font-variant-numeric: tabular-nums; }

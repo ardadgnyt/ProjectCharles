@@ -5769,13 +5769,13 @@ body[data-mic-off='true'] #shelf.shelf13 .h13-voice:not(.on) .h13-voice-icon {
 /* the Small island (text at its 13.5 px floor): with nothing playing the card gives the label more of
    its width (a smaller placeholder, the pill without its play mark), so the longest label (Spanish)
    stays on one line inside the pill */
-body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plugin-guide-active)
+body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plugin-guide-active):not(:has(.sp-expanded))
   #shelf.shelf13
   .h13-music.idle {
   grid-template-columns: 64px minmax(0, 1fr);
   column-gap: 10px;
 }
-body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plugin-guide-active)
+body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plugin-guide-active):not(:has(.sp-expanded))
   #shelf.shelf13
   .h13-music.idle
   .music-art {
@@ -6718,4 +6718,139 @@ body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plu
   #shelf .desktop-tool .dt-formats button {padding:4px 7px}
   #shelf .desktop-tool .dt-formats svg {display:none}
   #shelf .desktop-tool .dt-settings button {padding-inline:5px}
+}
+
+@font-face {
+  font-family: "Charles Lyrics";
+  src: local("Segoe UI Bold");
+  font-weight: var(--fw-strong);
+}
+
+/* The expanded card occupies the space of the two home rows. */
+#shelf.shelf13 .sp-info { display: contents; }
+#shelf.shelf13 .h13:not(.sp-expanded) :is(.sp-middle, .sp-volume) { display: none; }
+#shelf.shelf13 .sp-expanded {
+  & > :not(.h13-top), & .h13-top > :not(.h13-music) { display: none; }
+  & .h13-top { grid-template-columns: minmax(0, 1fr); }
+  & .h13-music, & .h13-music.idle {
+    cursor: default;
+    background: var(--h13-card);
+    display: grid;
+    grid-template-columns: 88px minmax(132px, 1fr) minmax(0, 2.1fr) 48px;
+    grid-template-rows: 88px 40px 24px;
+    gap: 8px 12px;
+    padding: 16px 8px 12px 16px;
+    align-items: center;
+    & .music-art { grid-area: 1 / 1; width: 88px; height: 88px; }
+    & .music-meta { display: contents; }
+    & .sp-info {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      grid-area: 1 / 2;
+      gap: 6px;
+      min-width: 0;
+    }
+    & .sp-info > * {
+      min-width: 0;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
+      margin: 0;
+    }
+    & .music-label { font-size: var(--fs-i2); }
+    & .music-title { font-size: var(--fs-i5); }
+    & .music-artist { display: block; font-size: var(--fs-i3); }
+    &.idle { grid-template-rows: 120px 16px 16px; }
+    &.idle .music-title { white-space: normal; line-height: 1.15; font-size: var(--fs-i4); }
+    &.idle .music-start { grid-area: 2 / 1 / 4 / 3; align-self: start; height: 32px; }
+    & .music-controls, & .music-start {
+      grid-area: 2 / 1 / 3 / 3;
+      margin: 0 auto;
+      align-items: center;
+      gap: 8px;
+    }
+    & .music-controls .music-play { width: 36px; height: 36px; }
+    & .music-progress { grid-area: 3 / 1 / 4 / 3; }
+    & .music-time { font-size: var(--fs-i2); }
+    & .sp-middle, & .sp-volume {
+      align-self: stretch;
+      border-inline-start: 1px solid var(--h13-edge);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+      font-size: var(--fs-i3);
+      color: var(--v10-muted);
+    }
+    & .sp-middle { grid-area: 1 / 3 / 4 / 4; padding-inline-start: 12px; }
+    & .sp-header { display: flex; align-items: center; gap: 8px; }
+    & .sp-heading { flex: 1; font-weight: var(--fw-regular); }
+    & button.sp-action, & button.sp-track, & button.sp-retry {
+      border: 0;
+      border-radius: var(--r-sm);
+      background: transparent;
+      color: var(--v10-ink);
+      cursor: pointer;
+      padding: 4px;
+      &:hover { background: var(--cream-08); }
+    }
+    & .sp-action { display: grid; place-items: center; width: 24px; height: 24px; }
+    & :is(.sp-header,.sp-volume,.sp-track) svg { width: 16px; height: 16px; }
+    & .sp-content {
+      min-height: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      padding-inline: 4px;
+    }
+    & .sp-lines {
+      display: block;
+      overflow: hidden;
+      mask-image: linear-gradient(transparent, black 12%, black 88%, transparent);
+    }
+    & .sp-roll {
+      position: relative;
+      font-family: "Charles Lyrics", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+      font-variation-settings: "wght" 750;
+      font-weight: var(--fw-strong);
+      font-size: var(--fs-i6);
+      line-height: 1.2;
+      letter-spacing: -0.035em;
+      color: color-mix(in srgb, var(--v10-ink) 82%, transparent);
+      overflow-wrap: anywhere;
+      & > div { padding-block: 6px; }
+      & .sp-past { color: color-mix(in srgb, var(--v10-ink) 56%, transparent); }
+      & .sp-current { color: white; }
+    }
+    & .sp-track {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr) auto 16px;
+      gap: 8px;
+      align-items: center;
+      text-align: start;
+      & img { width: 32px; height: 32px; border-radius: var(--r-sm); }
+      & small { font-size: var(--fs-i2); color: var(--v10-muted); }
+      & strong, & small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    }
+    & .sp-volume { grid-area: 1 / 4 / 4 / 5; align-items: center; padding: 4px 0 4px 8px; }
+    & .sp-volume input {
+      writing-mode: vertical-lr;
+      direction: rtl;
+      width: 20px;
+      height: 100px;
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      accent-color: var(--v10-cream);
+      cursor: pointer;
+    }
+    & .sp-volume input:disabled { opacity: .45; cursor: default; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #shelf .sp-roll { transition: transform 320ms cubic-bezier(.2,.75,.25,1); }
+  #shelf .sp-roll > div { transition: color 240ms; }
 }

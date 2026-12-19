@@ -1,5 +1,5 @@
 'use strict';
-// v1.1.8: Optional on-demand downloader & runtime manager for downloadable AI extensions.
+// v1.1.9: Optional on-demand downloader & runtime manager for downloadable AI extensions.
 //
 // Downloads run ONLY when the user explicitly clicks "İndir" in Settings -> AI Eklentileri.
 // Files live inside %APPDATA%\Charles\ai-tools\<id>\ and can be cleanly removed anytime.
@@ -239,7 +239,7 @@ class AiExtensionInstaller extends EventEmitter {
       res = await this.fetcher(url, {
         redirect: 'manual',
         signal,
-        headers: { 'User-Agent': 'ProjectCharles/1.1.8', Accept: 'application/vnd.github+json, application/octet-stream, */*' },
+        headers: { 'User-Agent': 'ProjectCharles/1.1.9', Accept: 'application/vnd.github+json, application/octet-stream, */*' },
       });
       if (![301, 302, 303, 307, 308].includes(res?.status)) break;
       await res.body?.cancel?.();

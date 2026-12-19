@@ -1,5 +1,5 @@
 'use strict';
-// v1.1.8: Context7 live library documentation bridge.
+// v1.1.9: Context7 live library documentation bridge.
 // Queries official Context7 HTTPS API with a strict host allowlist, response size cap,
 // 10-minute in-memory cache, and untrusted.cjs fencing on all returned external documentation.
 const { fence } = require('../../core/untrusted.cjs');
@@ -35,7 +35,7 @@ async function fetchText(url, { fetcher = globalThis.fetch, signal = null } = {}
   try {
     const res = await fetcher(url, {
       signal: ac.signal,
-      headers: { 'User-Agent': 'ProjectCharles/1.1.8', Accept: 'application/json, text/plain, */*' },
+      headers: { 'User-Agent': 'ProjectCharles/1.1.9', Accept: 'application/json, text/plain, */*' },
     });
     if (!res || !res.ok) throw Error(`Context7 yanıt vermedi (HTTP ${res?.status || 'hata'}).`);
     const text = (await res.text()).slice(0, MAX_BYTES);

@@ -8,6 +8,7 @@
 // The main process decides the size (app/core/layout.cjs) and sends the view ('ui-view').
 // Existing parts of the island (quota gauges, weather line, Spotify controls) keep working as
 // they did; the cards read their state and use their buttons.
+import { spotifyPlayer } from './spotify-player';
 import { el, icon } from '../workspace/icons';
 import { historyTool, downloadTool } from './desktop-tools';
 import { systemMonitor } from './system-monitor';
@@ -174,7 +175,11 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   island.prepend(notch);
   notch.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).closest('#pet, .notch-ctl')) return;
-    void attempt(() => api.islandView('shelf'));
+    const trackClick = (e.target as HTMLElement).closest('.notch-track');
+    void attempt(async () => {
+      await api.islandView('shelf');
+      if (trackClick) music.open();
+    });
   });
   // a file dragged over the notch opens the shelf, so it can be dropped on the converter
   document.addEventListener('dragenter', (e) => {
@@ -394,7 +399,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   });
 
   // music
-  const music = musicCard(attempt, api);
+  const music = musicCard(attempt, api, () => closePanel());
   // v0.8.11: the installed Spotify app's own icon instead of the music note (if Windows has one)
   void Promise.resolve(api.spotifyIcon?.())
     .then((src: string | null) => {
@@ -455,6 +460,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   let openKind: Kind | null = null;
   let panelClose: (() => void) | null = null;
   function openPanel(kind: Kind, content: HTMLElement, onClose?: () => void) {
+    music.close();
     if (openKind !== kind) closePanel();
     else {
       const old = panelClose;
@@ -974,6 +980,12 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   // v0.8.15: a click on an empty part of the shelf (or of its top bar) opens the chat (the cream
   // bar below closes the island); in the chat it goes back to the shelf (the cream bar closes)
   const empty = (t: HTMLElement) => !t.closest('button, a, input, select, textarea, form, .card, .h13-music, .h13-accs, .h13-panel, .shelf-sheet, #pet, [role="button"]');
+  const playerOpen = () => view === 'shelf' && inner.classList.contains('sp-expanded');
+  island.addEventListener('click', (e) => {
+    if (!playerOpen() || onPath(e, 'button, input, a, select, textarea, form, dialog, [role="button"], #resize-handle, .music-progress, .sp-volume')) return;
+    e.stopImmediatePropagation();
+    music.close();
+  }, true);
   shelf.addEventListener('click', (e) => {
     if (view === 'shelf' && !onPath(e, 'button, a, input, select, textarea, form, label, .card, .h13-music, .h13-accs, .h13-panel, .shelf-sheet, #pet, [role="button"], dialog'))
       void attempt(() => api.islandView('chat'));
@@ -989,8 +1001,9 @@ export function islandShelf({ api, notice, attempt }: Deps) {
         return;
       }
       if (view !== 'shelf' || e.button !== 0 || !empty(t)) return;
-      // on the shelf an empty part of the top bar opens the chat
+      // With the player open, the island click handler takes us back to the shelf.
       e.stopImmediatePropagation();
+      if (playerOpen()) return;
       void attempt(() => api.islandView('chat'));
     },
     true,
@@ -1008,6 +1021,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     // v0.9.16: a modal <dialog> makes the rest of the page dead to clicks; left open behind the
     // shelf or the closed island nothing would be clickable and nothing would show why
     if (view === 'chat' && next !== 'chat') for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+    if (next !== 'shelf') music.close();
     view = next;
     body.dataset.view = next;
     // v0.8.12: no bar button stays pressed/highlighted across a view change
@@ -1086,7 +1100,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
 }
 
 /** The music card: what is playing with its controls, or a button that starts playing. */
-function musicCard(attempt: Deps['attempt'], api: any) {
+function musicCard(attempt: Deps['attempt'], api: any, beforeOpen: () => void) {
   const art = el('span', 'music-art');
   const artImg = el('img') as HTMLImageElement;
   artImg.alt = '';
@@ -1116,13 +1130,9 @@ function musicCard(attempt: Deps['attempt'], api: any) {
   const start = button('music-start', 'Çalmaya başla', svg('play'), el('span', '', 'Çalmaya başla'));
   start.onclick = click('music-play');
   // v0.9.14: a small cover; the progress bar runs under the whole card
-  const meta = el('div', 'music-meta', label, title, artist, controls, start);
+  const info = el('div', 'sp-info', label, title, artist);
+  const meta = el('div', 'music-meta', info, controls, start);
   const card = el('div', 'h13-music', art, meta, progress);
-  // v0.8.14: a click on the card (not on its buttons or the seek bar) opens Spotify
-  card.addEventListener('click', (e) => {
-    if (onPath(e, 'button, input')) return;
-    void attempt(() => api.spotifyOpen());
-  });
 
   let last: any = null,
     at = 0,
@@ -1133,6 +1143,7 @@ function musicCard(attempt: Deps['attempt'], api: any) {
   } catch {}
   const time = (n: number) => (Number.isFinite(n) && n >= 0 ? Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0') : '0:00');
   const position = () => (last?.duration > 0 ? Math.min(last.duration, (last.position || 0) + (last.state === 'Playing' ? (Date.now() - at) / 1000 : 0)) : 0);
+  const player = spotifyPlayer(card, api, beforeOpen, () => seeking ? +range.value : position(), time, attempt);
   range.oninput = () => {
     seeking = true;
     range.style.setProperty('--fill', (+range.max > 0 ? (+range.value / +range.max) * 100 : 0).toFixed(2) + '%');
@@ -1152,7 +1163,7 @@ function musicCard(attempt: Deps['attempt'], api: any) {
     }
   };
   function tick() {
-    if (last?.state !== 'Playing' || !last.ok || seeking) return; // paint() draws everything else
+    if (!last?.ok || seeking) return;
     const p = position();
     range.value = String(p);
     range.style.setProperty('--fill', (last.duration > 0 ? (p / last.duration) * 100 : 0).toFixed(2) + '%');
@@ -1164,6 +1175,7 @@ function musicCard(attempt: Deps['attempt'], api: any) {
     at = Date.now();
     const active = !!r.ok && (r.state === 'Playing' || r.state === 'Paused');
     const playing = !!r.ok && r.state === 'Playing';
+    player.update(r, active);
     card.classList.toggle('idle', !active);
     card.classList.toggle('playing', playing);
     // v0.8.15: no length known (Spotify read from its window): no progress bar stuck at 0:00
@@ -1175,7 +1187,7 @@ function musicCard(attempt: Deps['attempt'], api: any) {
         localStorage.setItem('charles-last-track', lastTitle);
       } catch {}
     }
-    label.lastElementChild!.textContent = 'Spotify · ' + (active ? (playing ? 'Şimdi çalıyor' : 'Duraklatıldı') : 'Hazır');
+    label.lastElementChild!.textContent = 'Spotify · ' + (active ? (playing ? 'Çalıyor' : 'Duraklatıldı') : 'Hazır');
     title.textContent = active ? r.title || 'Spotify' : 'Şu an bir şey çalmıyor';
     artist.textContent = active ? r.artist || '' : lastTitle ? 'Son çalınan: ' + lastTitle : 'Spotify';
     const ok = /^data:image\/(png|jpeg|webp);base64,/.test(r.art || '');
@@ -1211,6 +1223,8 @@ function musicCard(attempt: Deps['attempt'], api: any) {
   paint({ ok: false });
   return {
     card,
+    open: player.open,
+    close: player.close,
     paint,
     brand,
     fraction: () => (last?.duration > 0 ? position() / last.duration : 0),

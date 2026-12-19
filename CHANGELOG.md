@@ -4,6 +4,13 @@ Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişe
 
 **Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
 
+## v1.1.9 Stable — December 19, 2026
+
+- The island strip can stay visible, hide completely or appear on the desktop. The invisible strip accepts hover at the top edge and lets clicks through. General now has separate Island Settings and Sounds sections, with three timing presets. Each delay stays aligned with its switch.
+- Expand Spotify for playback, Windows master volume (even with Spotify closed), synced lyrics from LRCLIB and recent tracks. Lyrics lookup can be disabled in Island Settings.
+- Services has a globe icon. Antigravity can use its built-in image-generator when a direct image tool is unavailable.
+- The README now highlights the island, file tools, downloads, workspace, cross-provider subagents, AI Extensions and notifications.
+
 ## v1.1.8 Stable — December 19, 2026
 
 - Charles processes Claude and Antigravity output one step at a time. Large intermediate logs no longer count toward a single response limit. Codex can skip oversized progress notifications, and EVREN can shorten older tool results.
