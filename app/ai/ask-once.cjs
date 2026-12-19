@@ -43,7 +43,7 @@ async function askOnce({
         reject(Error('AI bağlantısı kurulamadı.'));
       if (e.type !== 'agent') return;
       const { method, params } = e.data;
-      if (method === 'item/completed' && params.item?.type === 'agentMessage')
+      if (method === 'item/completed' && params.item?.type === 'agentMessage' && params.item.phase !== 'commentary')
         answer = params.item.text;
       if (method === 'turn/completed')
         params.turn?.status === 'completed'
@@ -53,7 +53,7 @@ async function askOnce({
   });
   done.catch(() => {});
   try {
-    const args = { cwd, mode: 'chat', access: 'ask', model, prompt, stream: false };
+    const args = { cwd, mode: 'chat', access: 'ask', model, prompt, stream: false, signal };
     // v0.8.7: images ({ type: 'localImage', path }) like the main chat's attachments
     if (Array.isArray(attachments) && attachments.length) args.attachments = attachments;
     // v0.9.15: `background`: nobody is watching this run (see Providers.geminiEnv)

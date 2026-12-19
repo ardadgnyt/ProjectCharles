@@ -27,8 +27,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Charles")]
 [assembly: AssemblyCompany("HzPederPan")]
 [assembly: AssemblyDescription("Charles Setup")]
-[assembly: AssemblyVersion("1.1.9.0")]
-[assembly: AssemblyFileVersion("1.1.9.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace CharlesSetup {
 
@@ -177,7 +177,7 @@ static class Engine {
     "_setup", "_update", ".git", "charles-install.json", "charles-creator.json", ".env", "companion.json", "personal.json", "charles-history.json", "charles-history.sqlite", "history-images", "preferences.json"
   };
   // What an uninstall removes: the app's own top-level folders and files, and nothing else in the folder.
-  static readonly string[] OwnFolders = { "app", "dist", "public", "src", "test", "docs", "setup", "scripts", "licenses", "node_modules", "models", "tools", "quickshare-tools", "download-tools", "_update", "_setup" };
+  static readonly string[] OwnFolders = { "app", "dist", "public", "src", "test", "docs", "setup", "scripts", "licenses", "node_modules", "models", "tools", "quickshare-tools", "download-tools", "whisper-tools", "_update", "_setup" };
   static readonly string[] OwnFiles = { "Charles.exe", "Start-Charles.cmd", "package.json", "package-lock.json", "LICENSE", "LICENSE-ASSETS.md", "THIRD-PARTY-NOTICES.md", "README.md", "CHANGELOG.md", "DEVELOPMENT.md", "biome.json", ".gitattributes", ".gitignore", "charles-manifest.json", "charles-install.json", "Uninstall Charles.exe" };
 
   public static string InstalledVersion(string target) {
@@ -344,19 +344,136 @@ static class Engine {
     }
   }
 
+  /// <summary>v1.2.0: Deletes every unlocked file and empty directory, skipping files held by Explorer (e.g. CharlesExplorer.dll).</summary>
+  public static void RemoveBestEffort(string path, Action<string> log) {
+    try {
+      if (File.Exists(path)) {
+        try {
+          File.SetAttributes(path, FileAttributes.Normal);
+          File.Delete(path);
+        } catch (Exception e) { log("locked file skipped: " + path + " (" + e.Message + ")"); }
+        return;
+      }
+      if (!Directory.Exists(path)) return;
+      foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).ToList()) {
+        try {
+          File.SetAttributes(file, FileAttributes.Normal);
+          File.Delete(file);
+        } catch (Exception e) { log("locked file skipped: " + Path.GetFileName(file) + " (" + e.Message + ")"); }
+      }
+      foreach (string dir in Directory.EnumerateDirectories(path, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).ToList()) {
+        try {
+          if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+        } catch (Exception) {}
+      }
+      try {
+        if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
+      } catch (Exception) {}
+    } catch (Exception e) { log("best-effort cleanup note: " + e.Message); }
+  }
+
+  static void CleanupStale(string target, Action<string> log) {
+    if (!Directory.Exists(target)) return;
+    try {
+      foreach (string pat in new[] { "_setup_stale_*", "_setup_run_*" })
+        foreach (string dir in Directory.EnumerateDirectories(target, pat).ToList())
+          RemoveBestEffort(dir, log);
+    } catch (Exception) {}
+  }
+
+  /// <summary>v1.2.0: Clears previous _setup; if a locked DLL (like CharlesExplorer.dll in explorer.exe) remains and cannot be moved, falls back to a fresh _setup_run_* work folder.</summary>
+  static string PrepareWorkDir(string target, string work, Action<string> log) {
+    CleanupStale(target, log);
+    if (!Directory.Exists(work)) return work;
+    RemoveBestEffort(work, log);
+    if (!Directory.Exists(work)) return work;
+    string stale = Path.Combine(target, "_setup_stale_" + DateTime.UtcNow.Ticks);
+    try {
+      Move(work, stale);
+      log("moved locked previous _setup aside to " + Path.GetFileName(stale));
+      return work;
+    } catch (Exception e) {
+      string fresh = Path.Combine(target, "_setup_run_" + DateTime.UtcNow.Ticks);
+      log("previous _setup locked (" + e.Message + "); using " + Path.GetFileName(fresh));
+      return fresh;
+    }
+  }
+
+  static bool SameFile(string a, string b) {
+    try {
+      var ia = new FileInfo(a);
+      var ib = new FileInfo(b);
+      if (!ia.Exists || !ib.Exists || ia.Length != ib.Length) return false;
+      using (var sha = SHA256.Create())
+      using (var sa = File.OpenRead(a))
+      using (var sb = File.OpenRead(b))
+        return sha.ComputeHash(sa).SequenceEqual(sha.ComputeHash(sb));
+    } catch (Exception) { return false; }
+  }
+
+  /// <summary>v1.2.0: Replaces a directory in place when a shell-extension DLL (e.g. CharlesExplorer.dll loaded by explorer.exe) prevents moving the whole parent folder.</summary>
+  static void SwapDirectoryInPlace(string stageDir, string liveDir, string backupDir, Action<string> log) {
+    // Best-effort cleanup of any previous .old.* renamed DLLs
+    foreach (string oldFile in Directory.EnumerateFiles(liveDir, "*.old.*", SearchOption.AllDirectories).ToList())
+      RemoveBestEffort(oldFile, log);
+
+    var stageFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (string src in Directory.EnumerateFiles(stageDir, "*", SearchOption.AllDirectories).ToList()) {
+      string rel = src.Substring(stageDir.Length).TrimStart('\\', '/');
+      stageFiles.Add(rel);
+      string dst = Path.Combine(liveDir, rel);
+      Directory.CreateDirectory(Path.GetDirectoryName(dst));
+      if (File.Exists(dst)) {
+        if (SameFile(src, dst)) {
+          try { File.Delete(src); } catch (Exception) {}
+          continue;
+        }
+        string bkp = Path.Combine(backupDir, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(bkp));
+        try {
+          Move(dst, bkp);
+        } catch (Exception e) {
+          if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+          string renamed = dst + ".old." + DateTime.UtcNow.Ticks;
+          File.Move(dst, renamed);
+          log("renamed locked file in place: " + rel);
+        }
+      }
+      Move(src, dst);
+    }
+
+    // Remove obsolete unlocked files from liveDir that are not in the new stageDir
+    foreach (string cur in Directory.EnumerateFiles(liveDir, "*", SearchOption.AllDirectories).ToList()) {
+      string rel = cur.Substring(liveDir.Length).TrimStart('\\', '/');
+      if (stageFiles.Contains(rel) || rel.IndexOf(".old.", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+      RemoveBestEffort(cur, log);
+    }
+  }
+
   static string Journal(string target) { return Path.Combine(target, "_setup", "swap.txt"); }
+  static string JournalFor(string target, string work) {
+    return string.Equals(work, Path.Combine(target, "_setup"), StringComparison.OrdinalIgnoreCase)
+      ? Journal(target)
+      : Path.Combine(target, "_setup-swap.txt");
+  }
   /// <summary>A swap that was cut short (a crash, a power cut): puts the old files back.</summary>
   public static bool Recover(string target, Action<string> log) {
-    string journal = Journal(target);
+    string journal = File.Exists(Path.Combine(target, "_setup-swap.txt"))
+      ? Path.Combine(target, "_setup-swap.txt")
+      : Journal(target);
     if (!File.Exists(journal)) return false;
     string backup = Path.Combine(target, "_setup", "backup");
-    foreach (string line in File.ReadAllLines(journal).Reverse()) {
-      if (line.Length < 5) continue;
+    var lines = File.ReadAllLines(journal);
+    foreach (string line in lines) {
+      if (line.StartsWith("backup ")) backup = line.Substring(7);
+    }
+    foreach (string line in lines.Reverse()) {
+      if (line.Length < 5 || line.StartsWith("backup ")) continue;
       string name = line.Substring(4);
       if (line.StartsWith("new ")) {
-        if (Exists(Path.Combine(target, name))) Remove(Path.Combine(target, name));
+        if (Exists(Path.Combine(target, name))) RemoveBestEffort(Path.Combine(target, name), log);
       } else if (line.StartsWith("old ") && Exists(Path.Combine(backup, name))) {
-        if (Exists(Path.Combine(target, name))) Remove(Path.Combine(target, name));
+        if (Exists(Path.Combine(target, name))) RemoveBestEffort(Path.Combine(target, name), log);
         Move(Path.Combine(backup, name), Path.Combine(target, name));
       }
     }
@@ -365,19 +482,30 @@ static class Engine {
     return true;
   }
 
-  static void Swap(Job job, string stage, string backup) {
-    string journal = Journal(job.Target);
+  static void Swap(Job job, string work, string stage, string backup) {
+    string journal = JournalFor(job.Target, work);
     Directory.CreateDirectory(backup);
     using (var w = new StreamWriter(new FileStream(journal, FileMode.Create, FileAccess.Write, FileShare.Read), new UTF8Encoding(false))) {
       w.AutoFlush = true;
+      w.WriteLine("backup " + backup);
       var items = new DirectoryInfo(stage).EnumerateFileSystemInfos().Where(i => !Protected.Contains(i.Name)).ToList();
       foreach (var item in items) {
         string live = Path.Combine(job.Target, item.Name);
-        if (Exists(live)) {
-          w.WriteLine("old " + item.Name);
-          Move(live, Path.Combine(backup, item.Name));
-        }
         if (job.FailAt == item.Name) throw new IOException("test failure at " + item.Name);
+        if (Exists(live)) {
+          bool swappedInPlace = false;
+          try {
+            w.WriteLine("old " + item.Name);
+            Move(live, Path.Combine(backup, item.Name));
+          } catch (Exception e) {
+            if (item is DirectoryInfo && Directory.Exists(live) && (e is IOException || e is UnauthorizedAccessException)) {
+              job.Log("in-place directory swap for locked folder: " + item.Name + " (" + e.Message + ")");
+              SwapDirectoryInPlace(item.FullName, live, Path.Combine(backup, item.Name), job.Log);
+              swappedInPlace = true;
+            } else throw;
+          }
+          if (swappedInPlace) continue;
+        }
         w.WriteLine("new " + item.Name);
         Move(item.FullName, live);
       }
@@ -393,11 +521,12 @@ static class Engine {
   /// <summary>Unpacks and checks everything beside the live files first; only a complete copy replaces them.</summary>
   public static void Install(Job job) {
     bool created = !Directory.Exists(job.Target);
-    string work = Path.Combine(job.Target, "_setup"), stage = Path.Combine(work, "stage"), backup = Path.Combine(work, "backup");
+    string work = Path.Combine(job.Target, "_setup");
     try {
       Directory.CreateDirectory(job.Target);
       Recover(job.Target, job.Log);
-      if (Directory.Exists(work)) Remove(work);
+      work = PrepareWorkDir(job.Target, work, job.Log);
+      string stage = Path.Combine(work, "stage"), backup = Path.Combine(work, "backup");
       VerifyPackage(job);
       using (var s = job.OpenZip())
       using (var zip = new ZipArchive(s, ZipArchiveMode.Read)) {
@@ -409,15 +538,19 @@ static class Engine {
       job.Cancel.ThrowIfCancellationRequested();
       job.Report(92, Tx.T("stepSwap"));
       try {
-        Swap(job, stage, backup);
+        Swap(job, work, stage, backup);
       } catch (Exception e) {
         job.Log("swap failed: " + e);
         Recover(job.Target, job.Log);
         throw new SetupError(Tx.T("errLocked", e.Message));
       }
-      try { Remove(work); } catch (Exception e) { job.Log("old files stayed in _setup: " + e.Message); }
+      RemoveBestEffort(work, job.Log);
+      if (Directory.Exists(work)) {
+        try { Move(work, Path.Combine(job.Target, "_setup_stale_" + DateTime.UtcNow.Ticks)); }
+        catch (Exception e) { job.Log("old files stayed in " + Path.GetFileName(work) + ": " + e.Message); }
+      }
     } catch (Exception) {
-      try { if (!File.Exists(Journal(job.Target)) && Directory.Exists(work)) Remove(work); } catch (Exception) {}
+      try { if (!File.Exists(JournalFor(job.Target, work)) && Directory.Exists(work)) RemoveBestEffort(work, job.Log); } catch (Exception) {}
       try { if (created && Directory.Exists(job.Target) && !Directory.EnumerateFileSystemEntries(job.Target).Any()) Directory.Delete(job.Target); } catch (Exception) {}
       throw;
     }
@@ -441,6 +574,7 @@ static class Engine {
       try { Remove(Path.Combine(target, OwnFolders[i])); } catch (Exception) {}
     }
     foreach (string file in names) try { Remove(file); } catch (Exception) {}
+    CleanupStale(target, _ => {});
     report(95, Tx.T("stepRemove"));
     foreach (string dir in Directory.Exists(target) ? Directory.EnumerateDirectories(target, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).ToList() : new List<string>())
       try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch (Exception) {}

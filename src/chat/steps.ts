@@ -333,9 +333,9 @@ export function stepLists(deps: {
     g.el.classList.toggle('notes-only', n === 0);
     if (n <= 1) g.el.open = true;
     else if (!g.listed) {
-      // the second step: from here on it is a list, closed until somebody opens it
+      // Keep live explanations visible when the second step turns a single row into a list.
       g.listed = true;
-      g.el.open = !!images && !deps.replaying?.();
+      g.el.open = (!!images || g.notes > 0) && !deps.replaying?.();
     }
     const thinking = g.rows.some((r) => r.view.type === 'reasoning');
     const doing = g.rows.some((r) => r.view.type !== 'reasoning');

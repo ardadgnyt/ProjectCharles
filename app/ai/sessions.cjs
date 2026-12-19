@@ -113,7 +113,7 @@ function contextMessages(events) {
         ? [{ role: 'assistant', text: e.data }]
         : e.type === 'agent' &&
             e.data.method === 'item/completed' &&
-            e.data.params.item.type === 'agentMessage'
+            e.data.params.item.type === 'agentMessage' && e.data.params.item.phase !== 'commentary'
           ? [{ role: 'assistant', text: e.data.params.item.text }]
           : [],
   );
@@ -333,7 +333,7 @@ class Sessions extends EventEmitter {
         const item = e.data?.params?.item;
         if (item?.type === 'fileChange')
           for (const c of item.changes || []) if (c.path) files.add(c.path);
-        if (item?.type === 'agentMessage' && item.text) answers.push(item.text);
+        if (item?.type === 'agentMessage' && item.phase !== 'commentary' && item.text) answers.push(item.text);
         if (e.type === 'history-local') answers.push(String(e.data));
         if (e.data?.method === 'turn/completed') states.push(e.data.params.turn.status);
       }

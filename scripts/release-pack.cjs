@@ -79,6 +79,15 @@ function pack({ outDir = path.join(ROOT, 'release'), extra = [] } = {}) {
       if (fs.statSync(abs).isFile() && /^(yt-dlp\.exe|ffmpeg\.exe|versions\.json)$/i.test(f)) files.set('download-tools/' + f, fs.readFileSync(abs));
     }
   else if (process.env.CHARLES_RELEASE_NEEDS_TOOLS === '1') throw Error('tools/download (yt-dlp.exe, ffmpeg.exe) missing.');
+  // v1.2.0: Vulkan GPU Whisper runtime + warm whisper-server.exe travel as whisper-tools/
+  // so in-place updaters swap only tools/whisper without touching models/ or other tools/.
+  const whisperDir = path.join(ROOT, 'tools', 'whisper');
+  if (fs.existsSync(path.join(whisperDir, 'whisper-cli.exe')))
+    for (const f of fs.readdirSync(whisperDir).sort()) {
+      const abs = path.join(whisperDir, f);
+      if (fs.statSync(abs).isFile() && (/^ggml.*\.dll$/i.test(f) || /^(whisper\.dll|whisper-cli\.exe|whisper-server\.exe)$/i.test(f)))
+        files.set('whisper-tools/' + f, fs.readFileSync(abs));
+    }
   if (!files.has('package.json')) throw Error('package.json missing / package.json yok');
   const entries = {};
   // stored without compression for files that are compressed already, deflate for the rest

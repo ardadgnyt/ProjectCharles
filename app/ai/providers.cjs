@@ -4,7 +4,7 @@ const fs = require('node:fs'),
   { spawn, execFile } = require('node:child_process'),
   { randomUUID } = require('node:crypto');
 const { ClaudeUsage } = require('../usage/claude-usage.cjs');
-const { launchPlan, claudeItems } = require('./provider-tools.cjs');
+const { normalizeAgyEvent, activityNote, launchPlan, claudeItems, extractClaudeCommentary, agyItems, extractAgyCommentary, appendAgyDelta, mergeAgyItem } = require('./provider-tools.cjs');
 const MAX_WORK_MS = 6 * 60 * 60 * 1000; // v1.1.8: a run that keeps reporting steps may take this long
 const { ASK_FORMAT } = require('../core/ask-format.cjs');
 const abacus = require('./abacus.cjs');
@@ -1487,7 +1487,7 @@ class Providers {
     );
   }
   async send(agent, args) {
-    const signal = args.subagent ? args.signal : null;
+    const signal = args.subagent || args.background ? args.signal : null;
     signal?.throwIfAborted();
     if (!this.allModels().some(([id]) => id === args.model)) throw Error('Model bulunamadı.');
     const cut = args.model.indexOf(':');
@@ -1821,6 +1821,10 @@ class Providers {
       aiExtHeader +
       // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
       (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
+      ((provider === 'claude' || provider === 'gemini') && !args.background && !args.subagent && task !== 'image' &&
+          (plan.tools || args.access === 'full' || plan.reach?.dirs?.length || mcpTurn || ['web', 'research'].includes(task))
+        ? 'Çok adımlı işlerde ilk aracı çağırmadan önce neyi kontrol edeceğini, önemli adımlar arasında da ne bulduğunu ve sırada ne olduğunu kullanıcıya kendi dilinde birer kısa metin mesajıyla bildir. Son yanıtta bu mesajları tekrarlama.\n'
+        : '') +
       (provider === 'gemini'
         ? (task === 'image' ? 'Kullanıcı Görsel oluştur seçti: bu mesajda yerleşik görsel oluşturucunla bir görsel üret. ' : '') +
           'Kullanıcı bir resim, çizim ya da görsel isterse ASCII çizme; yerleşik image-generator aracını invoke_subagent ile çağır (varsa doğrudan generate_image kullanabilirsin). Üretim sonucunu bekle. Başarısız olursa açıkça belirt. Charles onu sohbette gösterir; dosya yolunu yazma. Görseli üretirken "oluşturuyorum" gibi ara bilgi cümlesi yazma; görsel hazır olunca kullanıcının dilinde kısa bir cümle yaz.\n'
@@ -2126,6 +2130,37 @@ class Providers {
     child.stderr.setEncoding('utf8');
     // Claude reports each tool step as a stream-json line: show it in the activity list
     // and let Slime switch to its search / reading / laptop / keyboard animations.
+    let noteSeq = 0;
+    let pendingNote = null;
+    const agyTextByStep = new Map();
+    const reported = new Set();
+    let lastKind = '', explained = false;
+    // Some CLI turns contain only tool calls. Report the observed activity once
+    // per change of task, without guessing the model's reasoning or results.
+    const reportStep = (item) => {
+      if (args.background || args.subagent || task === 'image' || reported.has(item.id)) return;
+      reported.add(item.id);
+      const kind = item.tool || item.type;
+      if (!explained && kind !== lastKind) {
+        const line = activityNote(kind, args.prompt);
+        emitCommentary(id + '-activity-' + (++noteSeq), line);
+      }
+      lastKind = kind;
+      explained = false;
+    };
+    const emitCommentary = (noteId, noteText) => {
+      const clean = String(noteText || '').trim();
+      if (!clean || args.background) return;
+      explained = true;
+      emit('item/started', { item: { id: noteId, type: 'agentMessage', phase: 'commentary', text: clean } });
+      emit('item/completed', { item: { id: noteId, type: 'agentMessage', phase: 'commentary', text: clean } });
+    };
+    const flushPendingNote = () => {
+      if (!pendingNote) return;
+      const n = pendingNote;
+      pendingNote = null;
+      emitCommentary(n.id, n.text);
+    };
     const readLine = (line) => {
       if (!line) return;
       let event;
@@ -2149,12 +2184,51 @@ class Providers {
         return;
       }
       // v0.9.25: the "Görsel oluşturuluyor" card opens as soon as a picture is being made
+      // v1.2.0: stream Antigravity step_update tool/subagent steps AND inline commentary live
       if (provider === 'gemini') {
         if (event.event === 'result') lastResult = event.result;
+        if (event.step_update) event = normalizeAgyEvent(event);
+        const agyNote = extractAgyCommentary(event);
+        if (agyNote) {
+          const acc = appendAgyDelta(agyTextByStep.get(agyNote.stepIndex) || '', agyNote.delta);
+          agyTextByStep.set(agyNote.stepIndex, acc);
+          if (pendingNote && pendingNote.stepIndex !== agyNote.stepIndex && acc.trim()) flushPendingNote();
+          if (acc.trim()) pendingNote = { stepIndex: agyNote.stepIndex, id: `${id}-agy-note-${agyNote.stepIndex}`, text: acc };
+          if (!event.step_update.tool_name) return;
+        }
         const step = event.step_update?.step_index;
         if (drawing.agyDrawingStarts(event) && event.step_update?.state !== 'DONE' && !agySteps.has(step)) {
+          flushPendingNote();
           agySteps.add(step);
           drawStart();
+        }
+        // Some CLI updates only carry the step index and state after the tool starts.
+        const u = event.step_update;
+        const pending = started.get(id + '-agy-' + step);
+        if (u && pending && !u.tool_name && !u.step_type) u.step_type = 'tool';
+        const items = agyItems(event, { turnId: id, cwd: plan.cwd });
+        if (items.length) flushPendingNote();
+        for (const { method, item } of items) {
+          reportStep(item);
+          const known = started.get(item.id);
+          if (known && !u.tool_name && u.step_type === 'tool') {
+            const status = item.status;
+            Object.assign(item, known, { status });
+          }
+          if (method === 'item/started') {
+            const merged = mergeAgyItem(known, item);
+            if (!known) {
+              started.set(item.id, merged);
+              emit('item/started', { item: merged });
+            } else if (JSON.stringify(merged) !== JSON.stringify(known)) {
+              started.set(item.id, merged);
+              emit('item/started', { item: merged });
+            }
+          } else {
+            const finalItem = known ? { ...mergeAgyItem(known, item), status: item.status } : item;
+            started.delete(item.id);
+            emit('item/completed', { item: finalItem });
+          }
         }
         return;
       }
@@ -2162,12 +2236,30 @@ class Providers {
       // v1.1.8: only what the model says. The file it writes or the command it runs may hold the tag too.
       if (event.type === 'assistant' && Array.isArray(event.message?.content))
         for (const part of event.message.content) if (part?.type === 'text') drawSpoken(part.text);
+      const claudeNote = extractClaudeCommentary(event);
+      if (claudeNote) {
+        if (claudeNote.text) {
+          const previous = pendingNote?.text || '';
+          const text = !previous || claudeNote.text.startsWith(previous) ? claudeNote.text
+            : previous.endsWith(claudeNote.text) ? previous : previous + '\n\n' + claudeNote.text;
+          pendingNote = { id: id + '-claude-note-' + (++noteSeq), text };
+        }
+        if (claudeNote.hasTools) flushPendingNote();
+      }
       for (const { method, item } of claudeItems(event)) {
-        if (method === 'item/started') started.set(item.id, item);
+        if (method === 'item/started') {
+          flushPendingNote();
+          reportStep(item);
+          started.set(item.id, item);
+        }
         const known = started.get(item.id);
         if (method === 'item/completed' && known) {
           started.delete(item.id);
-          emit(method, { item: { ...known, status: item.status } });
+          const extra = {};
+          if (known.type === 'commandExecution' && item.aggregatedOutput) extra.aggregatedOutput = item.aggregatedOutput;
+          else if (item.result) extra.result = item.result;
+          if (item.error) extra.error = item.error;
+          emit(method, { item: { ...known, ...extra, status: item.status } });
         } else emit(method, { item });
       }
     };

@@ -1,8 +1,15 @@
-# ProjectCharles — Yama notları
+# ProjectCharles — Release notes
 
-Charles’ın ilk masaüstü sürümünden bu yana eklenen özellikler, değişen davranışlar ve giderilen sorunlar. En yeni sürüm en üstte.
+This changelog lists new features, changes and fixes since the first desktop release, with the latest version first.
 
-**Sürüm numaraları:** İlk geliştirme döneminde v1, v2 ve v3 adları kullanıldı. v3.2.2’den sonra proje beta olduğu için numaralar **v0.4 Beta**’dan yeniden başladı; bu bir geri dönüş değil, yalnızca numaralandırma değişikliği. Beta 0.x sürümleriyle sürdü ve v1.0 ile bitti.
+**Version history**
+
+Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta** to reflect its beta status. The beta series continued through v0.x and ended with the stable v1.0 release.
+
+## v1.2.0 Stable — December 19, 2026
+
+- **Local dictation** starts loading Whisper Small when you turn on the microphone. On GPUs that support Vulkan, Charles keeps the model ready for 45 seconds after each use. If the GPU is unavailable, dictation falls back to the CPU.
+- **Claude and Antigravity** now show progress updates alongside each step. When a provider skips an explanation, Charles briefly describes what the tool is doing.
 
 ## v1.1.9 Stable — December 19, 2026
 

@@ -25,9 +25,9 @@ async function download(url, destination, hash) {
     unpack = path.join(cache, 'unpacked'),
     dest = path.join(root, 'tools/whisper');
   await download(
-    'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip',
+    'https://github.com/lemonade-sdk/whisper.cpp-rocm/releases/download/v1.8.4/whisper-v1.8.4-windows-vulkan-x64.zip',
     zip,
-    '49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a',
+    'e0d20a0f92e31b98adc0faf71172efc810b701e6391a9d858ca045bff26f77cd',
   );
   execFileSync(
     path.join(
@@ -46,13 +46,15 @@ async function download(url, destination, hash) {
     },
   );
   fs.mkdirSync(dest, { recursive: true });
-  for (const name of fs.readdirSync(path.join(unpack, 'Release')))
+  const srcDir = fs.existsSync(path.join(unpack, 'Release')) ? path.join(unpack, 'Release') : unpack;
+  for (const name of fs.readdirSync(srcDir))
     if (
       (name.startsWith('ggml') && name.endsWith('.dll')) ||
       name === 'whisper.dll' ||
-      name === 'whisper-cli.exe'
+      name === 'whisper-cli.exe' ||
+      name === 'whisper-server.exe'
     )
-      fs.copyFileSync(path.join(unpack, 'Release', name), path.join(dest, name));
+      fs.copyFileSync(path.join(srcDir, name), path.join(dest, name));
   await download(
     'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin?download=true',
     path.join(root, 'models/ggml-small.bin'),

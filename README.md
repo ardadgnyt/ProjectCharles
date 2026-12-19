@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.1.9-stable" aria-label="v1.1.9 Stable" title="v1.1.9 Stable"><img alt="v1.1.9 Stable" src="https://img.shields.io/badge/version-v1.1.9%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.0-stable" aria-label="v1.2.0 Stable" title="v1.2.0 Stable"><img alt="v1.2.0 Stable" src="https://img.shields.io/badge/version-v1.2.0%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -28,10 +28,10 @@
 
 **Windows 10 or 11, 64-bit** · About 3 GB free · No administrator rights required
 
-| Windows · v1.1.9 | Size | Verify |
+| Windows · v1.2.0 | Size | Verify |
 | --- | ---: | --- |
-| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/CharlesSetup.exe)** | 1.37 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/CharlesSetup.exe.sha256) |
-| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/charles-update-1.1.9.zip) | 74.5 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.1.9-stable/charles-update-1.1.9.zip.sha256) |
+| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.0-stable/CharlesSetup.exe)** | 1.39 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.0-stable/CharlesSetup.exe.sha256) |
+| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.0-stable/charles-update-1.2.0.zip) | 98.1 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.0-stable/charles-update-1.2.0.zip.sha256) |
 
 For a first install, download **CharlesSetup.exe**. The installer is unsigned. Check its SHA-256 before opening it. A [local Kaspersky scan](docs/SCAN-v1.1.9.md) on 19 December 2026 found **0 detections** in both packages.
 

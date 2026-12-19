@@ -350,6 +350,39 @@ function cursorPictureConfig(folder, node, hook, readable = [], { allowSubagents
   };
 }
 
+const IMAGE_FILE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+
+function stripDrawingTags(text) {
+  return String(text || '')
+    .replace(/<charles-drawing>[\s\S]*?<\/charles-drawing>/gi, '')
+    .trim();
+}
+
+function toolResultText(content) {
+  if (typeof content === 'string') return content.slice(0, 8000);
+  if (Array.isArray(content)) {
+    return content
+      .map((c) => (typeof c === 'string' ? c : typeof c?.text === 'string' ? c.text : ''))
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, 8000);
+  }
+  return '';
+}
+
+/** Extracts intermediate spoken text from a Claude stream-json assistant event. */
+function extractClaudeCommentary(event) {
+  const content = event?.message?.content;
+  if (event?.type !== 'assistant' || !Array.isArray(content)) return null;
+  const text = content
+    .filter((p) => p?.type === 'text')
+    .map((p) => stripDrawingTags(p.text))
+    .filter(Boolean)
+    .join('\n\n');
+  const hasTools = content.some((p) => p?.type === 'tool_use');
+  return { text, hasTools, messageId: String(event?.message?.id || '') };
+}
+
 // Claude Code stream-json → Charles/Codex style item events (for the activity list and
 // Slime's work animations). Returns [{ method, item }] for one parsed line.
 function claudeItems(event) {
@@ -370,6 +403,8 @@ function claudeItems(event) {
         };
       else if (/^(WebSearch|WebFetch)$/.test(name))
         item = { type: 'webSearch', query: String(input.query || input.url || '') };
+      else if (name === 'Read' && IMAGE_FILE_RE.test(String(input.file_path || '')))
+        item = { type: 'imageView', path: String(input.file_path) };
       else if (/^mcp__charles_subagents__/.test(name)) {
         const bare = name.replace(/^mcp__charles_subagents__/, '');
         const isSub = bare === 'run_subagents' || bare === 'list_subagent_providers';
@@ -398,21 +433,225 @@ function claudeItems(event) {
     }
   if (event?.type === 'user' && Array.isArray(content))
     for (const part of content)
-      if (part?.type === 'tool_result')
-        out.push({
-          method: 'item/completed',
-          item: {
-            id: part.tool_use_id,
-            type: 'mcpToolCall',
-            status: part.is_error ? 'failed' : 'completed',
-          },
-        });
+      if (part?.type === 'tool_result') {
+        const output = toolResultText(part.content);
+        const closed = {
+          id: part.tool_use_id,
+          type: 'mcpToolCall',
+          status: part.is_error ? 'failed' : 'completed',
+        };
+        if (output) {
+          closed.aggregatedOutput = output;
+          closed.result = output.slice(0, 2000);
+        }
+        if (part.is_error && output) closed.error = { message: output.slice(0, 400) };
+        out.push({ method: 'item/completed', item: closed });
+      }
   return out;
 }
 
+// Antigravity (agy.exe) stream-json step_update → Charles/Codex style item events
+// (for live activity steps, workspace side-panel tabs, and Slime animations).
+function activityNote(kind, prompt) {
+  const en = /Response language: (?!Turkish)/.test(prompt || '');
+  const lines = {
+    commandExecution: ['Komutu çalıştırıp çıktısını kontrol ediyorum.', 'Running the command and checking its output.'],
+    fileChange: ['Dosyada değişiklik yapıyorum.', 'Editing the file.'],
+    read_file: ['İlgili dosyaları inceliyorum.', 'Reviewing the relevant files.'],
+    webSearch: ['Web kaynaklarını kontrol ediyorum.', 'Checking web sources.'],
+    imageView: ['Görseli inceliyorum.', 'Reviewing the image.'],
+    subagents: ['Alt ajan işlemini takip ediyorum.', 'Checking the subagent task.'],
+  };
+  return (Object.hasOwn(lines, kind) ? lines[kind] : ['Araç çağrısını takip ediyorum.', 'Checking tool activity.'])[en ? 1 : 0];
+}
+
+function normalizeAgyEvent(event) {
+  const u = event.step_update;
+  const info = u.tool_info || {};
+  let parameters = info.parameters ?? info.args ?? u.parameters;
+  if (typeof parameters === 'string') {
+    try { parameters = JSON.parse(parameters); } catch { parameters = {}; }
+  }
+  const step_type = String(u.step_type || '').toLowerCase();
+  const tool_name = u.tool_name || info.name || info.tool_name ||
+    (/^(run_command|read_file|view_file|search_web|write_to_file|replace_file_content)$/.test(step_type) ? step_type : '');
+  const state = String(u.state || '').toUpperCase();
+  return { ...event, step_update: {
+    ...u, step_type, tool_name, step_index: u.step_index ?? u.index ?? u.step_id ?? info.id,
+    state: /^(COMPLETE|COMPLETED|SUCCESS)$/.test(state) ? 'DONE' : /^(FAILED|CANCELLED)$/.test(state) ? 'ERROR' : state,
+    tool_info: { ...info, parameters },
+  } };
+}
+
+function appendAgyDelta(prev, delta) {
+  const a = String(prev || '');
+  const b = String(delta || '');
+  if (!b) return a;
+  if (!a) return b;
+  if (b.startsWith(a)) return b;
+  if (a.endsWith(b)) return a;
+  return a + b;
+}
+
+/** Extracts intermediate agent_response commentary from an Antigravity step_update event. */
+function extractAgyCommentary(event) {
+  if (event?.event !== 'step_update') return null;
+  const u = event.step_update;
+  if (!u || typeof u !== 'object') return null;
+  if (!/^(agent_response|commentary|assistant_message)$/i.test(u.step_type || '') && !u.commentary) return null;
+  const delta = String(u.commentary || u.text_delta || u.text || u.response || '');
+  return {
+    stepIndex: u.step_index ?? u.index ?? 0,
+    delta,
+    state: String(u.state || '').toUpperCase(),
+  };
+}
+
+const AGY_SKIP_TYPES = new Set([
+  'agent_response', 'commentary', 'assistant_message', 'thought', 'thinking', 'reasoning',
+  'finish',
+  'checkpoint',
+  'system_message',
+]);
+
+function mergeAgyItem(prev, next) {
+  if (!prev) return next;
+  const merged = { ...prev, ...next };
+  if (prev.command && (!next.command || next.command === next.tool)) merged.command = prev.command;
+  if (Array.isArray(prev.changes) && prev.changes.length && (!Array.isArray(next.changes) || !next.changes.length))
+    merged.changes = prev.changes;
+  if (prev.query && !next.query) merged.query = prev.query;
+  if (prev.cwd && !next.cwd) merged.cwd = prev.cwd;
+  if (prev.aggregatedOutput && !next.aggregatedOutput) merged.aggregatedOutput = prev.aggregatedOutput;
+  if (prev.result && !next.result) merged.result = prev.result;
+  if (prev.error && !next.error) merged.error = prev.error;
+  return merged;
+}
+
+function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
+  if (event?.event !== 'step_update') return [];
+  const u = event.step_update;
+  if (!u || typeof u !== 'object') return [];
+  const stepType = String(u.step_type || '').toLowerCase();
+  const info = u.tool_info && typeof u.tool_info === 'object' ? u.tool_info : {};
+  const params = info.parameters && typeof info.parameters === 'object' ? info.parameters : {};
+  const toolName = String(u.tool_name || info.name || '').trim();
+  if (AGY_SKIP_TYPES.has(stepType)) return [];
+  if (!toolName && !['tool', 'tool_call', 'subagent'].includes(stepType)) return [];
+  if (require('./provider-drawing.cjs').agyDrawingStarts(event) || /^generate_image$/i.test(toolName))
+    return [];
+
+  const stepIdx = u.step_index ?? u.index;
+  const id = `${turnId}-agy-${stepIdx !== undefined && stepIdx !== null ? stepIdx : 'x'}`;
+  const state = String(u.state || '').toUpperCase();
+  const done = state === 'DONE' || state === 'ERROR';
+  const status = state === 'ERROR' ? 'failed' : state === 'DONE' ? 'completed' : 'inProgress';
+  const method = done ? 'item/completed' : 'item/started';
+  let item;
+
+  if (/^(run_command|shell_exec|command_status|send_command_input|read_terminal)$/i.test(toolName)) {
+    item = {
+      type: 'commandExecution',
+      command: String(
+        params.CommandLine || params.command || params.Command || params.Input || toolName,
+      ).slice(0, 500),
+      cwd: String(params.Cwd || params.cwd || cwd || ''),
+    };
+    if (info.output) item.aggregatedOutput = String(info.output).slice(0, 8000);
+  } else if (
+    /^(write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file|notebook_edit|file_change|code_action)$/i.test(
+      toolName,
+    )
+  ) {
+    const filePath = String(
+      params.TargetFile || params.Path || params.NotebookPath || params.file_path || '',
+    );
+    item = {
+      type: 'fileChange',
+      changes: filePath ? [{ path: filePath }] : [],
+    };
+  } else if (/^(search_web|read_url_content|web_search|web_fetch)$/i.test(toolName)) {
+    item = {
+      type: 'webSearch',
+      query: String(params.query || params.Query || params.Url || params.url || '').slice(0, 300),
+    };
+  } else if (
+    stepType === 'subagent' ||
+    /^(invoke_subagent|run_subagents|list_subagent_providers)$/i.test(toolName) ||
+    /^mcp__charles_subagents__(run_subagents|list_subagent_providers)$/i.test(toolName)
+  ) {
+    const firstSub = Array.isArray(u.subagent_info?.subagents) ? u.subagent_info.subagents[0] : null;
+    const role = firstSub?.role || params.Role || params.role || firstSub?.type_name || params.TypeName || params.Type || '';
+    const isList = /list_subagent_providers/i.test(toolName);
+    item = {
+      type: 'mcpToolCall',
+      tool: 'subagents',
+      command: isList
+        ? 'Bağlı alt ajanlar kontrol ediliyor'
+        : role
+          ? `Alt ajan: ${String(role).slice(0, 120)}`
+          : 'Alt ajan çalıştırılıyor',
+    };
+  } else if (/^mcp__charles_subagents__/i.test(toolName)) {
+    const bare = toolName.replace(/^mcp__charles_subagents__/i, '');
+    item = {
+      type: 'mcpToolCall',
+      tool: bare,
+      command: require('./extensions/tool-hub.cjs').activityLabel(bare, params),
+    };
+  } else if (
+    /^(view_file|read_file|view_file_outline|view_code_item|list_dir|list_directory|grep_search|code_search|find_by_name|find|glob|grep)$/i.test(
+      toolName,
+    )
+  ) {
+    const target = String(
+      params.AbsolutePath || params.file_path || params.path ||
+        params.Path ||
+        params.DirectoryPath ||
+        [params.SearchPath || params.SearchDirectory, params.Query || params.Pattern]
+          .filter(Boolean)
+          .join(' · ') ||
+        toolName,
+    ).slice(0, 300);
+    if (/^(view_file|read_file)$/i.test(toolName) && IMAGE_FILE_RE.test(target))
+      item = { type: 'imageView', path: target };
+    else item = { type: 'mcpToolCall', tool: 'read_file', command: target };
+  } else {
+    const summary = String(
+      params.Path ||
+        params.AbsolutePath ||
+        params.TargetFile ||
+        params.Url ||
+        params.Query ||
+        params.query ||
+        params.CommandLine ||
+        toolName,
+    ).slice(0, 300);
+    item = {
+      type: 'mcpToolCall',
+      tool: toolName.replace(/^mcp__[^_]+__/i, '') || 'tool',
+      command: summary,
+    };
+  }
+
+  if (state === 'ERROR' && info.error?.short_error)
+    item.error = { message: String(info.error.short_error).slice(0, 400) };
+  if (done && item.type === 'mcpToolCall' && info.output)
+    item.result = String(info.output).slice(0, 2000);
+
+  return [{ method, item: { id, status, ...item } }];
+}
+
 module.exports = {
+  normalizeAgyEvent,
+  activityNote,
   launchPlan,
   claudeItems,
+  extractClaudeCommentary,
+  agyItems,
+  extractAgyCommentary,
+  appendAgyDelta,
+  mergeAgyItem,
   geminiSettings,
   cursorPictureConfig,
   cursorOpenConfig,

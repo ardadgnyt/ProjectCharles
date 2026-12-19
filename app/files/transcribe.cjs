@@ -69,13 +69,19 @@ async function transcribe(file, { root, ffmpeg, language = 'auto', signal, progr
     const out = path.join(work, 'yazi');
     const lang = LANGS.includes(language) ? language : 'auto';
     const threads = String(Math.max(2, Math.min(8, os.cpus().length - 1)));
-    await proc(exe, ['-m', model, '-f', wav, '-l', lang, '-t', threads, '-otxt', '-osrt', '-ovtt', '-of', out, '-pp'], {
-      signal,
-      onLine: (line) => {
-        const m = /progress\s*=\s*(\d+)%/.exec(line);
-        if (m) progress(0.08 + (+m[1] / 100) * 0.9);
-      },
-    });
+    const args = ['-m', model, '-f', wav, '-l', lang, '-t', threads, '-otxt', '-osrt', '-ovtt', '-of', out, '-pp'];
+    const onLine = (line) => {
+      const m = /progress\s*=\s*(\d+)%/.exec(line);
+      if (m) progress(0.08 + (+m[1] / 100) * 0.9);
+    };
+    const forceCpu = process.env.CHARLES_WHISPER_CPU === '1';
+    try {
+      await proc(exe, forceCpu ? [...args, '-ng'] : args, { signal, onLine });
+    } catch (e) {
+      if (e.cancelled || forceCpu) throw e;
+      // v1.2.0: GPU failed on this machine -> retry transparently on CPU (-ng)
+      await proc(exe, [...args, '-ng'], { signal, onLine });
+    }
     const read = (ext) => (fs.existsSync(out + '.' + ext) ? fs.readFileSync(out + '.' + ext, 'utf8') : '');
     // Whisper writes CRLF; one kind of line ending in the text file (Windows: CRLF)
     const result = { txt: read('txt').trim().replace(/\r?\n/g, '\r\n') + '\r\n', srt: read('srt'), vtt: read('vtt') };

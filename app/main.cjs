@@ -2032,7 +2032,11 @@ else {
         // v0.7.1: Ayarlar → Hesap → reset (or setup\Reset-Charles.cmd); files go to a backup
         require('./core/reset.cjs').apply(app.getPath('userData'));
       }
-      voice = new Voice(root, app.getPath('userData'));
+      require('./voice/voice.cjs').migrateWhisperTools(root);
+      voice = new Voice(root, app.getPath('userData'), false, {
+        language: () => v2?.data?.language || 'tr',
+        lowMemory: () => Boolean(extras?.prefs?.lowMemory),
+      });
       wakeVoice = new Voice(root, app.getPath('userData'), true);
       // v0.6.2: the welcome tour runs on a fresh install only. A profile that already has a
       // history (an update) is marked as onboarded without showing it.
@@ -3168,6 +3172,7 @@ else {
         if (!voice.available()) throw Error('Yerel ses modeli bulunamadı.');
         if (voice.job) throw Error('Önce ses işlemini durdur.');
         voiceHeld = true;
+        voice.prewarm();
         micArmedUntil = Date.now() + 15000;
         clearTimeout(blurTimer);
         return true;
@@ -3308,6 +3313,9 @@ else {
             } catch {}
             try {
               voice.stop();
+            } catch {}
+            try {
+              require('./voice/voice.cjs').shutdownServers();
             } catch {}
           }
         }
@@ -3684,7 +3692,10 @@ else {
       };
       dictation = new (require('./voice/dictation.cjs').Dictation)({
         dir: app.getPath('userData'),
-        voice: new Voice(root, app.getPath('userData')),
+        voice: new Voice(root, app.getPath('userData'), false, {
+          language: () => v2?.data?.language || 'tr',
+          lowMemory: () => Boolean(extras?.prefs?.lowMemory),
+        }),
         send: (channel, value) => {
           if (win && !win.isDestroyed()) win.webContents.send(channel, value);
         },
@@ -3692,6 +3703,7 @@ else {
           blocked: micBlocked,
           arm: () => {
             if (voiceHeld || liveRoom) return false;
+            dictation?.voice?.prewarm?.();
             micArmedUntil = Date.now() + 15000;
             return true;
           },
@@ -5069,6 +5081,9 @@ else {
             try {
               voice.stop();
             } catch {}
+            try {
+              require('./voice/voice.cjs').shutdownServers();
+            } catch {}
           },
           micOff: () => micBlocked(),
           emote: (name) => win.webContents.send('module-emote', name),
@@ -5777,6 +5792,7 @@ else {
           liveVoice.stop('Bilgisayar kilitlendi veya uykuya geçti; mikrofon kapatıldı.');
           voice.stop();
           wakeVoice.stop();
+          try { require('./voice/voice.cjs').shutdownServers(); } catch {}
           wakeAllowed = false;
           voiceHeld = false;
           micArmedUntil = 0;
@@ -5839,6 +5855,7 @@ else {
     voice?.stop();
     liveVoice?.stop();
     wakeVoice?.stop();
+    try { require('./voice/voice.cjs').shutdownServers(); } catch {}
     desktop.stop();
     require('./system/helper-hub.cjs').hub().stop();
     agent?.stop();

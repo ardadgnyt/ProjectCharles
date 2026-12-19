@@ -1,8 +1,13 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.1.9 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.2.0 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.2.0
+
+- **Faster local Whisper on GPU:** Local dictation now uses Vulkan GPU acceleration when available with automatic CPU fallback and low idle RAM usage, while keeping Turkish accuracy intact.
+- **Claude and Antigravity live steps** show intermediate messages alongside tool activity. If a tool runs silently, Charles adds a brief description of the activity.
 
 ## New in 1.1.9
 
