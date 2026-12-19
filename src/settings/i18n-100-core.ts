@@ -61,10 +61,6 @@ export const english100Core: Record<string, string> = {
   '{n} bildirim daha': '{n} more notifications',
   // perf2 (P10, Settings → Performance): German, French, Spanish, Chinese in .qa/h100/lang-perf2.json
   'Bellek kullanımı': 'Memory use',
-  "Yerel ses modellerini bellekte daha kısa süre tutar. GPU tercihini değiştirmez.": "Keeps local speech models in memory for less time without changing the GPU preference.",
-  "İşlem yükü": "Processing load",
-  "Düşük kullanım modu": "Low usage mode",
-  "Arka plan kontrollerini ve animasyonları yavaşlatır. Hey Charles, dikte ve ses dosyalarını yazıya dökme yalnızca CPU kullanır. Kapalıyken uygun GPU kullanılır.": "Slows background checks and animations. Hey Charles, dictation and audio transcription use only the CPU. When off, they use a compatible GPU if available.",
   'Düşük bellek modu': 'Low memory mode',
   'Grafik hızlandırmayı kapatır; Charles daha az bellek kullanır, hareketli animasyonlarda işlemciyi biraz daha çok kullanır. Charles yeniden başlatılınca geçerli olur.':
     'Turns graphics acceleration off: Charles uses less memory and a little more processor time during animations. Takes effect when Charles restarts.',

@@ -16,7 +16,7 @@ const { zipSync } = require('fflate');
 const ROOT = path.resolve(__dirname, '..');
 const BASE = ['Charles.exe', 'src', 'test', 'docs', 'DEVELOPMENT.md', 'LICENSE-ASSETS.md', 'app', 'dist', 'public', 'package.json', 'package-lock.json', 'LICENSE', 'README.md', 'CHANGELOG.md', 'setup', 'scripts', 'Start-Charles.cmd', 'licenses', 'THIRD-PARTY-NOTICES.md'];
 // never shipped, wherever they are
-const SKIP = /(^|\/)(\.git|node_modules|_update|_setup|dist-setup|_to_delete|__pycache__|graphify-out|history-images|\.qa|probe\.exe|ExplorerMenu\.lib|\.DS_Store|Thumbs\.db)(\/|$)|(^|\/)(\.env(\..*)?|Charles-creator\.json|charles-install\.json|charles-manifest\.json|personal\.json|companion\.json|charles-history\.(json|sqlite)[^/]*|preferences\.json|subagents\.json(\.bak|\.tmp(-a)?)?|[^/]*\.enc\.json|[^/]*\.key|[^/]*\.pem|[^/]*\.log)$/i;
+const SKIP = /(^|\/)(\.git|node_modules|releases|whisper-tools|_update|_setup|dist-setup|_to_delete|__pycache__|graphify-out|history-images|\.qa|probe\.exe|ExplorerMenu\.lib|\.DS_Store|Thumbs\.db)(\/|$)|(^|\/)(\.env(\..*)?|Charles-creator\.json|charles-install\.json|charles-manifest\.json|personal\.json|companion\.json|charles-history\.(json|sqlite)[^/]*|preferences\.json|subagents\.json(\.bak|\.tmp(-a)?)?|[^/]*\.enc\.json|[^/]*\.key|[^/]*\.pem|[^/]*\.log)$/i;
 
 function collect(rel, out) {
   const abs = path.join(ROOT, rel);
@@ -25,7 +25,7 @@ function collect(rel, out) {
   if (st.isSymbolicLink()) return;
   const name = rel.split(path.sep).join('/');
   if (/^(tools|node_modules)\//.test(name) && /\.(old|bak|download)$/i.test(name)) return;
-  if (/^(modules-bundled|modules\/download|tools\/download)(\/|$)/i.test(name)) return;
+  if (/^(release|modules-bundled|modules\/download|tools\/download|tools\/whisper|tools\/voice-setup)(\/|$)/i.test(name)) return;
   if (SKIP.test(name) || ['docs/GITHUB.md', 'docs/VERIFICATION-v0.4.4.md'].includes(name)) return;
   if (st.isDirectory()) for (const f of fs.readdirSync(abs).sort()) collect(path.join(rel, f), out);
   else out.set(name, fs.readFileSync(abs));
@@ -79,17 +79,14 @@ function pack({ outDir = path.join(ROOT, 'release'), extra = [] } = {}) {
       if (fs.statSync(abs).isFile() && /^(yt-dlp\.exe|ffmpeg\.exe|versions\.json)$/i.test(f)) files.set('download-tools/' + f, fs.readFileSync(abs));
     }
   else if (process.env.CHARLES_RELEASE_NEEDS_TOOLS === '1') throw Error('tools/download (yt-dlp.exe, ffmpeg.exe) missing.');
-  // v1.2.0: Vulkan GPU Whisper runtime + warm whisper-server.exe travel as whisper-tools/
-  // so in-place updaters swap only tools/whisper without touching models/ or other tools/.
-  const whisperDir = path.join(ROOT, 'tools', 'whisper');
-  if (fs.existsSync(path.join(whisperDir, 'whisper-cli.exe')))
-    for (const f of fs.readdirSync(whisperDir).sort()) {
-      const abs = path.join(whisperDir, f);
-      if (fs.statSync(abs).isFile() && (/^ggml.*\.dll$/i.test(f) || /^(whisper\.dll|whisper-cli\.exe|whisper-server\.exe)$/i.test(f)))
-        files.set('whisper-tools/' + f, fs.readFileSync(abs));
-    }
-  if (!files.has('app/voice/whisper-cpu/whisper-cli.exe') || !files.has('whisper-tools/whisper-server.exe'))
-    throw Error('Whisper CPU/GPU çalışma ortamı eksik. Önce npm run setup:voice çalıştır.');
+  const voice = 'app/voice/whisper-cpu/';
+  for (const f of ['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu-x64.dll']) {
+    if (!files.has(voice + f)) throw Error('Missing CPU speech runtime: ' + f + '. Run npm run setup:voice.');
+  }
+  for (const f of files.keys()) {
+    if (f.startsWith(voice) && !/^(whisper-cli\.exe|whisper\.dll|ggml(?:-base|-cpu-[a-z0-9]+)?\.dll)$/i.test(f.slice(voice.length)))
+      throw Error('Unexpected file in CPU speech runtime: ' + f);
+  }
   if (!files.has('package.json')) throw Error('package.json missing / package.json yok');
   const entries = {};
   // stored without compression for files that are compressed already, deflate for the rest

@@ -6,6 +6,11 @@ This changelog lists new features, changes and fixes since the first desktop rel
 
 Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta** to reflect its beta status. The beta series continued through v0.x and ended with the stable v1.0 release.
 
+## v1.2.2 Stable — December 20, 2026
+
+- Hey Charles, dictation and file transcription use the CPU-only Whisper build from v1.1.9. Each job releases its model when it finishes. Wake checks run with one thread at lower priority.
+- Settings → Performance retains Low memory mode. Charles now uses the slower pointer polling and voice meter updates by default, so the separate Low usage switch has been removed.
+
 ## v1.2.1 Stable — December 20, 2026
 
 - GPT receives PDF text in chat even without file tools. Charles processes every page, using local OCR or page images for scans and mixed documents.

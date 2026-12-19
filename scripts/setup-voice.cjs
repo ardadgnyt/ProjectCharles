@@ -1,8 +1,7 @@
 // Pinned upstream downloads; no API keys, services or registry changes.
 const fs = require('node:fs'),
   path = require('node:path'),
-  crypto = require('node:crypto'),
-  { execFileSync } = require('node:child_process');
+  crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 async function download(url, destination, hash) {
   if (
@@ -21,8 +20,7 @@ async function download(url, destination, hash) {
   const cache = path.join(root, 'tools', 'voice-setup');
   fs.mkdirSync(cache, { recursive: true });
   fs.mkdirSync(path.join(root, 'models'), { recursive: true });
-  // The Vulkan CLI enumerates adapters even with -ng. Keep the CPU binaries
-  // isolated from the GPU DLLs and inside app/ so an update carries them too.
+  // The CPU runtime travels in app/ so older updaters install it with the rest of Charles.
   const cpuZip = path.join(cache, 'wake-cpu.zip');
   await download(
     'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip',
@@ -42,40 +40,6 @@ async function download(url, destination, hash) {
     'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21',
   );
   if (process.argv.includes('--wake-only')) return;
-  const zip = path.join(cache, 'whisper.zip'),
-    unpack = path.join(cache, 'unpacked'),
-    dest = path.join(root, 'tools/whisper');
-  await download(
-    'https://github.com/lemonade-sdk/whisper.cpp-rocm/releases/download/v1.8.4/whisper-v1.8.4-windows-vulkan-x64.zip',
-    zip,
-    'e0d20a0f92e31b98adc0faf71172efc810b701e6391a9d858ca045bff26f77cd',
-  );
-  execFileSync(
-    path.join(
-      process.env.SystemRoot || 'C:\\Windows',
-      'System32/WindowsPowerShell/v1.0/powershell.exe',
-    ),
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      'Expand-Archive -LiteralPath $env:CHARLES_VOICE_ZIP -DestinationPath $env:CHARLES_VOICE_UNPACK -Force',
-    ],
-    {
-      windowsHide: true,
-      env: { ...process.env, CHARLES_VOICE_ZIP: zip, CHARLES_VOICE_UNPACK: unpack },
-    },
-  );
-  fs.mkdirSync(dest, { recursive: true });
-  const srcDir = fs.existsSync(path.join(unpack, 'Release')) ? path.join(unpack, 'Release') : unpack;
-  for (const name of fs.readdirSync(srcDir))
-    if (
-      (name.startsWith('ggml') && name.endsWith('.dll')) ||
-      name === 'whisper.dll' ||
-      name === 'whisper-cli.exe' ||
-      name === 'whisper-server.exe'
-    )
-      fs.copyFileSync(path.join(srcDir, name), path.join(dest, name));
   await download(
     'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin?download=true',
     path.join(root, 'models/ggml-small.bin'),

@@ -354,7 +354,6 @@ class Extras {
         return prepareAudioInput(a, {
           root: this.root || path.resolve(__dirname, '..', '..'),
           userData: this.directory,
-          cpuOnly: this.cpuOnly,
           ffmpeg: this.ffmpeg || options.ffmpeg || null,
           language: options.language || 'auto',
           signal: options.signal || null,

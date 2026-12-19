@@ -77,7 +77,7 @@ the choices the sheet draws, is in `files/convert-ops.cjs`; the work itself is i
 | `charles-helper.exe --ocr` | Text recognition through `Windows.Media.Ocr`, with the languages installed in Windows |
 | `files/office-com.cjs` | Word, Excel and PowerPoint over COM in a hidden PowerShell: read-only, macros off, the job in an environment variable, only its own instance closed |
 | FFmpeg (`tools/download`) | Sound, video, GIF, WebP and AVIF |
-| Whisper (`tools/whisper`) | Speech to text and subtitles (`files/transcribe.cjs`) |
+| CPU Whisper (`app/voice/whisper-cpu`) | Speech to text and subtitles (`files/transcribe.cjs`) |
 | `tar.exe` (Windows) | ZIP, 7z, TAR, TAR.GZ, TAR.XZ and RAR (`files/archive.cjs`, every entry checked before extraction) |
 | Charles' own code | XLSX/ODS/CSV (`sheets.cjs`), ODT/RTF/EPUB (`docs.cjs`), PPTX writing, searchable PDF, SVG tracing, HTML rendering in a hidden window (`convert-host.cjs`); ZIP, TAR and TAR.GZ reading and writing when a name or path is outside what `tar.exe` can hold (`archive.cjs`) |
 

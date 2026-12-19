@@ -2254,10 +2254,6 @@ export const chinese: Record<string, string> = {
   "With your GitHub account": "使用你的 GitHub 账户",
   "When the tour ends, I’ll open the {a} card in Settings.": "导览结束后，我会在设置中打开 {a} 卡片。",
   "Memory use": "内存使用",
-  "Keeps local speech models in memory for less time without changing the GPU preference.": "缩短本地语音模型在内存中的驻留时间，不改变 GPU 偏好。",
-  "Processing load": "处理负载",
-  "Low usage mode": "低占用模式",
-  "Slows background checks and animations. Hey Charles, dictation and audio transcription use only the CPU. When off, they use a compatible GPU if available.": "降低后台检查和动画的频率。Hey Charles、听写和音频转写仅使用 CPU。关闭时优先使用兼容的 GPU。",
   "Low memory mode": "低内存模式",
   "Turns graphics acceleration off: Charles uses less memory and a little more processor time during animations. Takes effect when Charles restarts.": "关闭图形加速：Charles 占用更少内存，但动画时会多用一些处理器。重启 Charles 后生效。",
   // v1.0.0

@@ -2059,14 +2059,10 @@ else {
         // v0.7.1: Ayarlar → Hesap → reset (or setup\Reset-Charles.cmd); files go to a backup
         require('./core/reset.cjs').apply(app.getPath('userData'));
       }
-      require('./voice/voice.cjs').migrateWhisperTools(root);
-      const cpuOnly = () => v2?.data?.lowUsage === true;
-      const voiceOptions = { lowMemory: () => v2?.data?.lowMemory === true, cpuOnly };
       voice = new Voice(root, app.getPath('userData'), false, {
         language: () => v2?.data?.language || 'tr',
-        ...voiceOptions,
       });
-      wakeVoice = new Voice(root, app.getPath('userData'), true, voiceOptions);
+      wakeVoice = new Voice(root, app.getPath('userData'), true);
       // v0.6.2: the welcome tour runs on a fresh install only. A profile that already has a
       // history (an update) is marked as onboarded without showing it.
       const freshProfile = !['personal.json', 'charles-history.json', 'charles-history.sqlite'].some((f) =>
@@ -2205,7 +2201,6 @@ else {
         }
       }
       extras = new Extras(app.getPath('userData'), safeStorage);
-      extras.cpuOnly = cpuOnly;
       agent = new Sessions(root, app.getPath('userData'));
       agent.freshStart();
       agent.on('event', eventToUi);
@@ -2729,13 +2724,7 @@ else {
       safeHandler('companion-save', (value) => {
         const oldSide = v2.data.side;
         const oldLanguage = v2.data.language;
-        const wasCpuOnly = cpuOnly();
-        const oldMemory = v2.data.lowMemory;
         v2.update(value);
-        if (wasCpuOnly !== cpuOnly() || oldMemory !== v2.data.lowMemory) {
-          wakeVoice.stop();
-          require('./voice/voice.cjs').shutdownServers();
-        }
         if (v2.data.language !== oldLanguage) {
           moduleHost?.language(v2.data.language || 'tr');
           if (mailBubble?.items.length) void mailBubble.render();
@@ -3205,7 +3194,6 @@ else {
         if (!voice.available()) throw Error('Yerel ses modeli bulunamadı.');
         if (voice.job) throw Error('Önce ses işlemini durdur.');
         voiceHeld = true;
-        voice.prewarm();
         micArmedUntil = Date.now() + 15000;
         clearTimeout(blurTimer);
         return true;
@@ -3354,9 +3342,6 @@ else {
             } catch {}
             try {
               voice.stop();
-            } catch {}
-            try {
-              require('./voice/voice.cjs').shutdownServers();
             } catch {}
           }
         }
@@ -3760,7 +3745,6 @@ else {
         dir: app.getPath('userData'),
         voice: new Voice(root, app.getPath('userData'), false, {
           language: () => v2?.data?.language || 'tr',
-          ...voiceOptions,
         }),
         send: (channel, value) => {
           if (win && !win.isDestroyed()) win.webContents.send(channel, value);
@@ -3769,7 +3753,6 @@ else {
           blocked: micBlocked,
           arm: () => {
             if (voiceHeld || liveRoom) return false;
-            dictation?.voice?.prewarm?.();
             micArmedUntil = Date.now() + 15000;
             return true;
           },
@@ -3989,7 +3972,7 @@ else {
           return file;
         });
       };
-      const getConverter = () => (converter ||= require('./files/convert-host.cjs').createConverter({ electron: require('electron'), appRoot: root, cpuOnly }));
+      const getConverter = () => (converter ||= require('./files/convert-host.cjs').createConverter({ electron: require('electron'), appRoot: root }));
       ipcMain.handle('convert-drop', async (event, paths) => {
         if (event.sender !== win.webContents || !event.senderFrame?.url.startsWith('charles://app/')) throw Error('Geçersiz arayüz.');
         try {
@@ -5153,9 +5136,6 @@ else {
             try {
               voice.stop();
             } catch {}
-            try {
-              require('./voice/voice.cjs').shutdownServers();
-            } catch {}
           },
           micOff: () => micBlocked(),
           emote: (name) => win.webContents.send('module-emote', name),
@@ -5740,8 +5720,7 @@ else {
         petWin.setIgnoreMouseEvents(!over, !over && !liveRoom ? { forward: true } : undefined);
       }
       function watchCursor() {
-        const light = v2?.data.lowUsage;
-        const interval = hidden ? (light ? 220 : 150) : detached || workspace ? (light ? 50 : 33) : (light ? 33 : 16);
+        const interval = hidden ? 220 : detached || workspace ? 50 : 33;
         cursorTimer = setTimeout(watchCursor, petDrag ? 16 : interval);
         if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || rackDragging) return;
         const point = screen.getCursorScreenPoint();
@@ -5866,7 +5845,6 @@ else {
           liveVoice.stop('Bilgisayar kilitlendi veya uykuya geçti; mikrofon kapatıldı.');
           voice.stop();
           wakeVoice.stop();
-          try { require('./voice/voice.cjs').shutdownServers(); } catch {}
           wakeAllowed = false;
           voiceHeld = false;
           micArmedUntil = 0;
@@ -5929,7 +5907,6 @@ else {
     voice?.stop();
     liveVoice?.stop();
     wakeVoice?.stop();
-    try { require('./voice/voice.cjs').shutdownServers(); } catch {}
     desktop.stop();
     require('./system/helper-hub.cjs').hub().stop();
     agent?.stop();

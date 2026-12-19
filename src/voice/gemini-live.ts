@@ -49,7 +49,7 @@ export function geminiLiveUI(api: any, notice: (s: string) => void, busy: () => 
     if (!active) return;
     // The sound card doesn't need a full redraw at 144/240 Hz.
     pulseFrame = requestAnimationFrame(pulse);
-    if (time - lastPulse < (document.body.dataset.lowUsage === 'true' ? 80 : 40)) return;
+    if (time - lastPulse < 80) return;
     lastPulse = time;
     let out = 0;
     if (analyser) {

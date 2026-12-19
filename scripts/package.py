@@ -18,7 +18,7 @@ import sys
 import time
 import zipfile
 
-SKIP_DIRS = {'.git', 'releases', '_to_delete', '_update', '_setup', 'release', 'modules-bundled', '__pycache__', '.qa', '.mimocode', 'alpha-backups', '.codex', '.agents', 'graphify-out', '.claude', 'dist-setup'}
+SKIP_DIRS = {'.git', '_to_delete', '_update', '_setup', 'release', 'modules-bundled', '__pycache__', '.qa', '.mimocode', 'alpha-backups', '.codex', '.agents', 'graphify-out', '.claude', 'dist-setup'}
 # personal / machine-local files never go into an installer
 SKIP_FILES = {
     'Charles.zip',
@@ -112,7 +112,12 @@ def collect(src):
     """The files that go into the payload (paths relative to src, with forward slashes)."""
     files = []
     for root, dirs, names in os.walk(src):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and os.path.relpath(os.path.join(root, d), src).replace(os.sep, '/') not in {'modules/download', 'tools/voice-setup'})
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in SKIP_DIRS and d.lower() not in {'releases', 'whisper-tools'}
+            and os.path.relpath(os.path.join(root, d), src).replace(os.sep, '/').lower()
+            not in {'modules/download', 'tools/voice-setup', 'tools/whisper'}
+        )
         for name in sorted(names):
             rel = os.path.relpath(os.path.join(root, name), src).replace(os.sep, '/')
             # CLI self-updaters leave very large obsolete executable backups.
@@ -129,6 +134,15 @@ def collect(src):
 
 def main(src, out):
     files = collect(src)
+    voice = 'app/voice/whisper-cpu/'
+    for name in ['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu-x64.dll']:
+        if voice + name not in files:
+            raise ValueError('Missing CPU speech runtime: ' + name + '. Run npm run setup:voice.')
+    for rel in files:
+        if rel.lower().startswith(voice) and not re.fullmatch(
+            r'whisper-cli\.exe|whisper\.dll|ggml(?:-base|-cpu-[a-z0-9]+)?\.dll', rel[len(voice):], re.I
+        ):
+            raise ValueError('Unexpected file in CPU speech runtime: ' + rel)
     manifest, problems, full = {}, [], {}
     with zipfile.ZipFile(out, 'w', allowZip64=True) as z:
         for rel in files:

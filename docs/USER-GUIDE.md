@@ -1,19 +1,22 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.2.1 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.2.2 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
 
+## New in 1.2.2
+
+- Local Whisper runs on the CPU for Hey Charles, dictation, attachments and file conversion. Models are released after each job. No GPU setup is required.
+- **Settings → Performance** keeps Low memory mode. Restart Charles to apply its graphics setting. The separate Low usage switch is gone. Reduced pointer polling and voice meter updates are now standard.
+
 ## New in 1.2.1
 
-- **Settings → Performance** has two independent options. Low memory mode turns off graphics acceleration after a restart and reduces the time speech models stay loaded. Low usage mode reduces background work and runs local speech recognition on the CPU only. Leave it off for GPU acceleration where available.
 - **Settings → Plugins → WhatsApp** now offers automatic dismissal after 15 seconds. It is off by default. Replies stay visible while you type.
 - **Chat and Gemini Live** can open Charles tools. Try “Hesap makinesini aç”, “Renk seçiciyi aç” or “Takvime yarın saat 14.30’da toplantı ekle”. A calendar request creates one Google Calendar event when connected, or a local reminder otherwise. “Beş dakika sonra su içmeyi hatırlat” creates a local reminder.
 - **PDF attachments** include the extracted text. Charles checks every page. It processes scanned pages in batches using local Windows text recognition and attaches page images when needed. Provider context and image limits still apply.
 
 ## New in 1.2.0
 
-- **Faster local Whisper on GPU:** Local dictation now uses Vulkan GPU acceleration when available with automatic CPU fallback and low idle RAM usage, while keeping Turkish accuracy intact.
 - **Claude and Antigravity live steps** show intermediate messages alongside tool activity. If a tool runs silently, Charles adds a brief description of the activity.
 
 ## New in 1.1.9

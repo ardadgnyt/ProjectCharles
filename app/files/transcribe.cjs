@@ -1,6 +1,6 @@
 'use strict';
 // v0.9.26: speech in a sound or video file written down, on this computer: FFmpeg turns the sound
-// into 16 kHz mono, the local Whisper model (tools/whisper, models/ggml-small.bin, the same one push
+// into 16 kHz mono, the local Whisper model (app/voice/whisper-cpu, models/ggml-small.bin, the same one push
 // to talk uses) writes it out with its times. Nothing is sent anywhere. TXT, SRT and VTT come from
 // Whisper itself; DOCX is made from the text.
 const { spawn } = require('node:child_process');
@@ -12,7 +12,7 @@ const { whisperCli } = require('../voice/voice.cjs');
 const LANGS = ['auto', 'tr', 'en', 'de', 'fr', 'es', 'it', 'ar', 'ru', 'zh', 'ja'];
 
 function paths(root) {
-  return { exe: path.join(root, 'tools', 'whisper', 'whisper-cli.exe'), model: path.join(root, 'models', 'ggml-small.bin') };
+  return { exe: whisperCli(root), model: path.join(root, 'models', 'ggml-small.bin') };
 }
 function available(root) {
   const p = paths(root);
@@ -51,7 +51,7 @@ function proc(exe, args, { signal, onLine, timeout = 6 * 3600000 } = {}) {
  * file → { txt, srt, vtt } texts. ffmpeg: path of ffmpeg.exe. language: 'auto' or a code.
  * progress(0..1) follows Whisper's own percent.
  */
-async function transcribe(file, { root, cpuOnly, ffmpeg, language = 'auto', signal, progress = () => {} } = {}) {
+async function transcribe(file, { root, ffmpeg, language = 'auto', signal, progress = () => {} } = {}) {
   const { exe, model } = paths(root);
   if (!fs.existsSync(exe) || !fs.existsSync(model)) throw Error('Yerel konuşma modeli (Whisper) bulunamadı; Charles kurulumunu onar.');
   if (!ffmpeg) throw Error('FFmpeg bulunamadı. Charles kurulumundaki tools\\download klasörünü kontrol et.');
@@ -69,20 +69,12 @@ async function transcribe(file, { root, cpuOnly, ffmpeg, language = 'auto', sign
     progress(0.08);
     const out = path.join(work, 'yazi');
     const lang = LANGS.includes(language) ? language : 'auto';
-    const forceCpu = cpuOnly?.() || process.env.CHARLES_WHISPER_CPU === '1';
-    const threads = String(forceCpu ? 2 : Math.max(2, Math.min(8, os.availableParallelism() - 1)));
-    const args = ['-m', model, '-f', wav, '-l', lang, '-t', threads, '-otxt', '-osrt', '-ovtt', '-of', out, '-pp'];
+    const args = ['-m', model, '-f', wav, '-l', lang, '-ng', '-t', '2', '-otxt', '-osrt', '-ovtt', '-of', out, '-pp'];
     const onLine = (line) => {
       const m = /progress\s*=\s*(\d+)%/.exec(line);
       if (m) progress(0.08 + (+m[1] / 100) * 0.9);
     };
-    try {
-      await proc(whisperCli(root, forceCpu), forceCpu ? [...args, '-ng'] : args, { signal, onLine });
-    } catch (e) {
-      if (e.cancelled || forceCpu) throw e;
-      // v1.2.0: GPU failed on this machine -> retry transparently on CPU (-ng)
-      await proc(whisperCli(root, true), [...args, '-ng'], { signal, onLine });
-    }
+    await proc(exe, args, { signal, onLine });
     const read = (ext) => (fs.existsSync(out + '.' + ext) ? fs.readFileSync(out + '.' + ext, 'utf8') : '');
     // Whisper writes CRLF; one kind of line ending in the text file (Windows: CRLF)
     const result = { txt: read('txt').trim().replace(/\r?\n/g, '\r\n') + '\r\n', srt: read('srt'), vtt: read('vtt') };

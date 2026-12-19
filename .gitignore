@@ -18,7 +18,7 @@ tools/quickshare/python/*
 *.zip
 *.tgz
 release/
-/releases/
+releases/
 dist-setup/
 _to_delete/
 _update/

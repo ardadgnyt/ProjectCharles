@@ -39,7 +39,7 @@ ProjectCharles/
 │
 ├── node_modules/                runtime components (Electron, Codex, Claude Code, …)
 ├── models/                      local Whisper speech models (small + tiny)
-└── tools/                       Antigravity, Cursor and Whisper tools
+└── tools/                       Antigravity, Cursor, Quick Share and download tools
 ```
 
 **User data is not in this folder.** Chats, settings, memory and account connections are in
@@ -86,7 +86,7 @@ Windows’ application data folder: `%APPDATA%\Charles`. See section 6.
 | `app/usage/` | AI usage on the island | `codex-usage.cjs`, `gemini-usage.cjs`, `claude-usage.cjs`, `cursor-usage.cjs`, `evren-usage.cjs` |
 | `app/modules/` | Modules | `manifest.cjs`, `package.cjs`, `registry.cjs`, `storage.cjs`, `protocol.cjs`, `host.cjs`, `module-preload.cjs`, `ai-image.cjs`; docs: `docs/MODULES.md` |
 | `app/plugins/` | Accounts and notifications | `plugins.cjs`, `pop3.cjs`, `plugin-commands.cjs`, `home-climate.cjs`, `mail-search.cjs`, `oauth-setup.cjs`, `mail-triage.cjs`, `mail-alerts.cjs`, `mail-bubble.cjs` + `bubble-preload.cjs` (the card window), `notice-cards.cjs` (every card's fields), `notice-text.cjs` (the cards' and toasts' texts in six languages), `deadlines.cjs`, `whatsapp-live.cjs` |
-| `app/voice/` | Voice | `voice.cjs` + `voice.ps1` (Whisper, Windows speech), `dictation.cjs` + `dictation-preload.cjs` (push to talk), `gemini-live.cjs`, `live-computer.cjs`, `live-plugins.cjs`, `wake-profile.cjs` ("Hey Charles" training and matching) |
+| `app/voice/` | Voice | `voice.cjs` + `voice.ps1` (CPU-only Whisper in `whisper-cpu/`, Windows speech), `dictation.cjs` + `dictation-preload.cjs` (push to talk), `gemini-live.cjs`, `live-computer.cjs`, `live-plugins.cjs`, `wake-profile.cjs` ("Hey Charles" training and matching) |
 | `app/personal/` | Personal data | `personal.cjs`, `memory.cjs`, `profile-transfer.cjs`, `creator-profile.cjs`, `companion.cjs`, `weather.cjs`, `weather-chat.cjs` |
 | `app/system/` | Windows helpers | `helper-hub.cjs` + `charles-helper.exe` (the one helper process; source `setup/CharlesHelper.cs`), `desktop.cjs` + `.ps1`, `media-worker.cjs`, `performance.cjs`, `live-metrics.cjs` (system monitor), `content-drop.cjs` + `content-reader.ps1` (what Charles reads when dropped), `watchdog.cjs`, `foreground.cjs`, `computer-time.cjs`, `weekly.cjs`, `capture.cjs`, `web-commands.cjs`, `whatsapp.cjs`, `open-with.cjs` |
 | `app/files/` | Files | `library.cjs`, `docx.cjs`, `pdf-text.cjs`, `file-rack.cjs`, `slides.cjs` + `pptx-read.cjs`, `ppt-read.cjs`, `powerpoint-com.cjs`, `convert.cjs`, `share.cjs`; converter (v0.9.26): `convert-ops.cjs` (targets, labels and choices per file type), `convert-run.cjs` (runners per type), `convert-host.cjs` (HTML rendering and the engines the converter gets), `office-com.cjs` (Word/Excel/PowerPoint over COM), `pdf-render.cjs`, `pdf-layout.cjs`, `helper-job.cjs`, `sheets.cjs`, `docs.cjs`, `tables.cjs`, `searchable-pdf.cjs`, `pptx-write.cjs`, `vectorize.cjs`, `media.cjs`, `archive.cjs` (section 7), `transcribe.cjs`; `image-actions.cjs` (save, copy and attach a picture from the big view) |

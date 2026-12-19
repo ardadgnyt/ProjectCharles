@@ -2254,10 +2254,6 @@ export const french: Record<string, string> = {
   "With your GitHub account": "Avec ton compte GitHub",
   "When the tour ends, I’ll open the {a} card in Settings.": "À la fin de la visite, j’ouvre la carte {a} dans les Paramètres.",
   "Memory use": "Utilisation de la mémoire",
-  "Keeps local speech models in memory for less time without changing the GPU preference.": "Conserve les modèles vocaux locaux moins longtemps en mémoire sans modifier la préférence GPU.",
-  "Processing load": "Charge de calcul",
-  "Low usage mode": "Mode faible utilisation",
-  "Slows background checks and animations. Hey Charles, dictation and audio transcription use only the CPU. When off, they use a compatible GPU if available.": "Ralentit les vérifications en arrière-plan et les animations. Hey Charles, la dictée et la transcription utilisent uniquement le processeur. Sinon, ils utilisent une carte graphique compatible si disponible.",
   "Low memory mode": "Mode mémoire réduite",
   "Turns graphics acceleration off: Charles uses less memory and a little more processor time during animations. Takes effect when Charles restarts.": "Désactive l’accélération graphique : Charles utilise moins de mémoire et un peu plus de processeur pendant les animations. Prend effet au redémarrage de Charles.",
   // v1.0.0

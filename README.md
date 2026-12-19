@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.1-stable" aria-label="v1.2.1 Stable" title="v1.2.1 Stable"><img alt="v1.2.1 Stable" src="https://img.shields.io/badge/version-v1.2.1%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.2-stable" aria-label="v1.2.2 Stable" title="v1.2.2 Stable"><img alt="v1.2.2 Stable" src="https://img.shields.io/badge/version-v1.2.2%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -28,10 +28,10 @@
 
 **Windows 10 or 11, 64-bit** · About 3 GB free · No administrator rights required
 
-| Windows · v1.2.1 | Size | Verify |
+| Windows · v1.2.2 | Size | Verify |
 | --- | ---: | --- |
-| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.1-stable/CharlesSetup.exe)** | ~1.4 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.1-stable/CharlesSetup.exe.sha256) |
-| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.1-stable/charles-update-1.2.1.zip) | ~102 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.1-stable/charles-update-1.2.1.zip.sha256) |
+| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/CharlesSetup.exe)** | ~1.4 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/CharlesSetup.exe.sha256) |
+| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/charles-update-1.2.2.zip) | ~84 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/charles-update-1.2.2.zip.sha256) |
 
 For a first install, download **CharlesSetup.exe**. The installer is unsigned. Check its SHA-256 before opening it.
 
@@ -127,7 +127,7 @@ Open the Spotify card to follow synced lyrics, skip a track or jump to a favouri
 
 ![The island listening during a voice conversation, with a live audio meter](docs/images/voice-chat.png)
 
-Say **“Hey Charles”** to start a conversation or dictate text into the app you’re using. Local Whisper handles dictation. Real-time conversation uses Gemini Live and requires a Gemini API key. [Voice setup](docs/USER-GUIDE.md#voice)
+Say **“Hey Charles”** to start a conversation or dictate text into the app you’re using. Local Whisper runs on the CPU for wake word detection, dictation and file transcription. Real-time conversation uses Gemini Live and requires a Gemini API key. [Voice setup](docs/USER-GUIDE.md#voice)
 
 <table>
 <tr>
