@@ -9,7 +9,7 @@ Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta**
 ## v1.2.0 Stable — December 19, 2026
 
 - **Local dictation** starts loading Whisper Small when you turn on the microphone. On GPUs that support Vulkan, Charles keeps the model ready for 45 seconds after each use. If the GPU is unavailable, dictation falls back to the CPU.
-- **Claude and Antigravity** now show progress updates alongside each step. When a provider skips an explanation, Charles briefly describes what the tool is doing.
+- **Claude and Gemini (Antigravity)** now show their own progress messages alongside tool steps.
 
 ## v1.1.9 Stable — December 19, 2026
 

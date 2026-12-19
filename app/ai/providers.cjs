@@ -4,7 +4,7 @@ const fs = require('node:fs'),
   { spawn, execFile } = require('node:child_process'),
   { randomUUID } = require('node:crypto');
 const { ClaudeUsage } = require('../usage/claude-usage.cjs');
-const { normalizeAgyEvent, activityNote, launchPlan, claudeItems, extractClaudeCommentary, agyItems, extractAgyCommentary, appendAgyDelta, mergeAgyItem } = require('./provider-tools.cjs');
+const { normalizeAgyEvent, launchPlan, claudeItems, extractClaudeCommentary, agyItems, extractAgyCommentary, appendAgyDelta, mergeAgyItem } = require('./provider-tools.cjs');
 const MAX_WORK_MS = 6 * 60 * 60 * 1000; // v1.1.8: a run that keeps reporting steps may take this long
 const { ASK_FORMAT } = require('../core/ask-format.cjs');
 const abacus = require('./abacus.cjs');
@@ -2133,33 +2133,16 @@ class Providers {
     let noteSeq = 0;
     let pendingNote = null;
     const agyTextByStep = new Map();
-    const reported = new Set();
-    let lastKind = '', explained = false;
-    // Some CLI turns contain only tool calls. Report the observed activity once
-    // per change of task, without guessing the model's reasoning or results.
-    const reportStep = (item) => {
-      if (args.background || args.subagent || task === 'image' || reported.has(item.id)) return;
-      reported.add(item.id);
-      const kind = item.tool || item.type;
-      if (!explained && kind !== lastKind) {
-        const line = activityNote(kind, args.prompt);
-        emitCommentary(id + '-activity-' + (++noteSeq), line);
-      }
-      lastKind = kind;
-      explained = false;
-    };
-    const emitCommentary = (noteId, noteText) => {
-      const clean = String(noteText || '').trim();
-      if (!clean || args.background) return;
-      explained = true;
-      emit('item/started', { item: { id: noteId, type: 'agentMessage', phase: 'commentary', text: clean } });
-      emit('item/completed', { item: { id: noteId, type: 'agentMessage', phase: 'commentary', text: clean } });
-    };
+    // Only display text supplied by the provider. Tool events have their own activity rows.
     const flushPendingNote = () => {
       if (!pendingNote) return;
-      const n = pendingNote;
+      const { id: noteId, text } = pendingNote;
       pendingNote = null;
-      emitCommentary(n.id, n.text);
+      const clean = String(text || '').trim();
+      if (!clean || args.background) return;
+      const item = { id: noteId, type: 'agentMessage', phase: 'commentary', text: clean };
+      emit('item/started', { item: { ...item } });
+      emit('item/completed', { item });
     };
     const readLine = (line) => {
       if (!line) return;
@@ -2209,7 +2192,6 @@ class Providers {
         const items = agyItems(event, { turnId: id, cwd: plan.cwd });
         if (items.length) flushPendingNote();
         for (const { method, item } of items) {
-          reportStep(item);
           const known = started.get(item.id);
           if (known && !u.tool_name && u.step_type === 'tool') {
             const status = item.status;
@@ -2249,7 +2231,6 @@ class Providers {
       for (const { method, item } of claudeItems(event)) {
         if (method === 'item/started') {
           flushPendingNote();
-          reportStep(item);
           started.set(item.id, item);
         }
         const known = started.get(item.id);

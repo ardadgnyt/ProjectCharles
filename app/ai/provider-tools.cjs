@@ -452,19 +452,6 @@ function claudeItems(event) {
 
 // Antigravity (agy.exe) stream-json step_update → Charles/Codex style item events
 // (for live activity steps, workspace side-panel tabs, and Slime animations).
-function activityNote(kind, prompt) {
-  const en = /Response language: (?!Turkish)/.test(prompt || '');
-  const lines = {
-    commandExecution: ['Komutu çalıştırıp çıktısını kontrol ediyorum.', 'Running the command and checking its output.'],
-    fileChange: ['Dosyada değişiklik yapıyorum.', 'Editing the file.'],
-    read_file: ['İlgili dosyaları inceliyorum.', 'Reviewing the relevant files.'],
-    webSearch: ['Web kaynaklarını kontrol ediyorum.', 'Checking web sources.'],
-    imageView: ['Görseli inceliyorum.', 'Reviewing the image.'],
-    subagents: ['Alt ajan işlemini takip ediyorum.', 'Checking the subagent task.'],
-  };
-  return (Object.hasOwn(lines, kind) ? lines[kind] : ['Araç çağrısını takip ediyorum.', 'Checking tool activity.'])[en ? 1 : 0];
-}
-
 function normalizeAgyEvent(event) {
   const u = event.step_update;
   const info = u.tool_info || {};
@@ -644,7 +631,6 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
 
 module.exports = {
   normalizeAgyEvent,
-  activityNote,
   launchPlan,
   claudeItems,
   extractClaudeCommentary,
