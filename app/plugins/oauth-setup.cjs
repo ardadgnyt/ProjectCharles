@@ -1,5 +1,5 @@
 // Links to the official Google / Microsoft OAuth setup pages, and (v0.6.5) the Google AI
-// Studio page where the Gemini Live API key is created.
+// Studio page where the Gemini Live API key is created. v1.2.3: Azure Speech (William's key).
 const PAGES = {
   google: [
     'https://console.cloud.google.com/projectcreate',
@@ -25,6 +25,15 @@ const PAGES = {
   'copilot-login': [],
   // v0.9.8: EVREN — an API key from the user's EVREN account
   'evren-login': ['https://evren.ssyz.org.tr/'],
+  // v1.2.3: Azure Speech key for Microsoft William Multilingual: the portal, the two ways to open
+  // an account, the form of a new Speech resource, and every resource of the account
+  'azure-speech': [
+    'https://portal.azure.com/',
+    'https://azure.microsoft.com/free/',
+    'https://azure.microsoft.com/free/students/',
+    'https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices',
+    'https://portal.azure.com/#browse/all',
+  ],
 };
 function setupURL(id, step = 0) {
   const pages = PAGES[id];

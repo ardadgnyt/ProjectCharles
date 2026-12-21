@@ -67,13 +67,29 @@ function parseCommand(prompt) {
   let name = open[1].replace(/\s+(?:uygulamasini|uygulamasi|programini)$/, '');
   const aliases = {
     'not defterini': 'not defteri',
+    'not defterine': 'not defteri',
     'hesap makinesini': 'hesap makinesi',
     steami: 'steam',
+    steama: 'steam',
+    steame: 'steam',
     spotifyi: 'spotify',
     spotifyyi: 'spotify',
+    spotifya: 'spotify',
+    spotifyya: 'spotify',
+    spotifay: 'spotify',
+    sputfaj: 'spotify',
     discordu: 'discord',
+    discorda: 'discord',
+    diskord: 'discord',
+    diskordu: 'discord',
     chromeu: 'google chrome',
+    chromea: 'google chrome',
     chrome: 'google chrome',
+    krom: 'google chrome',
+    kromu: 'google chrome',
+    whatsappi: 'whatsapp',
+    whatsappa: 'whatsapp',
+    vatsap: 'whatsapp',
     hesapmakinesi: 'hesap makinesi',
   };
   name = aliases[name] || name;
@@ -165,9 +181,49 @@ class Desktop {
   }
   async open(name) {
     const apps = await this.apps();
-    let found = apps.filter((a) => normalize(a.Name) === name);
+    const want = normalize(name);
+    const compactWant = want.replace(/\s/g, '');
+    let found = apps.filter((a) => normalize(a.Name) === want);
     if (!found.length)
-      found = apps.filter((a) => normalize(a.Name).replace(/\s/g, '') === name.replace(/\s/g, ''));
+      found = apps.filter((a) => normalize(a.Name).replace(/\s/g, '') === compactWant);
+    if (!found.length && want.length >= 3) {
+      // Unique word-prefix match (e.g. "spotify" -> "Spotify Music", "obs" -> "OBS Studio").
+      const prefixHits = apps.filter((a) => {
+        const n = normalize(a.Name);
+        return n.startsWith(want + ' ') || n.split(' ').includes(want);
+      });
+      if (prefixHits.length === 1) found = prefixHits;
+    }
+    if (!found.length && compactWant.length >= 6) {
+      // Unique small-edit phonetic fallback (e.g. Whisper "diskord" -> "Discord").
+      const editDist = (a, b) => {
+        if (Math.abs(a.length - b.length) > 2) return 99;
+        let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+        for (let i = 1; i <= a.length; i++) {
+          const next = [i];
+          for (let j = 1; j <= b.length; j++) {
+            next[j] = Math.min(prev[j] + 1, next[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+          }
+          prev = next;
+        }
+        return prev[b.length];
+      };
+      const maxEdits = compactWant.length >= 8 ? 2 : 1;
+      let bestDist = maxEdits + 1;
+      let bestHits = [];
+      for (const a of apps) {
+        const cand = normalize(a.Name).replace(/\s/g, '');
+        if (!cand) continue;
+        const d = editDist(compactWant, cand);
+        if (d < bestDist) {
+          bestDist = d;
+          bestHits = [a];
+        } else if (d === bestDist) {
+          bestHits.push(a);
+        }
+      }
+      if (bestDist <= maxEdits && bestHits.length === 1) found = bestHits;
+    }
     if (found.length !== 1)
       throw Error(
         found.length

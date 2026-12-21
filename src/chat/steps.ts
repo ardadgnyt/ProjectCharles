@@ -23,7 +23,7 @@ export type StepStatus = 'running' | 'done' | 'failed' | 'cancelled';
  */
 export type ListStatus = StepStatus | 'warning';
 /** How the turn ended, as the connection reported it (turn/completed). */
-export type TurnEnd = 'completed' | 'interrupted' | 'failed';
+export type TurnEnd = 'completed' | 'interrupted' | 'failed' | 'steered';
 export type StepView = {
   type: string;
   status: StepStatus;
@@ -229,6 +229,7 @@ export function listStatus(rows: Line[], turn: TurnEnd | null): ListStatus {
     if (rows.some((r) => r.status === 'failed')) return 'failed';
     return rows.some((r) => r.status === 'cancelled') ? 'cancelled' : 'done';
   }
+  if (turn === 'steered') return 'done';
   if (turn === 'interrupted') return 'cancelled';
   if (turn === 'failed') return 'failed';
   const unresolved = rows.some(
@@ -240,6 +241,7 @@ export function listStatus(rows: Line[], turn: TurnEnd | null): ListStatus {
 /** The word after the step count; '' = no word (a list that is still running). */
 export function listStateText(status: ListStatus, turn: TurnEnd | null) {
   if (status === 'running') return '';
+  if (turn === 'steered') return 'Ek talimata geçildi';
   if (status === 'warning') return 'Kısmen tamamlandı';
   if (status === 'failed') return turn === 'failed' ? 'Tamamlanamadı' : 'Hata';
   if (status === 'cancelled') return 'Durduruldu';
@@ -330,8 +332,11 @@ export function stepLists(deps: {
     g.el.dataset.status = status;
     // one step: the list is that step itself, with no header line above it
     g.el.classList.toggle('single', n === 1 && !g.notes);
-    g.el.classList.toggle('notes-only', n === 0);
-    if (n <= 1) g.el.open = true;
+    // Notes always keep their disclosure header, including note-only groups.
+    if (n <= 1 && !g.notes) g.el.open = true;
+    else if (n === 0 && g.notes > 0) {
+      if (!g.over) g.el.open = true;
+    }
     else if (!g.listed) {
       // Keep live explanations visible when the second step turns a single row into a list.
       g.listed = true;
@@ -461,16 +466,33 @@ export function stepLists(deps: {
   }
 
   /**
+   * A list that is over folds its progress notes away, also when it holds nothing else, so they do not
+   * read like a second answer. Pictures and a lone second-opinion notice stay in view.
+   */
+  function fold(g: Group) {
+    if (!g.notes || g.rows.some((row) => row.gallery?.childElementCount)) return;
+    if (!g.rows.length && !g.body.querySelector(':scope > .progress-message')) return;
+    g.el.open = false;
+  }
+
+  /**
    * The turn is over. A step that never reported its end is not left "running" for good: it was
    * stopped with the turn, or it finished with it.
    */
-  function finish(turn: 'completed' | 'interrupted' | 'failed' | string) {
+  function finish(turn: 'completed' | 'interrupted' | 'failed' | 'steered' | string) {
     const g = group;
     group = null;
     if (!g || !g.el.isConnected) return;
     // v1.0.1: the turn's own end is kept (a failed turn used to be stored as "cancelled")
-    const end: TurnEnd = turn === 'completed' ? 'completed' : turn === 'failed' ? 'failed' : 'interrupted';
-    const to: StepStatus = end === 'completed' ? 'done' : 'cancelled';
+    const end: TurnEnd =
+      turn === 'completed'
+        ? 'completed'
+        : turn === 'steered'
+          ? 'steered'
+          : turn === 'failed'
+            ? 'failed'
+            : 'interrupted';
+    const to: StepStatus = end === 'completed' || end === 'steered' ? 'done' : 'cancelled';
     for (const r of g.rows)
       if (r.view.status === 'running') {
         r.view = { ...r.view, status: to };
@@ -481,10 +503,12 @@ export function stepLists(deps: {
     g.turn = end;
     last = g;
     paintHead(g);
+    fold(g);
   }
 
   /** The next step starts a list of its own (a new turn, a message in between). */
   function next() {
+    if (group) fold(group);
     group = null;
     last = null;
   }
@@ -494,7 +518,7 @@ export function stepLists(deps: {
     rows.clear();
   }
   /** For code that fills the chat out of order (older messages drawn above): keep and put back. */
-  const hold = () => { const state = {group,last,rows}; rows = new Map(); return state; };
+  const hold = () => { const state = {group,last,rows}; group = last = null; rows = new Map(); return state; };
   const restore = (kept: ReturnType<typeof hold>) => {
     rows = kept.rows;
     group = kept.group;

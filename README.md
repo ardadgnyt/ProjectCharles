@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.2-stable" aria-label="v1.2.2 Stable" title="v1.2.2 Stable"><img alt="v1.2.2 Stable" src="https://img.shields.io/badge/version-v1.2.2%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.3-stable" aria-label="v1.2.3 Stable" title="v1.2.3 Stable"><img alt="v1.2.3 Stable" src="https://img.shields.io/badge/version-v1.2.3%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -28,10 +28,10 @@
 
 **Windows 10 or 11, 64-bit** · About 3 GB free · No administrator rights required
 
-| Windows · v1.2.2 | Size | Verify |
+| Windows · v1.2.3 | Size | Verify |
 | --- | ---: | --- |
-| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/CharlesSetup.exe)** | ~1.4 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/CharlesSetup.exe.sha256) |
-| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/charles-update-1.2.2.zip) | ~84 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.2-stable/charles-update-1.2.2.zip.sha256) |
+| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/CharlesSetup.exe)** | ~1.39 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/CharlesSetup.exe.sha256) |
+| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/charles-update-1.2.3.zip) | ~238 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/charles-update-1.2.3.zip.sha256) |
 
 For a first install, download **CharlesSetup.exe**. The installer is unsigned. Check its SHA-256 before opening it.
 
@@ -61,7 +61,7 @@ Use the panel to keep related chats, files and project instructions together. As
 
 ### Cross-provider subagents
 
-In the weather station project above, **Codex** coordinates three read-only reviews. **Antigravity** checks the layout, **Claude** reviews the firmware and **GitHub Copilot** checks the tests. Follow each task in the sidebar while the main chat stays open.
+In the weather station project above, **Codex** coordinates three parallel subagents. **Antigravity** checks the layout, **Claude** reviews the firmware and **GitHub Copilot** checks the tests. Follow each task in the sidebar while the main chat stays open. Under Automatic (project) or Full Access, subagents across all seven providers can edit authorized files directly without shell access, continue past 3-minute MCP limits with `wait_subagents`, and use configurable Claude effort levels (up to **Max**), while automatic second-opinion reviews stay read-only. Extra instructions also switch cleanly mid-turn across providers without false stopped-response errors.
 
 Run independent checks in parallel or pass one agent’s findings to the next. Supported providers can lead a task or act as subagents. Abacus AI can join as a subagent. [How delegation works](docs/USER-GUIDE.md#chatting)
 
@@ -127,7 +127,7 @@ Open the Spotify card to follow synced lyrics, skip a track or jump to a favouri
 
 ![The island listening during a voice conversation, with a live audio meter](docs/images/voice-chat.png)
 
-Say **“Hey Charles”** to start a conversation or dictate text into the app you’re using. Local Whisper runs on the CPU for wake word detection, dictation and file transcription. Real-time conversation uses Gemini Live and requires a Gemini API key. [Voice setup](docs/USER-GUIDE.md#voice)
+Say **“Hey Charles”** to run offline Turkish and English commands (Spotify, media, volume, browser/sites, desktop apps, built-in Charles tools, and reminders), ask your chosen AI (**Claude**, **Codex**, or **Antigravity**), or dictate text into the app you’re using. Local CPU Whisper with Silero VAD keeps microphone audio on your PC, and confirmations follow your Access mode (hands-free under **Full Access**). Choose **Built-in Piper TTS** (bundled offline Turkish and English neural voices), **Microsoft William Multilingual** (official Azure AI Speech for both Turkish and English; **Get the key with Charles** guides you through the free key), or **Google TTS** (**Fenrir** default) in **Settings → Voice Assistant** — if cloud quota runs out or you’re offline, Charles automatically falls back to **Built-in Piper TTS**. [Voice setup](docs/USER-GUIDE.md#voice)
 
 <table>
 <tr>
@@ -255,7 +255,7 @@ npm start
 
 | Command | Purpose |
 | --- | --- |
-| `npm run setup:voice` | Optional: whisper.cpp and the speech model (~500 MB) |
+| `npm run setup:voice` | Optional: CPU whisper.cpp, Silero VAD, and Built-in Piper TTS voices (~720 MB) |
 | `npm test` | Automated tests |
 | `npm run dev` | Build the interface and start Electron |
 | `python scripts/setup-pack.py <folder>` | `CharlesSetup.exe` + `.sha256` |

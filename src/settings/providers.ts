@@ -95,6 +95,7 @@ export function providersUI(api: any, refresh: () => Promise<void>, notice: (s: 
       const signature = JSON.stringify(rows);
       if (signature !== last) {
         last = signature;
+        document.dispatchEvent(new CustomEvent('charles-providers-changed', { detail: rows }));
         await refresh();
       }
     } catch {
@@ -174,6 +175,37 @@ export function providersUI(api: any, refresh: () => Promise<void>, notice: (s: 
     actions.prepend(setup);
     actions.append(check);
     section.append(title, note, actions, result.el);
+    if (id === 'claude') {
+      const label = document.createElement('label');
+      label.className = 'row';
+      const select = document.createElement('select');
+      select.id = 'claude-subagent-effort';
+      label.htmlFor = select.id;
+      const heading = document.createElement('span');
+      heading.textContent = 'Claude alt ajan eforu';
+      for (const [value, text] of [['auto','Otomatik'], ['low','Low'], ['medium','Medium'], ['high','High'], ['xhigh','Extra High'], ['max','Max']])
+        select.add(new Option(text, value));
+      label.append(heading, select);
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.textContent = 'Destekleyen Claude alt ajanları için varsayılan düzey. Mesajında her göreve ayrı bir efor verebilirsin.';
+      section.append(label, hint);
+      let saved = 'auto';
+      select.disabled = true;
+      void api.companionRead().then((data: any) => {
+        select.value = saved = data?.preferences?.claudeSubagentEffort || 'auto';
+      }).catch((e: Error) => notice(e.message)).finally(() => { select.disabled = false; });
+      select.onchange = async () => {
+        select.disabled = true;
+        try {
+          await api.companionSave({ claudeSubagentEffort: select.value });
+          saved = select.value;
+        } catch (e) {
+          select.value = saved;
+          notice((e as Error).message);
+        } finally { select.disabled = false; }
+      };
+    }
     cardTail.after(section);
     cardTail = section;
   }

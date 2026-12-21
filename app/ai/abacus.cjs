@@ -139,12 +139,20 @@ function parseAbacusModels(text) {
 // folders (abacus.ai/help/abacusai-desktop/permissions: edits outside its folder need an approval nobody
 // can give here). "Tam erişim" allows its file tools and Bash everywhere (allow rules), like Codex.
 // (Not tried live either.)
-function abacusPlan({ model, prompt, mode, access, projectDir, workspace, imageDir = null, folders = [] }) {
+function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, folders = [] }) {
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
   if (typeof prompt !== 'string' || !prompt.trim()) throw Error('Mesaj boş.');
   if (prompt.length > MAX_PROMPT) throw Error('Bu mesaj Abacus AI komut satırı için çok uzun (en fazla 28.000 karakter). Belgeyi kısalt ya da başka bir model seç.');
-  const reach = require('./provider-tools.cjs').fileAccess({ mode, access: level, projectDir: tools ? projectDir : null, folders });
+  const reach = require('./provider-tools.cjs').fileAccess({
+    mode,
+    access: level,
+    projectDir: tools ? projectDir : null,
+    folders,
+    allowCommands: !subagent,
+    chatWrite: false,
+    readEverywhere: subagent && fullRead === true && level === 'ask',
+  });
   const cli = ['-p', prompt, '--no-agents-md'];
   if (model && model !== 'auto') {
     if (!MODEL_ID.test(model)) throw Error('Geçersiz Abacus AI model kimliği.');
@@ -153,13 +161,20 @@ function abacusPlan({ model, prompt, mode, access, projectDir, workspace, imageD
   const working = tools || reach.everywhere || reach.dirs.length > 0;
   const cwd = tools ? projectDir : imageDir || workspace;
   if (reach.everywhere) {
-    cli.push('--permission-mode', 'accept-edits');
-    for (const t of ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']) cli.push('--allowed-tools', t);
+    cli.push('--permission-mode', reach.write ? 'accept-edits' : 'plan');
+    const allowed = reach.commands
+      ? ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash']
+      : reach.write
+        ? ['Read', 'Glob', 'Grep', 'Edit', 'Write']
+        : ['Read', 'Glob', 'Grep'];
+    for (const t of allowed) cli.push('--allowed-tools', t);
     cli.push('--disallowed-tools', 'mcp__*');
+    if (!reach.write) cli.push('--disallowed-tools', 'Edit', '--disallowed-tools', 'Write');
+    if (!reach.commands) cli.push('--disallowed-tools', 'Bash', '--disallowed-tools', 'Bash(*)');
     return { cli, cwd, tools, reach, timeoutMs: 20 * 60 * 1000 };
   }
   const deny = ['Bash', 'Bash(*)', 'mcp__*'];
-  if (!tools || level === 'ask') {
+  if (!reach.write) {
     cli.push('--permission-mode', 'plan');
     if (!tools)
       deny.push('Edit', 'Write', 'WebFetch', ...(reach.dirs.length ? ['WebSearch'] : imageDir ? ['Glob', 'Grep', 'WebSearch'] : ['Read']));

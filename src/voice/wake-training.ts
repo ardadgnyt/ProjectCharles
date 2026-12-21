@@ -26,7 +26,7 @@ export function wakeTraining(api: any, notice: (s: string) => void) {
   async function capture(training: boolean) {
     if (
       active ||
-      document.body.dataset.liveVoice === 'active' ||
+      document.body.dataset.voiceAssistant === 'active' ||
       ['recording', 'transcribing'].includes(document.body.dataset.voicePhase || '')
     ) {
       notice('Önce etkin ses işlemini bitir.');

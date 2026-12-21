@@ -1,6 +1,7 @@
 import { t } from '../settings/i18n';
 import { shortMinutes, percent } from '../settings/time-units';
 import { verifiedBlocked, limitErrorLasts } from './quota-state';
+import { onUsage, publishUsage, sameReset } from './usage-feed';
 // Remaining-quota gauges on the compact island.
 //
 // The gauges always describe the provider behind the model currently selected in the
@@ -153,7 +154,12 @@ export function lowWindows(v: any, warned: Set<string>, provider: string, now = 
     if (typeof w?.remaining !== 'number' || w.remaining >= LOW_QUOTA) continue;
     if (w.resetsAt && w.resetsAt * 1000 <= now) continue;
     const id = provider + '|' + key + '|' + (w.resetsAt || '');
-    if (warned.has(id)) continue;
+    // v1.2.3: one warning per window, also when its reset time moved by some seconds since
+    const seen = [...warned].some((k) => {
+      const [p, win, reset] = k.split('|');
+      return p === provider && win === key && sameReset(Number(reset) || null, w.resetsAt);
+    });
+    if (seen) continue;
     warned.add(id);
     out.push({ window: key, remaining: w.remaining, resetsAt: w.resetsAt ?? null });
   }
@@ -340,6 +346,7 @@ export function usageUI(
     let delay = quotaReadDelay(PERIODIC[target], gaugeShown());
     try {
       let v = await api.usageRead(force, target);
+      publishUsage(target, v);
       if (id !== sequence || target !== provider) return; // the user switched meanwhile
       // A temporary failure keeps the last good numbers on screen instead of blanking them.
       const previous = lastValue.get(target);
@@ -419,18 +426,15 @@ export function usageUI(
   });
   // Main AI changed in settings: switch to its quota right away.
   api.onPrimary((v: any) => show(providerOf(v?.model || '')));
+  // v1.2.3: a reading made elsewhere (a usage panel, a low-quota notice) shows here too.
+  onUsage((id, v) => {
+    if (!(id in NAMES) || lastValue.get(id as Provider) === v) return;
+    lastValue.set(id as Provider, v);
+    if (id === provider) paint(v);
+  });
   // Keep the "resets in" labels current between quota reads.
   setInterval(() => {
     resets(lastValue.get(provider));
-    for (const node of document.querySelectorAll<HTMLElement>('.qc-reset[data-reset]')) {
-      const end = Number(node.dataset.reset);
-      const expired = end * 1000 <= Date.now();
-      if (!node.lastChild || !end) continue;
-      node.lastChild.textContent = expired
-        ? t('Yenilenme {date}').replace('{date}', new Date(end*1000).toLocaleString(document.documentElement.lang || 'tr', {dateStyle:'medium',timeStyle:'short'}))
-        : t('{time} sonra yenilenir').replace('{time}', resetLabel(end));
-      if (expired) delete node.dataset.reset;
-    }
     // a window reset or an error's time ran out: nothing else tells the page (Antigravity is
     // read only on demand)
     judge(lastValue.get(provider), false);

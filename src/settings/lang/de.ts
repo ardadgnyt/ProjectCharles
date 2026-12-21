@@ -1715,6 +1715,7 @@ export const german: Record<string, string> = {
   "5-hour limit": "5-Stunden-Limit",
   "Weekly limit": "Wochenlimit",
   "{pct} left": "noch {pct}",
+  "Renewed": "Erneuert",
   "resets in {time}": "erneuert in {time}",
   "Shall we switch to another AI so you can keep going?": "Sollen wir zu einer anderen KI wechseln, damit du weitermachen kannst?",
   "Switch to {model}": "Zu {model} wechseln",

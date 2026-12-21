@@ -2,7 +2,8 @@ export function pluginGuideUI(api: any, notice: (s: string) => void, saved: (v: 
   let bubble: HTMLElement | null = null,
     id = '',
     step = 0;
-  const steps: Record<string, { title: string; text: string; page?: number; finish?: boolean }[]> =
+  // `page` opens by itself with the step; `links` are the step's own buttons
+  const steps: Record<string, { title: string; text: string; page?: number; links?: [string, number][]; finish?: boolean }[]> =
     {
       google: [
         {
@@ -156,6 +157,41 @@ export function pluginGuideUI(api: any, notice: (s: string) => void, saved: (v: 
           finish: true,
         },
       ],
+      // v1.2.3: Azure Speech key for Microsoft William Multilingual (Settings → Voice Assistant)
+      'azure-speech': [
+        {
+          title: '1 · Azure’a giriş yap',
+          text: 'Azure portalında Microsoft hesabınla giriş yap; yoksa aşağıdan aç. Ücretsiz hesap telefon ve kart ister, 30 gün sonra Kullandıkça öde’ye geçmeni bekler; Free F0 ücretsiz kalır. Öğrenci hesabına okul e-postası yeter.',
+          page: 0,
+          links: [
+            ['Ücretsiz Azure hesabı aç', 1],
+            ['Öğrenci hesabı aç (kartsız)', 2],
+          ],
+        },
+        {
+          title: '2 · Speech formunu doldur',
+          text: 'Açılan formda aboneliğini seç. Kaynak grubu / Resource group için Yeni oluştur / Create new’a basıp Charles yaz. Ad / Name başkasında olmayan bir ad olmalı; örneğin charles-ses ve birkaç rakam.',
+          page: 3,
+        },
+        {
+          title: '3 · Bölge ve ücretsiz katmanı seç',
+          text: 'Bölge / Region: West Europe iyi bir seçim. Fiyatlandırma katmanı / Pricing tier: Free F0 (ayda 500.000 karakter ücretsiz). S0 ücretlidir, onu seçme. Free F0 görünmüyorsa başka bir bölge dene; bu abonelikte ücretsiz bir Speech kaynağın zaten varsa yenisini açma, onu kullan.',
+        },
+        {
+          title: '4 · Kaynağı oluştur',
+          text: 'Gözden geçir + oluştur / Review + create’e, sonra Oluştur / Create’e bas. Dağıtım bitince Kaynağa git / Go to resource’a bas. “RequestDisallowedByAzure” hatası aboneliğinin bu bölgeye izin vermediğini gösterir (öğrenci hesaplarında sık olur): Geri ile 3. adıma dönüp başka bir bölge seç.',
+        },
+        {
+          title: '5 · Anahtarı ve bölgeyi bul',
+          text: 'Kaynağın sayfasında soldaki Anahtarlar ve Uç Nokta / Keys and Endpoint bölümünü aç. KEY 1’in yanındaki kopyala simgesine bas. Aynı sayfadaki Konum/Bölge / Location/Region değerini de not al; örneğin westeurope. Anahtar bir şifre gibidir; kimseyle paylaşma, ekran görüntüsünde gösterme.',
+          links: [['Azure kaynaklarımı aç', 4]],
+        },
+        {
+          title: '6 · Yapıştır ve sesi aç',
+          text: 'Bölgeyi ve anahtarı gir, sonra Doğrula ve kaydet’e bas. Charles anahtarı kısa bir deneme sesiyle doğrular ve Windows şifrelemesiyle yalnızca bu bilgisayarda saklar.',
+          finish: true,
+        },
+      ],
       'gemini-login': [
         {
           title: '1 · Giriş penceresini aç',
@@ -176,37 +212,6 @@ export function pluginGuideUI(api: any, notice: (s: string) => void, saved: (v: 
         {
           title: '5 · Bağlantıyı kontrol et',
           text: 'Bağlantıyı kontrol et’e bas. Bağlıysa Antigravity modelleri mesaj kutusundaki model listesine eklenir.',
-          finish: true,
-        },
-      ],
-      // v0.6.5: Gemini Live voice key from Google AI Studio
-      gemini: [
-        {
-          title: '1 · Google AI Studio’ya giriş yap',
-          text: 'Açılan sayfada Google hesabınla giriş yap. İlk kez giriyorsan kullanım şartlarını okuyup kabul et. Ücret ödemen gerekmez.',
-          page: 0,
-        },
-        {
-          title: '2 · API anahtarı oluştur',
-          text: 'Sağ üstteki API anahtarı oluştur / Create API key düğmesine bas. Anahtara Charles adını ver.',
-          page: 0,
-        },
-        {
-          title: '3 · Proje seç',
-          text: 'Proje olarak yeni bir proje oluştur (ör. Charles) ya da faturalandırması olmayan mevcut bir projeni seç, sonra Anahtar oluştur / Create key’e bas.',
-        },
-        {
-          title: '4 · Ücretsiz katmanı kontrol et',
-          text: 'Anahtar listesinde projenin yanında Free tier / Ücretsiz katman yazmalı. Set up billing / Faturalandırma görürsen dokunma; Charles için faturalandırma açman gerekmez.',
-          page: 0,
-        },
-        {
-          title: '5 · Anahtarı kopyala',
-          text: 'Anahtarın satırına tıklayıp kopyala simgesine bas. Anahtar bir şifre gibidir; kimseyle paylaşma, ekran görüntüsünde gösterme.',
-        },
-        {
-          title: '6 · Anahtarı yapıştır ve test et',
-          text: 'Anahtarı aşağıya yapıştır, Free Tier kutusunu işaretle ve Kaydet ve test et’e bas. Anahtar Windows şifrelemesiyle yalnızca bu bilgisayarda (%APPDATA%\\Charles) saklanır.',
           finish: true,
         },
       ],
@@ -298,6 +303,12 @@ export function pluginGuideUI(api: any, notice: (s: string) => void, saved: (v: 
       reopen.textContent = 'Bu adımın sitesini tekrar aç';
       reopen.onclick = () => void api.pluginsSetupPage(id, current.page);
       bubble.append(reopen);
+    }
+    for (const [label, page] of current.links || []) {
+      const link = document.createElement('button');
+      link.textContent = label;
+      link.onclick = () => void api.pluginsSetupPage(id, page).catch((e: Error) => notice(e.message));
+      bubble.append(link);
     }
     const loginOf = /^(gpt|claude|gemini|cursor|abacus|copilot)-login$/.exec(id)?.[1];
     const NAMES: Record<string, string> = { gpt: 'ChatGPT', claude: 'Claude', gemini: 'Antigravity', cursor: 'Cursor', abacus: 'Abacus AI', evren: 'EVREN', copilot: 'GitHub Copilot' };
@@ -424,47 +435,42 @@ export function pluginGuideUI(api: any, notice: (s: string) => void, saved: (v: 
         }
       };
       bubble.append(input, save);
-    } else if (current.finish && id === 'gemini') {
+    } else if (current.finish && id === 'azure-speech') {
+      const region = document.createElement('input');
+      region.type = 'text';
+      region.autocomplete = 'off';
+      region.spellcheck = false;
+      region.placeholder = 'Bölge · örneğin westeurope';
+      region.setAttribute('aria-label', 'Azure bölgesi');
       const input = document.createElement('input');
       input.type = 'password';
       input.autocomplete = 'off';
-      input.placeholder = 'Gemini API anahtarı';
-      input.setAttribute('aria-label', 'Gemini API anahtarı');
-      const label = document.createElement('label');
-      const free = document.createElement('input');
-      free.type = 'checkbox';
-      label.append(free, ' Projem Free Tier; faturalandırması kapalı');
+      input.placeholder = 'Azure Speech API anahtarı';
+      input.setAttribute('aria-label', 'Azure Speech API anahtarı');
       const save = document.createElement('button');
       save.className = 'primary';
-      save.textContent = 'Kaydet ve test et';
+      save.textContent = 'Doğrula ve kaydet';
       save.onclick = async () => {
         save.disabled = true;
         try {
-          const before = await api.liveVoiceStatus();
-          saved(
-            await api.liveVoiceSave({
-              key: input.value.trim(),
-              enabled: true,
-              freeProject: free.checked,
-              voice: before?.voice || '',
-            }),
-          );
+          if (!region.value.trim()) throw Error('Bölgeyi de yaz. Anahtarlar ve Uç Nokta sayfasındaki Konum/Bölge değeridir; örneğin westeurope.');
+          if (!input.value.trim()) throw Error('Önce Azure Speech anahtarını yapıştır.');
+          p.textContent = 'Anahtar doğrulanıyor…';
+          // the key stays in the box when it is refused: often only the region is wrong
+          await api.voiceAssistantMicrosoftKey({ action: 'save', key: input.value.trim(), region: region.value, activate: true });
           input.value = '';
-          p.textContent = 'Anahtar kaydedildi. Bağlantı sınanıyor; mikrofon açılmaz…';
-          try {
-            if (!(await api.liveVoiceStart())) throw Error('Bağlantı kurulamadı.');
-            p.textContent =
-              'Bağlantı başarılı. Gemini Live hazır: mikrofon düğmesine basıp konuşabilirsin. Kurulumu bitir düğmesine basabilirsin.';
-          } finally {
-            await api.liveVoiceStop();
-          }
+          p.textContent = 'Anahtar kaydedildi. Charles artık Microsoft William Multilingual sesiyle konuşuyor. Kurulumu bitir düğmesine basabilirsin.';
+          await saved(null);
         } catch (e) {
-          p.textContent = (e as Error).message;
+          const message = (e as Error).message;
+          p.textContent = /reddedildi|rejected/i.test(message)
+            ? 'Azure bu anahtarı kabul etmedi. Anahtar ve bölge aynı kaynağa ait olmalı: 5. adımdaki sayfadan ikisini de yeniden kopyala. Kaynağı yeni oluşturduysan birkaç dakika sonra tekrar dene.'
+            : message;
         } finally {
           save.disabled = false;
         }
       };
-      bubble.append(input, label, save);
+      bubble.append(region, input, save);
     } else if (current.finish) {
       if (id === 'google') {
         // v0.9.9: Google no longer offers the client JSON for download: the ID and the secret

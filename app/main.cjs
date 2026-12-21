@@ -138,12 +138,9 @@ const { Voice } = require('./voice/voice.cjs');
 let voice,
   voiceHeld = false,
   micArmedUntil = 0;
-let liveVoice,
-  liveRoom = null,
-  liveInput = '',
-  liveOutput = '',
-  liveTurnInput = '', // user's words kept across a tool call until the spoken answer arrives
-  liveMailAt = 0; // v0.9.9: when mail was last read out in a voice call (see mailTainted)
+let voiceSpeech,
+  voiceAssistant,
+  voiceRoom = null;
 let wakeVoice,
   wakeAllowed = false,
   plugins,
@@ -896,11 +893,11 @@ function stopWorkspaceDrag() {
   }
 }
 // v0.6.5: web search / YouTube / web address in the default browser (system/web-commands.cjs)
-function openWebCommand(cmd) {
+function openWebCommand(cmd, enOverride = null) {
   return require('./system/web-commands.cjs').openWeb(cmd, {
     openExternal: (url) => shell.openExternal(url),
     fetch: (url, options) => fetch(url, options),
-    en: !!v2?.data?.language && v2.data.language !== 'tr',
+    en: typeof enOverride === 'boolean' ? enOverride : !!v2?.data?.language && v2.data.language !== 'tr',
   });
 }
 // v0.7.2: "WhatsApp'tan Ahmet'e … mesajını at"
@@ -984,14 +981,15 @@ async function whatsappBubbleAction(action, args) {
   }
   throw Error('Bilinmeyen WhatsApp işlemi.');
 }
-function sendWhatsAppCommand(cmd) {
+function sendWhatsAppCommand(cmd, enOverride = null) {
   const wa = require('./system/whatsapp.cjs');
+  const en = typeof enOverride === 'boolean' ? enOverride : !!v2?.data?.language && v2.data.language !== 'tr';
   // v0.8.8: linked in Charles and the person is saved → straight through the gateway
   if (waLive?.link === 'connected' && cmd.to && whatsappContacts().read().autoSend) {
     const contact = whatsappContacts().find(cmd.to);
     if (contact)
       return waLive.sendTo(contact.phone, cmd.message).then(() =>
-        v2?.data?.language && v2.data.language !== 'tr'
+        en
           ? `Sent on WhatsApp to **${contact.name}**: “${cmd.message}”`
           : `WhatsApp’ta **${contact.name}** kişisine gönderildi: “${cmd.message}”`,
       );
@@ -1000,7 +998,7 @@ function sendWhatsAppCommand(cmd) {
     contacts: whatsappContacts(),
     openExternal: (url) => shell.openExternal(url),
     automate: (cfg) => wa.automateWhatsApp(cfg, { clipboard, log: (...a) => perfLog?.(...a) }),
-    en: !!v2?.data?.language && v2.data.language !== 'tr',
+    en,
   });
 }
 /** v0.9.18: what the notification cards stand next to. */
@@ -1702,13 +1700,13 @@ function position(animate = false) {
   }
 }
 function ignoreIslandPointer(ignore) {
-  // watchCursor already polls the pointer. During Live avoid forwarding global mouse
+  // watchCursor already polls the pointer. While voice session is active avoid forwarding global mouse
   // moves through Electron's Windows hook while the main process handles audio.
-  win.setIgnoreMouseEvents(ignore, ignore && !liveRoom ? { forward: true } : undefined);
+  win.setIgnoreMouseEvents(ignore, ignore && !voiceRoom ? { forward: true } : undefined);
 }
-function setLiveRoom(room) {
-  const changed = !!liveRoom !== !!room;
-  liveRoom = room;
+function setVoiceRoom(room) {
+  const changed = !!voiceRoom !== !!room;
+  voiceRoom = room;
   if (!changed || !win || win.isDestroyed()) return;
   if (ignoringPointer) {
     win.setIgnoreMouseEvents(false);
@@ -2074,107 +2072,6 @@ else {
         personal.save();
       }
       require('./personal/slime-migrate.cjs').fromDesignTest(app.getPath('appData'), personal);
-      liveVoice = new (require('./voice/gemini-live.cjs').GeminiLive)(
-        app.getPath('userData'),
-        safeStorage,
-        (event) => {
-          if (event.type === 'closed') {
-            voiceHeld = false;
-            micArmedUntil = 0;
-            setLiveRoom(null);
-          }
-          const c = event.data;
-          if (c) {
-            if (c.interrupted) liveInput = liveOutput = liveTurnInput = '';
-            const chunk = c.inputTranscription?.text || '';
-            if (chunk) liveInput = chunk.startsWith(liveInput) ? chunk : liveInput + chunk;
-            liveOutput += c.outputTranscription?.text || '';
-            if (c.turnComplete) {
-              // A request that triggers a tool ends its first turn without speech; the answer
-              // arrives in the next turn. Keep the user's words until an answer is spoken.
-              const said = liveInput.trim() || liveTurnInput.trim();
-              if (liveOutput.trim()) {
-                if (liveRoom === agent?.active && said) {
-                  agent.local(said, liveOutput);
-                  win?.webContents.send('live-voice-event', {
-                    type: 'transcript',
-                    input: said,
-                    output: liveOutput,
-                  });
-                }
-                liveTurnInput = '';
-              } else if (liveInput.trim()) liveTurnInput = liveInput;
-              liveInput = liveOutput = '';
-            }
-          }
-          win?.webContents.send('live-voice-event', event);
-        },
-        undefined,
-        async (request, signal, tool, context) => {
-          if (demo || !liveRoom || liveRoom !== agent.active)
-            throw Error('Sesli görüşme etkin değil.');
-          const { transcript, action, plugin } = await require('./voice/live-plugins.cjs').voiceIntent({
-            tool, request, read: context.readTranscript, signal,
-          });
-          if (signal.aborted || !liveRoom || liveRoom !== agent.active) throw Error('Sesli görüşme etkin değil.');
-          if (action) {
-            const result = await context.once(() => runCharlesAction(action, liveRoom));
-            return { result };
-          }
-          // v0.9.9: after mail was read out in this call, the voice model's own wording (which a
-          // mail may have steered) can no longer send messages or open pages; only what the user
-          // said counts, and computer tasks ask for approval (see core/untrusted.cjs).
-          const mailTainted = Date.now() - liveMailAt < 15 * 60000;
-          // v0.7.2: WhatsApp message by voice
-          const wa = require('./system/whatsapp.cjs');
-          const waArgs = tool === 'whatsapp_message' && !mailTainted ? context?.args || {} : null;
-          const waCommand =
-            (mailTainted ? null : wa.parseWhatsApp(request)) ||
-            wa.parseWhatsApp(transcript) ||
-            (waArgs && String(waArgs.message || '').trim()
-              ? { to: String(waArgs.to || '').trim().slice(0, 60), message: String(waArgs.message).trim().slice(0, 2000) }
-              : null);
-          if (waCommand) return { result: await sendWhatsAppCommand(waCommand) };
-          // v0.6.5: "YouTube'dan X aç", "internetten X ara" — no Codex needed
-          const web = require('./system/web-commands.cjs');
-          const mailAsk = plugin || require('./plugins/plugin-commands.cjs').parse(request);
-          const webCommand = mailAsk
-            ? null
-            : tool === 'open_web'
-              ? web.parseWebCommand(request) ||
-                web.parseWebCommand(transcript) ||
-                (request ? { kind: 'search', query: request, url: 'https://www.google.com/search?q=' + encodeURIComponent(request) } : null)
-              : (mailTainted ? null : web.parseWebCommand(request)) || web.parseWebCommand(transcript);
-          if (webCommand) return { result: await openWebCommand(webCommand) };
-          if (plugin) {
-            const voiceResult = await require('./voice/live-plugins.cjs').runVoicePlugin({
-              plugins,
-              transcript,
-              access: mailTainted ? 'ask' : personal.data.access,
-              signal,
-              onConfirm: (v) => {
-                win.webContents.send('plugin-confirm', v);
-              },
-            });
-            if (voiceResult?.mail) liveMailAt = Date.now();
-            return voiceResult;
-          }
-          const room = agent.current;
-          return require('./voice/live-computer.cjs').runComputerTask({
-            agent: room.agent,
-            request,
-            transcript,
-            cwd: room.cwd || app.getPath('desktop'),
-            access: mailTainted ? 'ask' : personal.data.access,
-            signal,
-            onStart: (text) => {
-              room._log.tail.push({ type: 'history-user', data: 'Sesli işlem: ' + text });
-              agent.scheduleSave();
-              eventToUi({ type: 'history-user', data: 'Sesli işlem: ' + text });
-            },
-          });
-        },
-      );
       require('./personal/creator-profile.cjs').importCreator(root, personal);
       performanceHistory = new (require('./system/performance.cjs').PerformanceHistory)(
         app.getPath('userData'),
@@ -2233,6 +2130,7 @@ else {
           if (win && !win.isDestroyed()) win.webContents.send('subagents-updated', { tasks, changed });
         },
       });
+      subagents.defaultClaudeEffort = () => v2.data.claudeSubagentEffort || 'auto';
       subagents.temporary = id => !!agent.rooms.get(String(id))?.temporary;
       subagents.on('preview', (v) => {
         if (win && !win.isDestroyed()) win.webContents.send('subagent-preview', v);
@@ -2243,6 +2141,48 @@ else {
         (url) => shell.openExternal(url),
         () => {},
       );
+      // v1.2.3: local Whisper + command router + multi-engine TTS voice assistant (replaces Gemini Live).
+      const sendVoiceEvent = (event) => {
+        if (win && !win.isDestroyed()) win.webContents.send('voice-assistant-event', event);
+      };
+      voiceSpeech = new (require('./voice/speech.cjs').Speech)(
+        app.getPath('userData'),
+        safeStorage,
+        sendVoiceEvent,
+        undefined,
+        { root },
+      );
+      voiceAssistant = new (require('./voice/assistant.cjs').Assistant)({
+        prefs: v2,
+        agent,
+        transport: subagents,
+        workspace: () => {
+          const dir = path.join(app.getPath('userData'), 'chat-workspace');
+          fs.mkdirSync(dir, { recursive: true });
+          return dir;
+        },
+        preferred: () => null,
+        speech: voiceSpeech,
+        voice,
+        plugins,
+        desktop,
+        access: () => personal.data.access,
+        blocked: () => micBlocked(),
+        roomInfo: (roomId) => {
+          const r = agent.rooms.get(roomId);
+          return r?.mode === 'project' && r.cwd ? { mode: 'project', cwd: r.cwd } : { mode: 'chat' };
+        },
+        tool: (action, roomId, en) => runCharlesAction(action, roomId, en),
+        web: (cmd, en) => openWebCommand(cmd, en),
+        send: (wa, en) => sendWhatsAppCommand(wa, en),
+        phase: (id, phase) => sendVoiceEvent({ type: 'phase', id, phase }),
+        closed: (id, reason) => {
+          voiceHeld = false;
+          micArmedUntil = 0;
+          setVoiceRoom(null);
+          sendVoiceEvent({ type: 'closed', id, reason: reason || '' });
+        },
+      });
       // Important mail and calendar reminders appear as bubbles under the island
       // (app/plugins/mail-alerts.cjs) instead of a Windows toast for every message.
       mailBubble = new (require('./plugins/mail-bubble.cjs').MailBubble)({
@@ -2370,14 +2310,26 @@ else {
         if (typeof data?.name === 'string' && Array.isArray(data.windows)) {
           const windows = data.windows.slice(0,2).filter(w => w && ['fiveHour','weekly'].includes(w.window) && Number.isFinite(w.remaining))
             .map(w => ({window:w.window, remaining:w.remaining, resetsAt:Number.isFinite(w.resetsAt) && Math.abs(w.resetsAt)<8e12 ? w.resetsAt : null}));
-          if (windows.length) quota = {name:data.name.slice(0,80), windows};
+          const provider = ['gpt','gemini','claude','cursor','abacus','evren','copilot'].includes(data.provider) ? data.provider : null;
+          if (windows.length) quota = {...(provider ? {provider} : {}), name:data.name.slice(0,80), windows};
         }
         agent.local(String(prompt || '').slice(0, 2000), message.slice(0, 4000), quota);
         return true;
       });
       // Quota watcher (renderer, src/island/quota-watch.ts) also shows a bubble when small.
       safeHandler('charles-bubble', (v) => {
+        // v1.2.3: update: only a card still on screen gets the new value; done: its window was renewed
+        if (v?.id && v.done === true) {
+          mailBubble.remove('charles|' + String(v.id).slice(0, 80));
+          return true;
+        }
+        if (v?.id && v.update === true) {
+          mailBubble.upsert(noticeCards.quota(v), { update: true });
+          return true;
+        }
         if (expanded || detached || !v?.id) return false;
+        // a new window's warning: the × of an earlier one does not hold it back
+        mailBubble.dismissed.delete('charles|' + String(v.id).slice(0, 80));
         mailBubble.add(noticeCards.quota(v));
         return true;
       });
@@ -2546,8 +2498,8 @@ else {
         micArmedUntil = 0;
         voice.stop();
         wakeVoice.stop();
-        liveVoice.stop();
-        setLiveRoom(null);
+        voiceAssistant?.stop('Arayüz yeniden başlatıldı.');
+        setVoiceRoom(null);
         if (details?.reason === 'clean-exit' || win.isDestroyed()) return;
         // v1.0.5: during the first load loadFirstPage() tries again itself (and writes it down); a crash
         // there neither counts against the three reloads below nor shows the "closed unexpectedly" notice
@@ -3192,7 +3144,7 @@ else {
       safeHandler('voice-arm', () => {
         if (micBlocked()) throw Error('Mikrofon kapalı. Üstteki mikrofon simgesinden açabilirsin.');
         if (!voice.available()) throw Error('Yerel ses modeli bulunamadı.');
-        if (voice.job) throw Error('Önce ses işlemini durdur.');
+        if (voiceHeld || voiceRoom || voice.job) throw Error('Önce ses işlemini durdur.');
         voiceHeld = true;
         micArmedUntil = Date.now() + 15000;
         clearTimeout(blurTimer);
@@ -3208,7 +3160,7 @@ else {
       });
       safeHandler('wake-arm', () => {
         if (micBlocked()) throw Error('Mikrofon kapalı. Üstteki mikrofon simgesinden açabilirsin.');
-        if (demo || !v2.data.wakeEnabled || !wakeVoice.available())
+        if (voiceHeld || voiceRoom || demo || !v2.data.wakeEnabled || !wakeVoice.available())
           throw Error('Hey Charles etkin değil veya yerel model bulunamadı.');
         wakeAllowed = true;
         micArmedUntil = Date.now() + 15000;
@@ -3247,66 +3199,99 @@ else {
         return v2.save();
       });
       safeHandler('wake-check', async (bytes) => {
-        if (!wakeAllowed || micBlocked() || voiceHeld || liveRoom || voice.job) return false;
+        if (!wakeAllowed || micBlocked() || voiceHeld || voiceRoom || voice.job) return false;
         if (bytes?.length > 160044) throw Error('Uyandırma kaydı çok uzun.');
         // v1.0.0: an empty transcript ([BLANK_AUDIO]) is "not the phrase", not an error
         const text = await wakeVoice.transcribe(bytes, { empty: true });
         return !!text && require('./voice/wake-profile.cjs').match(text, v2.data.wakeProfile);
       });
-      safeHandler('live-voice-status', () => liveVoice.status());
-      safeHandler('live-voice-save', (value) => liveVoice.save(value));
-      safeHandler('live-voice-clear', () => liveVoice.clear());
-      safeHandler('live-voice-key-page', () =>
+      safeHandler('voice-assistant-status', (update) => voiceAssistant.status(update));
+      safeHandler('voice-assistant-key', async (args = {}) => {
+        if (demo) throw Error('Önizleme modunda anahtar değiştirilmez.');
+        const p = voiceAssistant.prefs();
+        const lang = p.language || (v2.data.language === 'en' ? 'en' : 'tr');
+        const speechStatus = await voiceSpeech.change(args, lang);
+        if (args.activate && (args.action === 'save' || args.action === 'migrate') && speechStatus.configured) {
+          const latest = voiceAssistant.prefs();
+          voiceAssistant.save({
+            ...latest,
+            engine: 'google',
+            voices: {
+              ...latest.voices,
+            },
+          });
+        }
+        return voiceAssistant.status();
+      });
+      safeHandler('voice-assistant-key-page', () =>
         shell.openExternal('https://aistudio.google.com/api-keys'),
       );
-      safeHandler('live-voice-start', async () => {
-        if (demo) throw Error('Önizleme hesabına bağlanmaz.');
+      safeHandler('voice-assistant-microsoft-key', async (args = {}) => {
+        if (demo) throw Error('Önizleme modunda anahtar değiştirilmez.');
+        const p = voiceAssistant.prefs();
+        const lang = p.language || (v2.data.language === 'en' ? 'en' : 'tr');
+        const speechStatus = await voiceSpeech.changeMicrosoft(args, lang);
+        if (args.activate && args.action === 'save' && speechStatus.microsoftConfigured) {
+          const latest = voiceAssistant.prefs();
+          voiceAssistant.save({
+            ...latest,
+            engine: 'microsoft',
+            voices: {
+              ...latest.voices,
+            },
+          });
+        }
+        return voiceAssistant.status();
+      });
+      safeHandler('voice-assistant-microsoft-key-page', () =>
+        shell.openExternal('https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices'),
+      );
+      safeHandler('voice-assistant-preview', (opts = {}) => voiceSpeech.preview(opts));
+      safeHandler('voice-assistant-start', () => {
+        if (demo) throw Error('Önizleme modunda sesli asistan başlatılmaz.');
+        if (micBlocked()) throw Error('Mikrofon kapalı. Üstteki mikrofon simgesinden açabilirsin.');
+        if (!voice.available()) throw Error('Yerel ses modeli bulunamadı. Ses kurulumunu çalıştır.');
         if (voiceHeld || voice.job || agent.busy) throw Error('Önce etkin işlemi bitir.');
         clearTimeout(blurTimer);
+        wakeVoice.stop();
+        const id = voiceAssistant.start();
         voiceHeld = true;
         micArmedUntil = Date.now() + 30000;
-        wakeVoice.stop();
-        setLiveRoom(agent.active);
-        liveInput = liveOutput = liveTurnInput = '';
-        liveMailAt = 0;
-        try {
-          const connected = await liveVoice.start(personal.memory(), v2.data.language);
-          if (!connected) {
-            voiceHeld = false;
-            micArmedUntil = 0;
-            setLiveRoom(null);
-          } else micArmedUntil = Date.now() + 30000;
-          return connected;
-        } catch (e) {
-          voiceHeld = false;
-          micArmedUntil = 0;
-          setLiveRoom(null);
-          throw e;
-        }
+        setVoiceRoom(agent.active);
+        return { id, p: voiceAssistant.prefs() };
       });
-      safeHandler('live-voice-audio', (bytes) => {
-        if (liveRoom !== agent.active) {
-          liveVoice.stop('Sohbet değişti; sesli görüşme kapatıldı.');
-          return;
-        }
-        liveVoice.audio(bytes);
-      });
-      // Lets the renderer open the microphone while the Gemini connection is still being set
-      // up (both take a while; doing them one after the other made the call button slow).
-      safeHandler('live-voice-arm', () => {
-        if (micBlocked()) return false;
-        if (voiceHeld || voice.job) return false;
+      safeHandler('voice-assistant-turn', async (args = {}) => {
+        if (demo) throw Error('Önizleme modunda sesli asistan çalışmaz.');
+        if (!voiceAssistant.active()) throw Error('Ses oturumu açık değil.');
         micArmedUntil = Date.now() + 30000;
-        return true;
+        return voiceAssistant.turn(args);
       });
-      safeHandler('live-voice-stop', () => {
-        liveVoice.stop();
+      safeHandler('voice-assistant-speak', (args = {}) => voiceAssistant.speakReply(args));
+      safeHandler('voice-assistant-speak-local', async (args = {}) => {
+        const p = voiceAssistant.prefs();
+        const lang = args.language === 'en' ? 'en' : args.language === 'tr' ? 'tr' : p.language || 'tr';
+        return voiceSpeech.speak(
+          {
+            token: String(args.token || 'local:' + Date.now()),
+            p: { ...p, language: lang, engine: 'piper' },
+            output: String(args.text || ''),
+            private: true,
+          },
+          true,
+        );
+      });
+      safeHandler('voice-assistant-interrupt', () => voiceAssistant.interruptSpeech());
+      safeHandler('voice-assistant-speech-done', (id) => voiceAssistant.markSpeechEnded(id));
+      safeHandler('voice-assistant-stop', (reason = '', id) => {
+        if (!voiceAssistant.active() || (id && id !== voiceAssistant.activeSessionId())) return false;
+        voiceAssistant.stop(typeof reason === 'string' ? reason : '');
         voiceHeld = false;
         micArmedUntil = 0;
-        setLiveRoom(null);
+        setVoiceRoom(null);
+        return true;
       });
       safeHandler('voice-transcribe', async (bytes) => {
-        if (!voiceHeld) throw Error('Önce mikrofon düğmesine bas.');
+        if (!voiceHeld || voiceRoom) throw Error('Önce mikrofon düğmesine bas.');
         micArmedUntil = 0;
         try {
           return await voice.transcribe(bytes);
@@ -3317,13 +3302,14 @@ else {
       });
       safeHandler('voice-speak', (text) => voice.speak(text, v2.data.language));
       safeHandler('voice-stop', () => {
+        if (voiceRoom) return false;
         micArmedUntil = 0;
         voiceHeld = false;
         voice.stop();
         lastInside = Date.now();
       });
       // v0.6.5: the microphone button in the panel header. While it is off nothing in Charles
-      // may open the microphone (Hey Charles, dictation, Gemini Live, wake training).
+      // may open the microphone (Hey Charles, dictation, voice assistant, wake training).
       safeHandler('mic-privacy', (value) => {
         if (value !== undefined && value !== null) {
           if (typeof value !== 'boolean') throw Error('Geçersiz mikrofon tercihi.');
@@ -3337,8 +3323,8 @@ else {
               wakeVoice.stop();
             } catch {}
             try {
-              liveVoice?.stop();
-              setLiveRoom(null);
+              voiceAssistant?.stop('Mikrofon kapatıldı.');
+              setVoiceRoom(null);
             } catch {}
             try {
               voice.stop();
@@ -3380,20 +3366,28 @@ else {
           w.webContents.on('will-navigate',e=>e.preventDefault());
           w.on('closed',()=>{if(calculator===w) calculator=null;});
           try{await w.loadURL('charles://app/calculator.html?lang='+encodeURIComponent(v2.data.language||'tr'));}
-          catch(e){w.destroy();throw e;}
+          catch(e){if(calculator===w)calculator=null;w.destroy();throw e;}
         }
         if(calculator?.isMinimized())calculator.restore();
-        calculator?.show();calculator?.focus();
+        // Briefly pulse topmost so the calculator window surfaces cleanly above the always-on-top island.
+        try { calculator?.setAlwaysOnTop(true); } catch {}
+        calculator?.show();
+        calculator?.moveTop?.();
+        calculator?.focus();
+        try { calculator?.setAlwaysOnTop(false); } catch {}
       }
       safeHandler('calculator', openCalculator);
 
-      async function runCharlesAction(action, roomId) {
+      async function runCharlesAction(action, roomId, en = false) {
         if (demo) throw Error('Önizleme modunda bu işlem yapılamaz.');
         if (roomId !== agent.active) throw Error('Sohbet değişti. İşlem yapılmadı.');
         if (!action.tool && agent.rooms.get(roomId)?.temporary)
-          return 'Geçici sohbetten takvime veya hatırlatıcılara kayıt yapmıyorum.';
+          return en
+            ? 'I do not save calendar events or reminders from a temporary chat.'
+            : 'Geçici sohbetten takvime veya hatırlatıcılara kayıt yapmıyorum.';
         return performCharlesAction(action, {
           personal,
+          en,
           writer: action.calendar ? plugins.calendarWriter() : null,
           open: async (tool) => {
             if (tool === 'calculator') return openCalculator();
@@ -3411,14 +3405,26 @@ else {
         });
       }
       const links = require('./ai/chat-links.cjs');
-      safeHandler('session-new', () => agent.add());
-      safeHandler('session-temporary', () => agent.add(true));
+      safeHandler('session-new', () => {
+        voiceAssistant?.stop('Sohbet değişti.');
+        return agent.add();
+      });
+      safeHandler('session-temporary', () => {
+        voiceAssistant?.stop('Sohbet değişti.');
+        return agent.add(true);
+      });
       safeHandler('session-branch', args => links.branch(agent,{...args,label:
         ({en:'Branch',de:'Zweig',fr:'Branche',es:'Rama',zh:'分支'})[v2.data.language]||'Dal'}));
       safeHandler('session-link', args => links.setLink(agent,args));
       safeHandler('side-question',links.sideQuestions(agent,root,path.join(app.getPath('userData'),'chat-workspace'),demo));
-      safeHandler('session-select', (id) => agent.select(id));
-      safeHandler('session-close', () => agent.close());
+      safeHandler('session-select', (id) => {
+        if (id !== agent.active) voiceAssistant?.stop('Sohbet değişti.');
+        return agent.select(id);
+      });
+      safeHandler('session-close', () => {
+        voiceAssistant?.stop('Sohbet kapatıldı.');
+        return agent.close();
+      });
       safeHandler('open-project', async () => {
         const dir = agent.current.cwd;
         if (!dir) throw Error('Önce proje seçin.');
@@ -3752,12 +3758,12 @@ else {
         mic: {
           blocked: micBlocked,
           arm: () => {
-            if (voiceHeld || liveRoom) return false;
+            if (voiceHeld || voiceRoom) return false;
             micArmedUntil = Date.now() + 15000;
             return true;
           },
           off: () => {
-            if (!voiceHeld && !liveRoom) micArmedUntil = 0;
+            if (!voiceHeld && !voiceRoom) micArmedUntil = 0;
           },
         },
         BrowserWindow,
@@ -4497,7 +4503,8 @@ else {
         }
       };
       safeHandler('send', (args) => heldTurn(async (turnRoom) => {
-        if (liveRoom) throw Error('Önce sesli görüşmeyi bitir.');
+        if (args?.roomId && args.roomId !== turnRoom) throw Error('Sohbet değişti. Mesaj gönderilmedi.');
+        if (voiceRoom) throw Error('Önce sesli asistanı kapat.');
         if (!args || typeof args !== 'object') throw new Error('Geçersiz istek.');
         // v0.9.25: files alone are a message too (CH-109): the AI gets a short request, the chat
         // shows only the files
@@ -4747,6 +4754,29 @@ else {
           agent.local(args.prompt, local);
           return { localAction: true, message: local };
         }
+        const unified =
+          !args.attachments?.length && !args.task && !untrusted
+            ? require('./voice/commands.cjs').parseUnifiedLocal(typedText())
+            : null;
+        if (unified) {
+          if (demo) throw Error('Önizleme modunda uygulama açılmaz.');
+          const room = agent.current;
+          if (room.agent.busy) throw Error('Önce çalışan işi durdurun.');
+          const en = v2?.data?.language === 'en';
+          const out = [];
+          for (const step of unified) {
+            try {
+              if (step.kind === 'tool') out.push(await runCharlesAction(step.action, turnRoom, en));
+              else if (step.kind === 'web') out.push(await openWebCommand(step.web, en));
+              else out.push(await require('./voice/commands.cjs').control(desktop, step, en));
+            } catch (e) {
+              out.push((en ? 'Step failed: ' : 'İşlemi tamamlayamadım: ') + e.message);
+            }
+          }
+          const message = out.join('\n');
+          agent.local(args.prompt, message);
+          return { localAction: true, message };
+        }
         const command = !args.attachments?.length && !args.task && parseCommand(typedText());
         if (command) {
           if (demo) throw Error('Önizleme modunda uygulama açılmaz.');
@@ -4897,7 +4927,7 @@ else {
                   '|' +
                   (aiExt?.instructions ? require('node:crypto').createHash('sha256').update(aiExt.instructions).digest('hex') : ''),
                 execute: (name, toolArgs, signal) => {
-                  if (subagentCtx && (name === 'list_subagent_providers' || name === 'run_subagents')) {
+                  if (subagentCtx && (name === 'list_subagent_providers' || name === 'run_subagents' || name === 'wait_subagents')) {
                     return executeSubagentTool(name, toolArgs, { ...subagentCtx, signal });
                   }
                   if (aiExt?.execute) return aiExt.execute(name, toolArgs, signal);
@@ -4924,6 +4954,7 @@ else {
           access: untrusted ? 'ask' : personal.data.access,
           folders,
           hasDocument: !!args.hasDocument,
+          steer: Boolean(args.steer),
           untrusted,
           subagentTools,
           subagentCtx,
@@ -5004,9 +5035,11 @@ else {
         return true;
       });
       safeHandler('open-data-folder', () => shell.openPath(app.getPath('userData')));
-      safeHandler('interrupt', () => {
+      safeHandler('interrupt', (opts = {}) => {
+        if (opts?.roomId && opts.roomId !== agent.active) throw Error('Sohbet değişti. İşlem yapılmadı.');
+        const steer = !!(opts && typeof opts === 'object' && opts.steer);
         subagents?.cancelParent(agent.active);
-        return agent.interrupt();
+        return agent.interrupt({ steer });
       });
       // v1.0.2: In-Charles Subagents IPC
       safeHandler('subagents-list', (parentId = null) => subagents?.list(parentId ? String(parentId) : null) || []);
@@ -5624,8 +5657,9 @@ else {
         delete wsCache.home;
         return r;
       });
-      safeHandler('steer', async (text, attachments) => {
-        if (liveRoom) throw Error('Önce sesli görüşmeyi bitir.');
+      safeHandler('steer', async (text, attachments, roomId) => {
+        if (roomId && agent.active !== roomId) throw Error('Sohbet değişti. Ek talimat gönderilmedi.');
+        if (voiceRoom) throw Error('Önce sesli asistanı kapat.');
         if (attachments === undefined || (Array.isArray(attachments) && !attachments.length)) return agent.steer(text);
         if (!Array.isArray(attachments) || !attachments.every((id) => typeof id === 'string')) throw Error('Geçersiz ek listesi.');
         // Outside content must wait for a turn with tools disabled.
@@ -5638,7 +5672,10 @@ else {
         const steered = await agent.steer(text, inputs, previews);
         return inputs.cut?.length ? { ...steered, cut: inputs.cut } : steered;
       });
-      safeHandler('new-chat', (options) => agent.reset(options));
+      safeHandler('new-chat', (options) => {
+        voiceAssistant?.stop('Sohbet sıfırlandı.');
+        return agent.reset(options);
+      });
       safeHandler('reply', (args) => agent.reply(args));
       screen.on('display-metrics-changed', position);
       screen.on('display-added', position);
@@ -5717,7 +5754,7 @@ else {
         const over = Math.hypot(point.x - (b.x + b.width / 2), point.y - (b.y + b.height * 0.53)) < b.width * 0.36;
         if (over === petHover) return;
         petHover = over;
-        petWin.setIgnoreMouseEvents(!over, !over && !liveRoom ? { forward: true } : undefined);
+        petWin.setIgnoreMouseEvents(!over, !over && !voiceRoom ? { forward: true } : undefined);
       }
       function watchCursor() {
         const interval = hidden ? 220 : detached || workspace ? 50 : 33;
@@ -5842,7 +5879,7 @@ else {
         powerMonitor.on(event, () => {
           computerTime.pause();
           dictation?.cancel();
-          liveVoice.stop('Bilgisayar kilitlendi veya uykuya geçti; mikrofon kapatıldı.');
+          voiceAssistant?.stop('Bilgisayar kilitlendi veya uykuya geçti; mikrofon kapatıldı.');
           voice.stop();
           wakeVoice.stop();
           wakeAllowed = false;
@@ -5905,7 +5942,7 @@ else {
     // v1.0.0 (bughunt): Extras has no pause method any more (the service tracker went with its
     // timer); calling it threw here and every step below (voice, helpers, AI connections) was skipped
     voice?.stop();
-    liveVoice?.stop();
+    voiceAssistant?.stop();
     wakeVoice?.stop();
     desktop.stop();
     require('./system/helper-hub.cjs').hub().stop();

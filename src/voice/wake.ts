@@ -1,4 +1,5 @@
 import { WakeGate, WAKE } from './wake-gate';
+import type { WakeHandoff } from './voice-assistant';
 export function wave(chunks: Float32Array[]) {
   const n = chunks.reduce((s, c) => s + c.length, 0),
     bytes = new Uint8Array(44 + n * 2),
@@ -27,12 +28,20 @@ export function wave(chunks: Float32Array[]) {
     }
   return bytes;
 }
-export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => void) {
+export function wakeUI(
+  api: any,
+  busy: () => boolean,
+  notice: (s: string) => void,
+  onWakeHandoff?: (handoff: WakeHandoff) => Promise<void> | void,
+) {
   const section = document.createElement('section');
   section.className = 'setting-section';
   section.innerHTML =
-    '<h3>Hey Charles</h3><label><input type="checkbox" id="wake-enabled"> Hey Charles diyerek sesli görüşmeyi başlat</label><p class="hint">Uyandırma sözü bilgisayarında aranır. Özellik açıkken mikrofon dinlemede kalır. “Hey Charles” dedikten sonra panelin açılmasını bekleyip konuş. Gemini Live seçiliyse sonraki görüşme Google’a gönderilir.</p><p id="wake-status" class="hint" role="status"></p>';
-  document.querySelector('.settings-page[data-category=general]')!.append(section);
+    '<h3>Hey Charles</h3><label><input type="checkbox" id="wake-enabled"> Hey Charles diyerek sesli asistanı başlat</label><p class="hint">Uyandırma sözü ve komutlar bilgisayarında işlenir. “Hey Charles, müziği durdur” gibi tek nefeste konuşabilirsin.</p><p id="wake-status" class="hint" role="status"></p>';
+  const targetPage =
+    document.querySelector('.settings-page[data-category=voice-assistant]') ||
+    document.querySelector('.settings-page[data-category=general]')!;
+  targetPage.append(section);
   const toggle = document.getElementById('wake-enabled') as HTMLInputElement,
     note = document.getElementById('wake-status')!;
   let enabled = false,
@@ -65,7 +74,7 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
     document.body.dataset.micOff === 'true' ||
     document.body.dataset.wakeTraining === 'true' ||
     busy() ||
-    document.body.dataset.liveVoice === 'active' ||
+    document.body.dataset.voiceAssistant === 'active' ||
     document.body.dataset.voicePhase === 'recording' ||
     document.body.dataset.voicePhase === 'transcribing' ||
     mic.disabled ||
@@ -100,11 +109,12 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
     const token = ++epoch;
     try {
       await api.wakeArm();
+      if (token !== epoch || occupied()) return;
       const s = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
         video: false,
       });
-      if (token !== epoch) {
+      if (token !== epoch || occupied()) {
         s.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -117,14 +127,17 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
       processor = ctx.createScriptProcessor(4096, 1, 1);
       gain = ctx.createGain();
       gain.gain.value = 0;
-      // Never accumulate stale recognitions on slower CPUs. Keep just the latest span.
+      // Never accumulate stale recognitions on slower CPUs. Keep just the latest span
+      // plus ~400 ms pre-wake ring and all speech spoken while wakeCheck is running.
       const recent = new Map<number, Float32Array>();
-      let checking = false, waiting: Uint8Array | null = null;
+      let checking = false;
+      let waiting: { bytes: Uint8Array; spanStart: number } | null = null;
+      const PRE_WAKE_FRAMES = 2; // 2 * 256 ms = 512 ms (>= 400 ms pre-wake lead-in)
       gate.restart();
-      const send = (bytes: Uint8Array) => {
+      const send = (bytes: Uint8Array, spanStart: number) => {
         if (token !== epoch || occupied()) return;
         if (checking) {
-          waiting = bytes;
+          waiting = { bytes, spanStart };
           return;
         }
         checking = true;
@@ -133,13 +146,55 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
           .then(async (hit: boolean) => {
             if (hit && token === epoch && !occupied()) {
               waiting = null;
-              stop();
               cooldown = Date.now() + 5000;
-              await api.expand(true);
-              await new Promise((r) => setTimeout(r, 400));
-              if (enabled && !paused && !occupied()) {
-                notice('Hey Charles duydum. Konuşabilirsin.');
-                mic.click();
+              if (onWakeHandoff && stream && ctx && source) {
+                // Single-mic handoff: do NOT close and reopen the MediaStream!
+                // Transfer ~400 ms pre-wake + wake span + everything captured while wakeCheck ran.
+                const from = Math.max(0, spanStart - PRE_WAKE_FRAMES);
+                const initialFrames: Float32Array[] = [];
+                for (let i = from; i <= gate.i; i++) {
+                  const fr = recent.get(i);
+                  if (fr) initialFrames.push(fr.slice());
+                }
+                const liveStream = stream;
+                const liveCtx = ctx;
+                const liveSource = source;
+                // Continue capturing while the main process opens the session.
+                const bridge = processor!;
+                const bridgeGain = gain!;
+                bridge.onaudioprocess = (event) => {
+                  initialFrames.push(event.inputBuffer.getChannelData(0).slice());
+                  if (initialFrames.length > 80) initialFrames.shift();
+                };
+                const detach = () => {
+                  bridge.onaudioprocess = null;
+                  liveSource.disconnect(bridge);
+                  bridge.disconnect();
+                  bridgeGain.disconnect();
+                };
+                epoch++;
+                processor = null;
+                gain = null;
+                stream = null;
+                ctx = null;
+                source = null;
+                void api.wakeStop();
+                note.textContent = 'Uyandırma dinlemesi beklemede.';
+                await onWakeHandoff({
+                  stream: liveStream,
+                  ctx: liveCtx,
+                  source: liveSource,
+                  initialFrames,
+                  detach,
+                });
+              } else {
+                stop();
+                await api.expand(true);
+                await new Promise((r) => setTimeout(r, 250));
+                if (enabled && !paused && !occupied()) {
+                  notice('Hey Charles duydum. Konuşabilirsin.');
+                  mic.click();
+                }
               }
             }
           })
@@ -148,13 +203,13 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
             checking = false;
             const next = waiting;
             waiting = null;
-            if (next && token === epoch) send(next);
+            if (next && token === epoch) send(next.bytes, next.spanStart);
           });
       };
       processor.onaudioprocess = (e) => {
         if (token !== epoch || occupied()) return;
         const a = e.inputBuffer.getChannelData(0),
-          frame = recent.get(gate.i + 1 - 64) || new Float32Array(a.length);
+          frame = new Float32Array(a.length);
         let energy = 0;
         for (let i = 0; i < a.length; i++) energy += a[i] * a[i];
         const rms = Math.sqrt(energy / a.length);
@@ -162,14 +217,14 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
         const span = gate.push(rms);
         frame.set(a);
         recent.set(gate.i, frame);
-        recent.delete(gate.i - 64);
+        recent.delete(gate.i - 96);
         if (!span) return;
         const clip: Float32Array[] = [];
         for (let i = span[0]; i <= span[1]; i++) {
-          const frame = recent.get(i);
-          if (frame) clip.push(frame);
+          const fr = recent.get(i);
+          if (fr) clip.push(fr);
         }
-        send(wave(clip));
+        send(wave(clip), span[0]);
       };
       source.connect(processor);
       processor.connect(gain);
@@ -206,13 +261,16 @@ export function wakeUI(api: any, busy: () => boolean, notice: (s: string) => voi
   mic.addEventListener(
     'pointerdown',
     () => {
-      if (stream) {
+      if (stream || starting) {
         stop();
         cooldown = Date.now() + 3000;
       }
     },
     true,
   );
+  document.addEventListener('charles-assistant-opening', () => {
+    if (stream || starting) stop();
+  });
   window.setInterval(() => {
     if (occupied() && stream) stop();
     else void start();

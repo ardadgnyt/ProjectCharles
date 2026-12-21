@@ -27,6 +27,7 @@ export type SubagentTask = {
   status: SubagentStatus;
   provider?: string;
   model?: string;
+  effort?: string;
   lastAction?: string;
   logs: SubagentLog[];
   result?: string;
@@ -34,6 +35,8 @@ export type SubagentTask = {
   createdAt?: number;
   startedAt?: number;
   finishedAt?: number;
+  /** v1.2.3: task has direct file-editing access (without shell commands) */
+  canWrite?: boolean;
   /** v1.0.4: read back from disk at start-up, i.e. made in an earlier run of Charles */
   restored?: boolean;
 };
@@ -155,7 +158,11 @@ function tidyModelName(provKey: string, rawModel: string): string {
   return words.join(' ').replace(/(\d) (\d)/g, '$1.$2');
 }
 
-export function formatProviderModel(provider?: string, model?: string): string {
+export function formatProviderModel(provider?: string, model?: string, effort?: string): string {
+  if (effort && effort !== 'auto') {
+    const label = effort === 'xhigh' ? 'Extra High' : effort[0].toUpperCase() + effort.slice(1);
+    return formatProviderModel(provider, model) + ' · ' + label;
+  }
   const rawProv = String(provider || '').trim();
   let rawModel = String(model || '').trim();
   let provKey = rawProv.toLowerCase();
@@ -224,6 +231,7 @@ export function normalizeTask(raw: any): SubagentTask | null {
     status,
     provider: raw.provider ? String(raw.provider) : undefined,
     model: raw.model ? String(raw.model) : undefined,
+    effort: raw.effort ? String(raw.effort) : undefined,
     lastAction,
     logs,
     result: raw.result !== undefined && raw.result !== null ? String(raw.result).trim() : '',
@@ -231,6 +239,7 @@ export function normalizeTask(raw: any): SubagentTask | null {
     createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : undefined,
     startedAt: Number.isFinite(Number(raw.startedAt)) ? Number(raw.startedAt) : undefined,
     finishedAt: Number.isFinite(Number(raw.finishedAt)) ? Number(raw.finishedAt) : undefined,
+    canWrite: raw.canWrite === true,
     restored: raw.restored === true,
   };
 }
@@ -433,7 +442,7 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
     titleEl.textContent = task.title;
 
     const modelEl = card.querySelector<HTMLElement>('.sa-model-pill')!;
-    const modelText = formatProviderModel(task.provider, task.model);
+    const modelText = formatProviderModel(task.provider, task.model, task.effort);
     modelEl.textContent = modelText;
     modelEl.hidden = !modelText;
 

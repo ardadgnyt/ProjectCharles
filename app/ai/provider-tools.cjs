@@ -55,12 +55,25 @@ function cleanFolders(folders) {
  * A turn that carries outside content (a mail, a page) gets none of it: main.cjs sends it in chat mode
  * with "Onay iste" and no folders.
  */
-function fileAccess({ mode, access, projectDir = null, folders = [] }) {
+function fileAccess({ mode, access, projectDir = null, folders = [], allowCommands = true, chatWrite = false, readEverywhere = false }) {
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
-  if (level === 'full') return { everywhere: true, dirs: [], write: true, commands: true };
+  if (level === 'full') return { everywhere: true, dirs: [], write: true, commands: allowCommands !== false };
   const project = mode === 'project' && projectDir ? [projectDir] : [];
   const dirs = cleanFolders([...project, ...cleanFolders(folders)]);
-  return { everywhere: false, dirs, write: project.length > 0 && level === 'auto', commands: false };
+  if (readEverywhere === true) {
+    return {
+      everywhere: true,
+      dirs,
+      write: false,
+      commands: false,
+    };
+  }
+  return {
+    everywhere: false,
+    dirs,
+    write: level === 'auto' && (project.length > 0 || (chatWrite === true && dirs.length > 0)),
+    commands: false,
+  };
 }
 
 /**
@@ -75,12 +88,16 @@ function accessPrompt(reach, { project = null, access = 'ask', canOpen = true } 
   const others = (reach?.dirs || []).filter((d) => !project || !samePath(d, project));
   const list = others.join('; ');
   const close = 'Kullanıcıyla Türkçe konuş; sonunda değişen dosyaları kısaca özetle. Yapmadığın işlemleri yaptığını söyleme.\n';
+  if (reach?.everywhere && !reach.write)
+    return 'Bu görevde dosyaları yalnızca okuyup inceleyebilirsin. Dosya düzenleme veya komut çalıştırma iznin yok. ' + close;
   if (reach?.everywhere)
     return (
       'Sen Charles, HzPederPan tarafından geliştirilmiş bir masaüstü asistanısın. ' +
       (project ? 'Kullanıcının seçtiği proje klasörü: ' + project + '. ' : '') +
-      'Erişim ayarı “Tam erişim”: bu bilgisayardaki dosyaları okuyabilir, oluşturabilir, düzenleyebilir ve komut çalıştırabilirsin (mevcut Windows hesabının yetkileriyle). ' +
-      'İstenen işi gerçekten yap: örneğin bir Word belgesi gerekiyorsa onu oluşturan programı çalıştırıp dosyayı kaydet. Dosya silmek gibi geri alınamayan işlemlerden önce kullanıcıya sor. ' +
+      (reach.commands
+        ? 'Erişim ayarı “Tam erişim”: bu bilgisayardaki dosyaları okuyabilir, oluşturabilir, düzenleyebilir ve komut çalıştırabilirsin (mevcut Windows hesabının yetkileriyle). ' +
+          'İstenen işi gerçekten yap: örneğin bir Word belgesi gerekiyorsa onu oluşturan programı çalıştırıp dosyayı kaydet. Dosya silmek gibi geri alınamayan işlemlerden önce kullanıcıya sor. '
+        : 'Erişim ayarı “Tam erişim” (komutsuz dosya erişimi): bu bilgisayardaki dosyaları doğrudan okuyabilir, oluşturabilir ve düzenleyebilirsin; kabuk/terminal komutu çalıştırma iznin yok. ') +
       close
     );
   if (project)
@@ -95,11 +112,14 @@ function accessPrompt(reach, { project = null, access = 'ask', canOpen = true } 
       close
     );
   if (list)
-    return (
-      'Sen Charles, HzPederPan tarafından geliştirilmiş bir masaüstü sohbet asistanısın. Kullanıcının bu sohbette yazdığı şu klasörlerdeki dosyaları okuyabilirsin (salt okunur): ' +
-      list +
-      '. Dosya oluşturamaz, değiştiremez ve komut çalıştıramazsın; değişiklik gerekiyorsa bunu açıkça söyle (Proje modunda ya da Tam erişimle yapılabilir). Yapmadığın işlemleri yaptığını söyleme.\n'
-    );
+    return reach?.write
+      ? 'Sen Charles, HzPederPan tarafından geliştirilmiş bir masaüstü asistanısın. Şu klasörlerdeki dosyaları okuyabilir, oluşturabilir ve düzenleyebilirsin (komut çalıştırma iznin yok): ' +
+          list +
+          '. ' +
+          close
+      : 'Sen Charles, HzPederPan tarafından geliştirilmiş bir masaüstü sohbet asistanısın. Kullanıcının bu sohbette yazdığı şu klasörlerdeki dosyaları okuyabilirsin (salt okunur): ' +
+          list +
+          '. Dosya oluşturamaz, değiştiremez ve komut çalıştıramazsın; değişiklik gerekiyorsa bunu açıkça söyle (Proje modunda ya da Tam erişimle yapılabilir). Yapmadığın işlemleri yaptığını söyleme.\n';
   return 'Sen Charles, HzPederPan tarafından geliştirilmiş bir masaüstü sohbet asistanısın. Bu bağlantıda bilgisayar araçların yok. Kullanıcı bir dosya ya da klasörle çalışmanı isterse tam yolunu mesajına yazmasını söyle; Charles o klasörü sana okuma için açar. Yapmadığın işlemleri yaptığını söyleme.\n';
 }
 
@@ -125,14 +145,16 @@ function geminiModel(model) {
 // C:\Windows\win.ini, writing, commands and URLs were all refused). agy's built-in web search and
 // image generator are not permission actions; they run in this mode and send nothing beyond what
 // the conversation already sends to Google.
-const AGY_ACTIONS = ['read_file', 'write_file', 'command', 'unsandboxed', 'mcp', 'read_url', 'execute_url'];
+const AGY_ACTIONS = ['read_file', 'write_file', 'command', 'mcp', 'read_url', 'execute_url'];
 /** read_file(C:/folder/**): agy's rules name a path with forward slashes. */
 function agyRule(action, dir) {
   return `${action}(${String(dir).replace(/\\/g, '/').replace(/\/+$/, '')}/**)`;
 }
-function geminiSettings(access, tools, { imageDir = null, projectDir = null, web = false, folders = [], everywhere = false, subagentMcp = false } = {}) {
+function geminiSettings(access, tools, { imageDir = null, projectDir = null, web = false, folders = [], everywhere = false, commands = true, write = false, subagentMcp = false } = {}) {
   // v1.0.7: "Tam erişim": every file and commands, like Codex (no external MCP, no URL execution).
   // v1.1.2: when subagentMcp is active, Charles's isolated Gemini profile contains ONLY charles_subagents in mcp_config.json.
+  // v1.2.3: when commands === false (subagents), allow direct file read/write without shell commands.
+  // Note: agy.exe deprecated unsandboxed(*) in favor of command(*); emit only valid rules.
   if (everywhere)
     return {
       toolPermission: 'request-review',
@@ -140,8 +162,19 @@ function geminiSettings(access, tools, { imageDir = null, projectDir = null, web
       useG1Credits: false,
       enableTelemetry: false,
       permissions: {
-        allow: ['read_file(*)', 'write_file(*)', 'command(*)', 'unsandboxed(*)', 'read_url(*)', ...(subagentMcp ? ['mcp(charles_subagents/*)'] : [])],
-        deny: [...(subagentMcp ? [] : ['mcp(*)']), 'execute_url(*)'],
+        allow: [
+          'read_file(*)',
+          ...(write ? ['write_file(*)'] : []),
+          ...(commands ? ['command(*)'] : []),
+          ...(write ? ['read_url(*)'] : []),
+          ...(subagentMcp ? ['mcp(charles_subagents/*)'] : []),
+        ],
+        deny: [
+          ...(write ? [] : ['write_file(*)', 'read_url(*)']),
+          ...(commands ? [] : ['command(*)']),
+          ...(subagentMcp ? [] : ['mcp(*)']),
+          'execute_url(*)',
+        ],
       },
     };
   const allow = [];
@@ -150,13 +183,13 @@ function geminiSettings(access, tools, { imageDir = null, projectDir = null, web
   if (web && !(tools && projectDir)) allow.push('read_url(*)');
   if (tools && projectDir) {
     allow.push(agyRule('read_file', projectDir), 'read_url(*)');
-    if (access === 'auto' || access === 'full') allow.push(agyRule('write_file', projectDir));
+    if (write || access === 'auto' || access === 'full') allow.push(agyRule('write_file', projectDir));
   }
-  // v1.0.7: the folders named in the chat, as many as there are (read; in a project with Otomatik also written)
+  // v1.0.7: the folders named in the chat, as many as there are (read; in a project or write-enabled subagent also written)
   for (const f of cleanFolders(folders)) {
     if (projectDir && samePath(f, projectDir)) continue;
     allow.push(agyRule('read_file', f));
-    if (tools && projectDir && (access === 'auto' || access === 'full')) allow.push(agyRule('write_file', f));
+    if (write || (tools && projectDir && (access === 'auto' || access === 'full'))) allow.push(agyRule('write_file', f));
   }
   const granted = new Set(allow.map((a) => a.slice(0, a.indexOf('('))));
   return {
@@ -186,15 +219,25 @@ const WEB_TASKS = ['web', 'research'];
 const CLAUDE_SUBAGENT_MCP_TOOLS = [
   'mcp__charles_subagents__list_subagent_providers',
   'mcp__charles_subagents__run_subagents',
+  'mcp__charles_subagents__wait_subagents',
 ];
 
-function launchPlan({ provider, model, mode, access, projectDir, workspace, subagent = false, images = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false, includeSubagentMcp = true, claudeExtraMcpTools = [] }) {
+function launchPlan({ provider, model, mode, access, projectDir, workspace, subagent = false, fullRead = false, voice = false, images = false, streamInput = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false, includeSubagentMcp = true, claudeExtraMcpTools = [] }) {
   const web = WEB_TASKS.includes(task);
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
   const cwd = tools ? projectDir : workspace;
   // v1.0.7: the files this message may reach (fileAccess); a chat with files gets the project's time
-  const reach = fileAccess({ mode, access: level, projectDir: tools ? projectDir : null, folders });
+  // v1.2.3: subagents never gain shell commands, while inheriting file write (or fullRead) access across all providers.
+  const reach = fileAccess({
+    mode,
+    access: level,
+    projectDir: tools ? projectDir : null,
+    folders,
+    allowCommands: !subagent,
+    chatWrite: false,
+    readEverywhere: subagent && fullRead === true && level === 'ask',
+  });
   const named = reach.dirs.filter((d) => !samePath(d, cwd));
   const working = tools || reach.everywhere || reach.dirs.length > 0;
   const timeoutMs = working || subagentMcp || claudeMcpFile ? 20 * 60 * 1000 : 180000;
@@ -210,12 +253,13 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
       : [];
     const mcpAllow = claudeMcpFile ? [...(includeSubagentMcp ? CLAUDE_SUBAGENT_MCP_TOOLS : []), ...extraMcpAllow] : [];
     if (reach.everywhere) {
-      // v1.0.7: "Tam erişim": every file and the command tools, like Codex
-      const builtin = [...EDIT_TOOLS, ...SHELL_TOOLS].join(',');
-      cli.push('--tools', builtin, '--allowedTools', [...EDIT_TOOLS, ...SHELL_TOOLS, ...mcpAllow].join(','), '--permission-mode', 'acceptEdits');
+      // v1.0.7: "Tam erişim": every file and (for top-level runs) command tools, like Codex
+      const builtinList = reach.commands ? [...EDIT_TOOLS, ...SHELL_TOOLS] : reach.write ? EDIT_TOOLS : FILE_READ_TOOLS;
+      const builtin = builtinList.join(',');
+      cli.push('--tools', builtin, '--allowedTools', [...builtinList, ...mcpAllow].join(','), '--permission-mode', reach.write ? 'acceptEdits' : 'dontAsk');
     } else if (reach.dirs.length) {
       // v1.0.7: only these folders (--restricted keeps the file tools in them and loads no project
-      // settings); in a chat files only, read; in a project as before (read, or read and edit)
+      // settings); in a chat files only, read (or edit for write-enabled subagents); in a project read/edit
       const builtinList = reach.write ? EDIT_TOOLS : tools ? READ_TOOLS : [...FILE_READ_TOOLS, ...(web ? ['WebSearch', 'WebFetch'] : [])];
       cli.push('--tools', builtinList.join(','), '--allowedTools', [...builtinList, ...mcpAllow].join(','), '--permission-mode', reach.write ? 'acceptEdits' : 'dontAsk', '--restricted');
       for (const d of named) cli.push('--add-dir', d);
@@ -234,8 +278,9 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
     } else {
       cli.push('--disallowedTools', 'mcp__*', '--safe-mode');
     }
+    if (voice && !working && !web && !mcpAllow.length) cli.push('--max-turns', '1');
     cli.push('--no-session-persistence');
-    if (images) cli.push('--input-format', 'stream-json');
+    if (images || streamInput) cli.push('--input-format', 'stream-json');
     return { cli, cwd, timeoutMs, tools, reach };
   }
   if (provider === 'gemini') {
@@ -246,14 +291,14 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
       'stream-json',
       '--disable-slash-commands',
       '--mode',
-      reach.everywhere || reach.write ? 'accept-edits' : 'plan',
+      reach.write ? 'accept-edits' : 'plan',
       ...geminiModel(model),
     ];
     // Resolve relative paths in the approved source tree, not the empty CLI profile.
-    const readRoot=subagent && !tools && level==='ask' && reach.dirs[0];
+    const readRoot = subagent && !tools && (reach.dirs[0] || cleanFolders(folders)[0]);
     if (tools) cli.push('--add-dir', cwd);
     // v1.0.7: every folder named in the chat (agy takes --add-dir again for each)
-    if (!reach.everywhere) for (const d of named) if(d!==readRoot)cli.push('--add-dir', d);
+    if (!reach.everywhere) for (const d of named) if (d !== readRoot) cli.push('--add-dir', d);
     if (imageDir) cli.push('--add-dir', imageDir);
     // v0.9.25: a picture agy draws takes its image-generator a while; chat answers get 6 minutes
     return {
@@ -262,7 +307,16 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
       timeoutMs: working || subagentMcp ? timeoutMs : 360000,
       tools,
       reach,
-      geminiSettings: geminiSettings(level, tools, { imageDir, projectDir: tools ? cwd : null, web, folders: subagent ? reach.dirs : named, everywhere: reach.everywhere, subagentMcp }),
+      geminiSettings: geminiSettings(level, tools, {
+        imageDir,
+        projectDir: tools ? cwd : null,
+        web,
+        folders: subagent ? (reach.dirs.length ? reach.dirs : folders) : named,
+        everywhere: reach.everywhere,
+        commands: reach.commands,
+        write: reach.write,
+        subagentMcp,
+      }),
     };
   }
   // cursor
@@ -278,7 +332,11 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
   const roots = reach.everywhere ? cleanFolders(folders).filter((d) => !samePath(d, where)) : named.filter((d) => !samePath(d, where));
   for (const d of roots) cli.push('--add-dir', d);
   // v1.0.7: "Tam erişim": agent mode, commands allowed (--force), no sandbox, like Codex
-  if (reach.everywhere) cli.push('--force', '--sandbox', 'disabled');
+  // v1.2.3: full-access subagents disable sandbox so they can read/create/edit any file, while
+  // cursorOpenConfig + cursor-hook.cjs strictly deny Shell (and Write for read-only fullRead).
+  if (reach.everywhere && reach.commands) cli.push('--force', '--sandbox', 'disabled');
+  else if (reach.everywhere) cli.push('--sandbox', 'disabled');
+  else if (reach.write) cli.push('--sandbox', 'enabled');
   else if (!tools) cli.push('--mode', 'ask');
   else if (level === 'ask') cli.push('--mode', 'plan');
   else cli.push('--sandbox', 'enabled');
@@ -292,23 +350,42 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
     reach,
     cursorFolder: own ? ownFolder : null,
     cursorOpen: own && reach.everywhere,
+    cursorCommands: reach.commands,
+    cursorReadOnly: own && reach.everywhere && !reach.write,
+    cursorWrite: own && !reach.everywhere && reach.write,
     cursorReadable: own && !reach.everywhere ? named : [],
     cursorSubagentMcp: own && subagentMcp,
   };
 }
 
 /** v1.0.8: the .cursor settings of a "Tam erişim" chat's own folder: nothing denied but external MCP, no hook. */
-function cursorOpenConfig({ allowSubagents = false, node = '', hook = '' } = {}) {
+function cursorOpenConfig({ allowSubagents = false, commands = true, write = true, node = '', hook = '' } = {}) {
+  const baseDeny = [...(commands ? [] : ['Shell(*)']), ...(write ? [] : ['Write(**)'])];
   if (!allowSubagents) {
-    return { cli: { permissions: { allow: [], deny: ['Mcp(*:*)'] } } };
+    const flags = ['--allow-all-files', ...(write ? [] : ['--deny-write'])];
+    const hooks =
+      (!commands || !write) && node && hook
+        ? {
+            version: 1,
+            hooks: {
+              preToolUse: [{ command: [node, hook, ...flags].map((a) => `"${a}"`).join(' ') }],
+              beforeMCPExecution: [{ command: [node, hook, ...flags].map((a) => `"${a}"`).join(' ') }],
+            },
+          }
+        : null;
+    return {
+      cli: { permissions: { allow: [], deny: [...baseDeny, 'Mcp(*:*)'] } },
+      ...(hooks ? { hooks } : {}),
+    };
   }
+  const hookFlags = ['--allow-all-except-other-mcp', ...(commands ? [] : ['--deny-shell']), ...(write ? [] : ['--deny-write'])];
   const hooks =
     node && hook
       ? {
           version: 1,
           hooks: {
-            preToolUse: [{ command: [node, hook, '--allow-all-except-other-mcp'].map((a) => `"${a}"`).join(' ') }],
-            beforeMCPExecution: [{ command: [node, hook, '--allow-all-except-other-mcp'].map((a) => `"${a}"`).join(' ') }],
+            preToolUse: [{ command: [node, hook, ...hookFlags].map((a) => `"${a}"`).join(' ') }],
+            beforeMCPExecution: [{ command: [node, hook, ...hookFlags].map((a) => `"${a}"`).join(' ') }],
           },
         }
       : null;
@@ -316,7 +393,7 @@ function cursorOpenConfig({ allowSubagents = false, node = '', hook = '' } = {})
     cli: {
       permissions: {
         allow: ['Mcp(charles_subagents:*)'],
-        deny: [],
+        deny: baseDeny,
       },
     },
     ...(hooks ? { hooks } : {}),
@@ -328,15 +405,20 @@ function cursorOpenConfig({ allowSubagents = false, node = '', hook = '' } = {})
  * win over everything), the hook allows it inside the folder only and refuses every other tool.
  * `node` and `hook` are the shipped tools/cursor/node.exe and app/ai/cursor-hook.cjs.
  */
-function cursorPictureConfig(folder, node, hook, readable = [], { allowSubagents = false } = {}) {
+function cursorPictureConfig(folder, node, hook, readable = [], { allowSubagents = false, allowWrite = false } = {}) {
   // v1.0.7: the folders named in the chat may be read too (each one more argument of the hook)
-  const hookArgs = allowSubagents ? ['--allow-charles-subagents', folder, ...cleanFolders(readable)] : [folder, ...cleanFolders(readable)];
+  // v1.2.3: write-capable subagents allow file edits inside those folders while still denying Shell/WebFetch/MCP.
+  const flags = [];
+  if (allowSubagents) flags.push('--allow-charles-subagents');
+  if (allowWrite) flags.push('--allow-write');
+  const hookArgs = [...flags, folder, ...cleanFolders(readable)];
   const command = [node, hook, ...hookArgs].map((a) => `"${a}"`).join(' ');
+  const deny = ['Shell(*)', ...(allowWrite ? [] : ['Write(**)']), 'WebFetch(*)', ...(allowSubagents ? [] : ['Mcp(*:*)'])];
   return {
     cli: {
       permissions: {
         allow: allowSubagents ? ['Mcp(charles_subagents:*)'] : [],
-        deny: allowSubagents ? ['Shell(*)', 'Write(**)', 'WebFetch(*)'] : ['Shell(*)', 'Write(**)', 'WebFetch(*)', 'Mcp(*:*)'],
+        deny,
       },
     },
     hooks: {
@@ -407,16 +489,18 @@ function claudeItems(event) {
         item = { type: 'imageView', path: String(input.file_path) };
       else if (/^mcp__charles_subagents__/.test(name)) {
         const bare = name.replace(/^mcp__charles_subagents__/, '');
-        const isSub = bare === 'run_subagents' || bare === 'list_subagent_providers';
+        const isSub = bare === 'run_subagents' || bare === 'list_subagent_providers' || bare === 'wait_subagents';
         item = {
           type: 'mcpToolCall',
           tool: isSub ? 'subagents' : bare,
           command:
             bare === 'run_subagents'
               ? 'Alt ajanlar çalıştırılıyor'
-              : bare === 'list_subagent_providers'
-                ? 'Bağlı alt ajanlar kontrol ediliyor'
-                : require('./extensions/tool-hub.cjs').activityLabel(bare, input),
+              : bare === 'wait_subagents'
+                ? 'Alt ajan sonuçları bekleniyor'
+                : bare === 'list_subagent_providers'
+                  ? 'Bağlı alt ajanlar kontrol ediliyor'
+                  : require('./extensions/tool-hub.cjs').activityLabel(bare, input),
         };
       }
       else
@@ -480,13 +564,42 @@ function appendAgyDelta(prev, delta) {
   return a + b;
 }
 
+// Some CLIs return the whole transcript in the result. Only consume a leading
+// sequence of observed notes. Preserve the answer's original Markdown and never
+// guess from its language or delete a quotation in the middle of the answer.
+function finalAnswer(response, notes, finalStep = '') {
+  if (typeof response !== 'string') return response;
+  const full = response.trim();
+  const last = String(finalStep || '').trim();
+  if (!full || !notes.length || full === last) return full;
+  let pos = 0;
+  for (const note of notes) {
+    const words = String(note || '').trim();
+    if (!words) continue;
+    let end = pos, j = 0;
+    while (j < words.length && end < full.length) {
+      if (/\s/.test(words[j])) { j++; continue; }
+      if (/\s/.test(full[end])) { end++; continue; }
+      if (words[j] !== full[end]) break;
+      j++; end++;
+    }
+    if (j !== words.length || end === full.length) continue;
+    // A sentence can be followed immediately by the final step without a newline.
+    if (!/\s/.test(full[end]) && !/[.!?…]$/.test(words) && !(last && full.startsWith(last, end))) continue;
+    while (end < full.length && /\s/.test(full[end])) end++;
+    if (end < full.length) pos = end;
+  }
+  return full.slice(pos);
+}
+
 /** Extracts intermediate agent_response commentary from an Antigravity step_update event. */
 function extractAgyCommentary(event) {
   if (event?.event !== 'step_update') return null;
   const u = event.step_update;
   if (!u || typeof u !== 'object') return null;
   if (!/^(agent_response|commentary|assistant_message)$/i.test(u.step_type || '') && !u.commentary) return null;
-  const delta = String(u.commentary || u.text_delta || u.text || u.response || '');
+  const delta = [u.commentary, u.text_delta, u.text, u.response, u.agent_response?.text, u.agent_response]
+    .find(v => typeof v === 'string' && v.length) || '';
   return {
     stepIndex: u.step_index ?? u.index ?? 0,
     delta,
@@ -564,20 +677,23 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
     };
   } else if (
     stepType === 'subagent' ||
-    /^(invoke_subagent|run_subagents|list_subagent_providers)$/i.test(toolName) ||
-    /^mcp__charles_subagents__(run_subagents|list_subagent_providers)$/i.test(toolName)
+    /^(invoke_subagent|run_subagents|list_subagent_providers|wait_subagents)$/i.test(toolName) ||
+    /^mcp__charles_subagents__(run_subagents|list_subagent_providers|wait_subagents)$/i.test(toolName)
   ) {
     const firstSub = Array.isArray(u.subagent_info?.subagents) ? u.subagent_info.subagents[0] : null;
     const role = firstSub?.role || params.Role || params.role || firstSub?.type_name || params.TypeName || params.Type || '';
     const isList = /list_subagent_providers/i.test(toolName);
+    const isWait = /wait_subagents/i.test(toolName);
     item = {
       type: 'mcpToolCall',
       tool: 'subagents',
       command: isList
         ? 'Bağlı alt ajanlar kontrol ediliyor'
-        : role
-          ? `Alt ajan: ${String(role).slice(0, 120)}`
-          : 'Alt ajan çalıştırılıyor',
+        : isWait
+          ? 'Alt ajan sonuçları bekleniyor'
+          : role
+            ? `Alt ajan: ${String(role).slice(0, 120)}`
+            : 'Alt ajan çalıştırılıyor',
     };
   } else if (/^mcp__charles_subagents__/i.test(toolName)) {
     const bare = toolName.replace(/^mcp__charles_subagents__/i, '');
@@ -637,6 +753,7 @@ module.exports = {
   agyItems,
   extractAgyCommentary,
   appendAgyDelta,
+  finalAnswer,
   mergeAgyItem,
   geminiSettings,
   cursorPictureConfig,

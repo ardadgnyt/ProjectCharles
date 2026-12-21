@@ -195,13 +195,22 @@ sign-in button is hidden and the line shows a green dot, **Connected** and what 
 | EVREN | Your EVREN API key, stored with Windows encryption. **Key settings → Save and connect** checks it at once |
 | GitHub Copilot | Its own command line tool (yours, or the one that comes with VS Code) and your GitHub account. The model list follows your Copilot plan |
 
-Real-time voice chat uses **Gemini Live** with a separate Gemini API key from Google AI Studio; its
-card on the same page has **Set up with Charles** too.
+For Voice Assistant speech output with **Microsoft William Multilingual**, open **Settings → Voice
+Assistant**, choose it under **Speech engine** and press **Get the key with Charles**. The guide opens
+the Azure pages one by one: sign in, create a **Speech** resource with the **Free F0** pricing tier
+(500,000 characters a month), copy **KEY 1** and the region from **Keys and Endpoint**, then paste both.
+Charles checks the key with a short test sound and stores it with Windows encryption. The key and the
+region must belong to the same resource. Student subscriptions allow only some regions; if Azure answers
+`RequestDisallowedByAzure`, choose another one.
+
+For Voice Assistant speech output with **Google TTS** (**Fenrir** default), open **Settings → Voice Assistant** and enter a Gemini API key from Google AI Studio (or migrate a previously saved legacy key). Microphone audio stays on your PC and is transcribed locally with Whisper.
 
 ## Technical references
 
 - [Google OAuth for desktop apps](https://developers.google.com/identity/protocols/oauth2/native-app)
 - [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+- [Azure Speech regions](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions) and [pricing](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/speech-services/)
+- [Antigravity CLI headless mode](https://antigravity.google/docs/cli/headless/)
 - [Home Assistant REST API](https://developers.home-assistant.io/docs/api/rest/)
 - [Cursor CLI authentication](https://cursor.com/docs/cli/reference/authentication)
 - [ImapFlow](https://imapflow.com/docs/)

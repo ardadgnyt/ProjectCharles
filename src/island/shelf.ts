@@ -273,9 +273,9 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   const pressCall = () => {
     const call = document.getElementById('voice-call') as HTMLButtonElement | null;
     if (call) call.click();
-    else notice('Sesli görüşme için Ayarlar’daki AI Modelleri sayfasında Gemini Live’ı aç.');
+    else notice('Sesli asistanı başlatmak için Ayarlar → Sesli Asistan bölümünü kontrol et.');
   };
-  const liveOn = () => document.body.dataset.liveVoice === 'active';
+  const liveOn = () => document.body.dataset.voiceAssistant === 'active';
   // v0.9.14: with the microphone switched off (header), the voice card does nothing
   const micMuted = () => document.body.dataset.micOff === 'true';
   voiceBtn.onclick = (e) => {
@@ -310,7 +310,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     paintBars();
     bars.refresh();
   };
-  document.addEventListener('charles-live-level', (e: any) => {
+  document.addEventListener('charles-voice-level', (e: any) => {
     const d = e.detail;
     const l = Math.max(0, Math.min(1, Number(typeof d === 'object' ? d?.level : d) || 0));
     const who = !!(typeof d === 'object' && d?.charles);
@@ -351,7 +351,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     }
     paintVoice();
   };
-  new MutationObserver(syncVoice).observe(body, { attributes: true, attributeFilter: ['data-live-voice'] });
+  new MutationObserver(syncVoice).observe(body, { attributes: true, attributeFilter: ['data-voice-assistant'] });
   syncVoice();
   // another display scale, the Small island or the shelf coming on screen: the same bars, drawn again
   // for the new pixels (nothing runs between these events)
@@ -789,7 +789,21 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   const history = historyTool(api);
   const downloads = downloadTool(api);
   api.onOpenTool?.((sub: ToolsSub) => {
-    if (sub === 'home' || (sub !== 'calculator' && TOOLS.some(([id]) => id === sub))) openTools(sub);
+    if (sub === 'calculator') {
+      void attempt(() => api.calculator());
+      return;
+    }
+    if (sub === 'home' || TOOLS.some(([id]) => id === sub)) {
+      openTools(sub);
+      requestAnimationFrame(() => {
+        if (openKind === 'tools') {
+          const card = accByKind.tools;
+          panel.style.setProperty('--notch-x', card.offsetLeft + card.offsetWidth / 2 + 'px');
+          sentHeight = 0;
+          sendHeight();
+        }
+      });
+    }
   });
   api.onDownloadOffer?.((offer: {url: string; clip: boolean}) => {
     openTools('downloads',offer);

@@ -92,6 +92,14 @@ body.workspace #workspace #composer #prompt-rich {
   white-space: nowrap;
   cursor: default;
 }
+#composer .steer-thumb {
+  width: 29px;
+  height: 29px;
+  object-fit: cover;
+  border-radius: 5px;
+  flex: none;
+}
+#composer .steer-item[aria-busy=true] .steer-text { color: var(--sb-muted); }
 #composer .steer-files {
   display: inline-flex;
   align-items: center;

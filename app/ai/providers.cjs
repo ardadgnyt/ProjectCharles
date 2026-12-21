@@ -236,6 +236,9 @@ function subscriptionEnv(env, dir) {
     GEMINI_CLI_HOME: path.join(dir, 'gemini'),
     ELECTRON_RUN_AS_NODE: '1',
     GEMINI_CLI_SYSTEM_SETTINGS_PATH: path.join(dir, 'gemini-system.json'),
+    // Remove Claude Code's short MCP tool call timeout so long-running subagents can finish cleanly.
+    MCP_TOOL_TIMEOUT: '21600000',
+    MCP_TOOL_IDLE_TIMEOUT: '21600000',
   };
 }
 // Emits an answer as item/started + agentMessage deltas over at most ~2 seconds.
@@ -333,7 +336,6 @@ class Providers {
             'read_file(*)',
             'write_file(*)',
             'command(*)',
-            'unsandboxed(*)',
             'mcp(*)',
             'read_url(*)',
             'execute_url(*)',
@@ -1493,34 +1495,112 @@ class Providers {
     const cut = args.model.indexOf(':');
     const provider = args.model.slice(0, cut),
       model = args.model.slice(cut + 1);
-    await this.refreshAuth();
+    if (agent.busy || this.jobs.has(agent)) throw Error('Önce etkin yanıtı durdur.');
+    const earlyAbort = new AbortController();
+    const id = randomUUID();
+    const pendingJob = {
+      pending: true,
+      cancelled: false,
+      steered: false,
+      charlesAbort: earlyAbort,
+      kill() {
+        this.cancelled = true;
+        try {
+          earlyAbort.abort();
+        } catch {}
+      },
+    };
+    this.jobs.set(agent, pendingJob);
+    const clearPending = () => {
+      if (this.jobs.get(agent) === pendingJob) this.jobs.delete(agent);
+    };
+    try {
+      return await this.startProviderTurn(agent, args, { provider, model, signal, id, pendingJob, clearPending });
+    } finally {
+      // Early validation, image reads and CLI preparation can reject before a process exists.
+      clearPending();
+    }
+  }
+  async startProviderTurn(agent, args, { provider, model, signal, id, pendingJob, clearPending }) {
+    const abortIfCancelled = () => {
+      if (!pendingJob.cancelled) return false;
+      clearPending();
+      agent.busy = false;
+      agent.publish('agent', {
+        method: 'turn/completed',
+        params: {
+          turn: {
+            id,
+            status: 'interrupted',
+            ...(pendingJob.steered ? { reason: 'steer' } : {}),
+          },
+        },
+      });
+      return true;
+    };
+    try {
+      await this.refreshAuth();
+    } catch (e) {
+      clearPending();
+      throw e;
+    }
+    if (abortIfCancelled()) return { turnId: id };
     signal?.throwIfAborted();
-    if (!this.auth[provider]) throw Error('Önce ayarlardan bu sağlayıcıyı bağla.');
+    if (!this.auth[provider]) {
+      clearPending();
+      throw Error('Önce ayarlardan bu sağlayıcıyı bağla.');
+    }
     // v0.9.25: the + menu's choices work on every connection that can do them (provider-drawing.cjs)
     const task = String(args.task || '');
-    if (task && !['image', 'web', 'research'].includes(task)) throw Error('Geçersiz araç seçimi.');
-    if (task && !drawing.supports(args.model, task)) throw Error(drawing.unsupportedMessage(task));
-    if (args.mode === 'project' && !args.cwd) throw Error('Proje modu için klasör seç.');
+    if (task && !['image', 'web', 'research'].includes(task)) {
+      clearPending();
+      throw Error('Geçersiz araç seçimi.');
+    }
+    if (task && !drawing.supports(args.model, task)) {
+      clearPending();
+      throw Error(drawing.unsupportedMessage(task));
+    }
+    if (args.mode === 'project' && !args.cwd) {
+      clearPending();
+      throw Error('Proje modu için klasör seç.');
+    }
     // v0.9.6: the level the panel chose. It is checked against the model's own set right here,
     // so nothing invented upstream can reach a CLI flag or a request body. An id-level
     // provider ("gemini-4-argon-high") carries the level inside the id and gets no parameter.
     const effort = String(args.effort || '').trim();
     const row = this.models().find((m) => m.id === args.model || (m.efforts || []).some((e) => e.id === args.model));
-    if (effort && !(row?.efforts || []).some((e) => e.value === effort))
+    if (effort && !(row?.efforts || []).some((e) => e.value === effort)) {
+      clearPending();
       throw Error('Bu model için geçerli bir efor seçimi değil.');
+    }
     // v0.8.7: Claude and Gemini take images too (app/ai/provider-images.cjs)
-    const { texts, images } = imagesKit.splitAttachments(provider, args.attachments);
-    const claudeImages = provider === 'claude' && images.length ? await imagesKit.loadImages(images, this.shrinkImage) : null;
-    // v0.9.25: EVREN takes the pictures in the request itself (OpenAI-style image_url parts)
-    const evrenImages = provider === 'evren' && images.length ? await imagesKit.loadImages(images, this.shrinkImage) : null;
-    if (agent.busy) throw Error('Önce etkin yanıtı durdur.');
+    let texts, images, claudeImages, evrenImages;
+    try {
+      ({ texts, images } = imagesKit.splitAttachments(provider, args.attachments));
+      claudeImages = provider === 'claude' && images.length ? await imagesKit.loadImages(images, this.shrinkImage) : null;
+      // v0.9.25: EVREN takes the pictures in the request itself (OpenAI-style image_url parts)
+      evrenImages = provider === 'evren' && images.length ? await imagesKit.loadImages(images, this.shrinkImage) : null;
+    } catch (e) {
+      clearPending();
+      throw e;
+    }
+    if (abortIfCancelled()) return { turnId: id };
+    if (agent.busy) {
+      clearPending();
+      throw Error('Önce etkin yanıtı durdur.');
+    }
     // v0.9.26: Charles' own Antigravity update (updateAgy) finishes before agy starts again
     if (provider === 'gemini' && this.agyUpdatePending) await this.agyUpdatePending;
+    if (abortIfCancelled()) return { turnId: id };
     signal?.throwIfAborted();
-    if (agent.busy) throw Error('Önce etkin yanıtı durdur.');
+    if (agent.busy) {
+      clearPending();
+      throw Error('Önce etkin yanıtı durdur.');
+    }
     const spec = this.spec(provider);
     const isHttp = !!spec.http;
-    if (!isHttp && (!spec.exe || !fs.existsSync(spec.exe)))
+    if (!isHttp && (!spec.exe || !fs.existsSync(spec.exe))) {
+      clearPending();
       throw Error(
         provider === 'abacus'
           ? 'Abacus AI komut satırı aracı bulunamadı. Kurduktan sonra Ayarlar’daki AI Modelleri sayfasında Bağlantıyı kontrol et’e bas.'
@@ -1528,21 +1608,33 @@ class Providers {
             ? `${KITS[provider].name} komut satırı aracı bulunamadı. Kurduktan sonra Ayarlar’daki AI Modelleri sayfasında Bağlantıyı kontrol et’e bas.`
             : 'Sağlayıcının resmi aracı bulunamadı. Kurulum paketini yeniden çıkar.',
       );
+    }
     const isAbacus = provider === 'abacus';
     // v0.9.27: GitHub Copilot (cli-kits.cjs)
     const kit = KITS[provider] || null;
     let kitError = '';
     let exitCode = 0;
-    const id = randomUUID();
     const workspace = path.join(this.dir, 'workspace');
     // Antigravity, Cursor and Abacus open the pictures from a folder of their own
-    const staged = (['gemini', 'cursor', 'abacus'].includes(provider) || kit) && images.length ? await imagesKit.stageImages(workspace, id, images) : null;
+    let staged = null;
+    try {
+      staged = (['gemini', 'cursor', 'abacus'].includes(provider) || kit) && images.length ? await imagesKit.stageImages(workspace, id, images) : null;
+    } catch (e) {
+      clearPending();
+      throw e;
+    }
+    if (abortIfCancelled()) {
+      if (staged) imagesKit.removeStaged(staged.dir);
+      return { turnId: id };
+    }
     if (signal?.aborted) {
+      clearPending();
       if (staged) imagesKit.removeStaged(staged.dir);
       signal.throwIfAborted();
     }
     // copying many pictures takes a moment: nothing may have started meanwhile
     if (staged && agent.busy) {
+      clearPending();
       imagesKit.removeStaged(staged.dir);
       throw Error('Önce etkin yanıtı durdur.');
     }
@@ -1550,7 +1642,16 @@ class Providers {
     // own, never in Charles' chat workspace whose .cursor settings deny everything (provider-tools.cjs).
     // It lives where picture folders do, so the same cleanup removes it.
     const folders = Array.isArray(args.folders) ? args.folders : [];
-    const reachNow = require('./provider-tools.cjs').fileAccess({ mode: args.mode, access: args.access, projectDir: args.mode === 'project' ? args.cwd : null, folders });
+    const isSubagent = args.subagent === true;
+    const reachNow = require('./provider-tools.cjs').fileAccess({
+      mode: args.mode,
+      access: args.access,
+      projectDir: args.mode === 'project' ? args.cwd : null,
+      folders,
+      allowCommands: !isSubagent,
+      chatWrite: false,
+      readEverywhere: isSubagent && !args.untrusted && args.fullRead === true && args.access === 'ask',
+    });
     // v1.1.2 / v1.1.8: real agent-controlled subagent tools + built-in AI extension tools
     // for top-level trusted turns (never for subagent child turns, untrusted content, or task runs).
     const allowSubagentTools =
@@ -1597,6 +1698,7 @@ class Providers {
         mcpTurn = null;
       }
       if (mcpTurn && agent.busy) {
+        clearPending();
         cleanupSubagentMcp();
         imagesKit.removeStaged(staged?.dir);
         throw Error('Önce etkin yanıtı durdur.');
@@ -1619,8 +1721,12 @@ class Providers {
     }
     // Sign-in was verified by refreshAuth above (claude.ai subscription only, see probe);
     // no extra `claude auth status` launch before every message.
+    // v1.2.3: top-level Claude runs keep stream-json input open so extra instructions steer in-place.
+    const claudeStreamInput = provider === 'claude' && !isSubagent && args.background !== true;
     const planArgs = {
-      subagent: args.subagent === true,
+      subagent: isSubagent,
+      fullRead: isSubagent && !args.untrusted && args.fullRead === true,
+      voice: args.voice === true,
       provider,
       model,
       effort: EFFORT_BY_PARAM.has(provider) ? effort : '',
@@ -1629,6 +1735,7 @@ class Providers {
       projectDir: args.mode === 'project' ? args.cwd : null,
       workspace,
       images: images.length > 0,
+      streamInput: claudeStreamInput,
       imageDir: staged?.dir || null,
       task,
       // v1.1.2 / v1.1.8: per-turn loopback MCP server for subagents + enabled AI extensions
@@ -1656,14 +1763,44 @@ class Providers {
             ? kit.plan({ ...planArgs, prompt: '.' }, this.kitContext())
             : launchPlan(planArgs);
     } catch (e) {
+      clearPending();
       cleanupSubagentMcp();
       imagesKit.removeStaged(staged?.dir);
       imagesKit.removeStaged(ownDir);
       throw e;
     }
+    // v1.2.3: an extra instruction stopped this chat's Antigravity run: go on in that conversation
+    // (its steps and files are in it) instead of starting the task over. Used once, in the same
+    // place only, and never between a turn with outside content and one without.
+    const stoppedAt = agent.agyResume || null;
+    agent.agyResume = null;
+    const resumeId =
+      provider === 'gemini' && args.resumePrompt && !args.freshConversation && stoppedAt &&
+      stoppedAt.cwd === plan.cwd && stoppedAt.mode === args.mode && !stoppedAt.untrusted && !args.untrusted &&
+      fs.existsSync(path.join(this.dir, 'gemini/.gemini/antigravity-cli/conversations', stoppedAt.id + '.db'))
+        ? stoppedAt.id
+        : null;
+    if (resumeId) plan.cli.push('--conversation', resumeId);
+    const userPrompt = resumeId ? args.resumePrompt : args.prompt;
     const agySettingsPath = path.join(this.dir, 'gemini/.gemini/antigravity-cli/settings.json');
     const agyMcpDir = path.join(this.dir, 'gemini/.gemini/config');
     const agyMcpPath = path.join(agyMcpDir, 'mcp_config.json');
+    let wroteGeminiConfig = false;
+    const restoreGeminiConfig = () => {
+      if (provider !== 'gemini' || !wroteGeminiConfig) return;
+      wroteGeminiConfig = false;
+      if (args.background !== true && this.geminiMainConfig?.id === id) {
+        this.geminiMainConfig = null;
+        try {
+          fs.writeFileSync(agyMcpPath, JSON.stringify({ mcpServers: {} }));
+        } catch {}
+      } else if (args.background === true && this.geminiMainConfig) {
+        try {
+          fs.writeFileSync(agySettingsPath, JSON.stringify(this.geminiMainConfig.settings));
+          fs.writeFileSync(agyMcpPath, JSON.stringify(this.geminiMainConfig.mcp));
+        } catch {}
+      }
+    };
     if (plan.geminiSettings) {
       const agyMcpPayload = mcpTurn
         ? {
@@ -1679,6 +1816,7 @@ class Providers {
       fs.writeFileSync(agySettingsPath, JSON.stringify(plan.geminiSettings));
       fs.mkdirSync(agyMcpDir, { recursive: true });
       fs.writeFileSync(agyMcpPath, JSON.stringify(agyMcpPayload));
+      wroteGeminiConfig = true;
       if (args.background !== true && mcpTurn) {
         this.geminiMainConfig = { id, settings: plan.geminiSettings, mcp: agyMcpPayload };
       }
@@ -1688,17 +1826,18 @@ class Providers {
     // v1.0.8: with "Tam erişim" the own folder's settings deny nothing but MCP and need no hook.
     if (plan.cursorFolder && plan.cursorOpen) {
       fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
-      const defaultCli = require('./provider-tools.cjs').cursorOpenConfig().cli;
+      const commandsAllowed = plan.cursorCommands !== false;
+      const writeAllowed = plan.cursorReadOnly !== true;
       const cursorNode = path.join(this.root, 'tools/cursor/node.exe');
       const cursorHook = path.join(__dirname, 'cursor-hook.cjs');
-      const openConf = plan.cursorSubagentMcp
-        ? require('./provider-tools.cjs').cursorOpenConfig({
-            allowSubagents: true,
-            node: fs.existsSync(cursorNode) ? cursorNode : '',
-            hook: fs.existsSync(cursorHook) ? cursorHook : '',
-          })
-        : null;
-      fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(openConf ? openConf.cli : defaultCli));
+      const openConf = require('./provider-tools.cjs').cursorOpenConfig({
+        allowSubagents: Boolean(plan.cursorSubagentMcp),
+        commands: commandsAllowed,
+        write: writeAllowed,
+        node: fs.existsSync(cursorNode) ? cursorNode : '',
+        hook: fs.existsSync(cursorHook) ? cursorHook : '',
+      });
+      fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(openConf.cli));
       if (openConf?.hooks) {
         fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/hooks.json'), JSON.stringify(openConf.hooks));
       }
@@ -1706,6 +1845,7 @@ class Providers {
       const node = path.join(this.root, 'tools/cursor/node.exe');
       const hook = path.join(__dirname, 'cursor-hook.cjs');
       if (!fs.existsSync(node) || !fs.existsSync(hook)) {
+        clearPending();
         cleanupSubagentMcp();
         imagesKit.removeStaged(staged?.dir);
         imagesKit.removeStaged(ownDir);
@@ -1713,10 +1853,18 @@ class Providers {
       }
       const conf = require('./provider-tools.cjs').cursorPictureConfig(plan.cursorFolder, node, hook, plan.cursorReadable || [], {
         allowSubagents: Boolean(plan.cursorSubagentMcp),
+        allowWrite: Boolean(plan.cursorWrite),
       });
       fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(conf.cli));
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/hooks.json'), JSON.stringify(conf.hooks));
+    }
+    if (abortIfCancelled()) {
+      restoreGeminiConfig();
+      cleanupSubagentMcp();
+      imagesKit.removeStaged(staged?.dir);
+      imagesKit.removeStaged(ownDir);
+      return { turnId: id };
     }
     if (plan.cursorFolder && plan.cursorSubagentMcp && mcpTurn) {
       fs.writeFileSync(
@@ -1815,37 +1963,48 @@ class Providers {
         ? Boolean(plan.cursorSubagentMcp && mcpTurn && allowSubagentTools)
         : Boolean(mcpTurn && allowSubagentTools);
     const aiExtHeader = aiExt?.instructions ? String(aiExt.instructions) : '';
-    const prompt =
-      accessHeader +
-      (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review) + '\n' : '') +
-      aiExtHeader +
-      // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
-      (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
-      ((provider === 'claude' || provider === 'gemini') && !args.background && !args.subagent && task !== 'image' &&
-          (plan.tools || args.access === 'full' || plan.reach?.dirs?.length || mcpTurn || ['web', 'research'].includes(task))
-        ? 'Çok adımlı işlerde ilk aracı çağırmadan önce neyi kontrol edeceğini, önemli adımlar arasında da ne bulduğunu ve sırada ne olduğunu kullanıcıya kendi dilinde birer kısa metin mesajıyla bildir. Son yanıtta bu mesajları tekrarlama.\n'
-        : '') +
-      (provider === 'gemini'
-        ? (task === 'image' ? 'Kullanıcı Görsel oluştur seçti: bu mesajda yerleşik görsel oluşturucunla bir görsel üret. ' : '') +
-          'Kullanıcı bir resim, çizim ya da görsel isterse ASCII çizme; yerleşik image-generator aracını invoke_subagent ile çağır (varsa doğrudan generate_image kullanabilirsin). Üretim sonucunu bekle. Başarısız olursa açıkça belirt. Charles onu sohbette gösterir; dosya yolunu yazma. Görseli üretirken "oluşturuyorum" gibi ara bilgi cümlesi yazma; görsel hazır olunca kullanıcının dilinde kısa bir cümle yaz.\n'
-        : '') +
-      (task === 'web'
-        ? 'Kullanıcı Web’de arama seçti. Bu soruyu web arama aracınla güncel kaynaklardan araştır ve gerçekten açtığın kaynakları bağlantılarıyla belirt.\n'
-        : task === 'research'
-          ? 'Kullanıcı Derin araştırma seçti. Web arama aracınla birden fazla güvenilir kaynağı incele, iddiaları karşılaştır, tarih ve belirsizlikleri belirt ve kaynak bağlantılarıyla kapsamlı bir rapor hazırla.\n'
-          : '') +
-      ASK_FORMAT.trim() +
-      '\n' +
-      require('../core/untrusted.cjs').SECURITY_RULE.trim() +
-      '\n' +
-      args.prompt +
-      '\n' +
-      texts.map((a) => a.text).join('\n') +
-      (staged ? imagesKit.imageFilesPrompt(staged.files, provider === 'gemini' ? 'read_file' : 'Read') : '');
+    // Voice turns skip chat-only formatting, drawing, and question-card rules to minimize prompt size and latency.
+    const prompt = args.voice === true
+      ? (
+          require('../core/untrusted.cjs').SECURITY_RULE.trim() +
+          '\n' +
+          args.prompt +
+          '\n' +
+          texts.map((a) => a.text).join('\n')
+        )
+      : (
+          accessHeader +
+          (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review) + '\n' : '') +
+          aiExtHeader +
+          // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
+          (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
+          ((provider === 'claude' || provider === 'gemini') && !args.background && !args.subagent && task !== 'image' &&
+              (plan.tools || args.access === 'full' || plan.reach?.dirs?.length || mcpTurn || ['web', 'research'].includes(task))
+            ? 'Çok adımlı işlerde ilk aracı çağırmadan önce neyi kontrol edeceğini, önemli adımlar arasında da ne bulduğunu ve sırada ne olduğunu kullanıcıya kendi dilinde birer kısa metin mesajıyla bildir. Son yanıtta bu mesajları tekrarlama.\n'
+            : '') +
+          (provider === 'gemini'
+            ? (task === 'image' ? 'Kullanıcı Görsel oluştur seçti: bu mesajda yerleşik görsel oluşturucunla bir görsel üret. ' : '') +
+              'Kullanıcı bir resim, çizim ya da görsel isterse ASCII çizme; yerleşik image-generator aracını invoke_subagent ile çağır (varsa doğrudan generate_image kullanabilirsin). Üretim sonucunu bekle. Başarısız olursa açıkça belirt. Charles onu sohbette gösterir; dosya yolunu yazma. Görseli üretirken "oluşturuyorum" gibi ara bilgi cümlesi yazma; görsel hazır olunca kullanıcının dilinde kısa bir cümle yaz.\n'
+            : '') +
+          (task === 'web'
+            ? 'Kullanıcı Web’de arama seçti. Bu soruyu web arama aracınla güncel kaynaklardan araştır ve gerçekten açtığın kaynakları bağlantılarıyla belirt.\n'
+            : task === 'research'
+              ? 'Kullanıcı Derin araştırma seçti. Web arama aracınla birden fazla güvenilir kaynağı incele, iddiaları karşılaştır, tarih ve belirsizlikleri belirt ve kaynak bağlantılarıyla kapsamlı bir rapor hazırla.\n'
+              : '') +
+          ASK_FORMAT.trim() +
+          '\n' +
+          require('../core/untrusted.cjs').SECURITY_RULE.trim() +
+          '\n' +
+          userPrompt +
+          '\n' +
+          texts.map((a) => a.text).join('\n') +
+          (staged ? imagesKit.imageFilesPrompt(staged.files, provider === 'gemini' ? 'read_file' : 'Read') : '')
+        );
     if (isAbacus || kit) {
       try {
         plan = isAbacus ? abacus.abacusPlan({ ...planArgs, prompt, imageDir: staged?.dir || null }) : kit.plan({ ...planArgs, prompt, imageDir: staged?.dir || null }, this.kitContext());
       } catch (e) {
+        clearPending();
         cleanupSubagentMcp();
         imagesKit.removeStaged(staged?.dir);
         imagesKit.removeStaged(ownDir);
@@ -1900,6 +2059,7 @@ class Providers {
           turn: {
             id,
             status: job.cancelled ? 'interrupted' : error ? 'failed' : 'completed',
+            ...(job.steered ? { reason: 'steer' } : {}),
             ...(error && !job.cancelled ? { error: { message: error } } : {}),
           },
         });
@@ -1938,7 +2098,7 @@ class Providers {
                 cwd: plan.cwd,
                 signal: controller.signal,
                 onDelta,
-                onItem: (method, item) => emit(method, { item }),
+                onItem: (method, item) => emit(method, { item: { ...item, id: id + '-' + item.id } }),
                 subagentTool,
                 extraTools: evrenExtraTools,
                 extraToolExecute: evrenExtraExec,
@@ -1966,6 +2126,16 @@ class Providers {
     const reader = new LineReader();
     const streaming = provider === 'claude' || provider === 'gemini';
     let lastResult = null;
+    const commentary = [];
+    const cleanAnswer = (value) => require('./provider-tools.cjs').finalAnswer(value, commentary, pendingNote?.text);
+    let claudePendingSteers = 0;
+    let claudeCloseTimer = null;
+    const clearClaudeCloseTimer = () => {
+      if (claudeCloseTimer) {
+        clearTimeout(claudeCloseTimer);
+        claudeCloseTimer = null;
+      }
+    };
     const child = spawn(spec.exe, [...spec.args, ...cli], {
       cwd: plan.cwd,
       env:
@@ -1988,6 +2158,11 @@ class Providers {
     // v0.9.25: agy's result, the actions it was refused, its pictures and the steps that drew them
     let agyResult = null,
       denied = '';
+    // the conversation agy works in (its `init` event) and whether the message has reached it
+    let agyConversation = '',
+      agySawStep = false,
+      timedOut = false,
+      agyStale = false; // another conversation than the one asked for: its output is dropped
     const agyPictures = [];
     const agySteps = new Set();
     const startedAt = Date.now();
@@ -1995,20 +2170,9 @@ class Providers {
       if (finished) return;
       finished = true;
       clearTimeout(timeout);
+      clearClaudeCloseTimer();
       cleanupSubagentMcp();
-      if (provider === 'gemini') {
-        if (args.background !== true && this.geminiMainConfig?.id === id) {
-          this.geminiMainConfig = null;
-          try {
-            fs.writeFileSync(agyMcpPath, JSON.stringify({ mcpServers: {} }));
-          } catch {}
-        } else if (args.background === true && this.geminiMainConfig) {
-          try {
-            fs.writeFileSync(agySettingsPath, JSON.stringify(this.geminiMainConfig.settings));
-            fs.writeFileSync(agyMcpPath, JSON.stringify(this.geminiMainConfig.mcp));
-          } catch {}
-        }
-      }
+      restoreGeminiConfig();
       imagesKit.removeStaged(staged?.dir);
       imagesKit.removeStaged(ownDir);
       this.jobs.delete(agent);
@@ -2016,9 +2180,28 @@ class Providers {
       // again with the fresh token right away
       if (provider === 'claude') this.claudeUsage.invalidate();
       if (provider === 'gemini') this.quotaNeedsRefresh = true;
+      // the next message continues here when it is the extra instruction that stopped this run
+      if (child.steered && agyConversation && agySawStep)
+        agent.agyResume = { id: agyConversation, cwd: plan.cwd, mode: args.mode, untrusted: !!args.untrusted };
+      // The stopped conversation did not open (agy says so before `init`, or older versions open a
+      // new empty one): send the message once more with the whole history.
+      // The same turn goes on: no end is reported, so the chat stays busy and its queue waits.
+      if (resumeId && agyConversation !== resumeId && !agySawStep && !timedOut && !child.cancelled) {
+        for (const item of started.values()) emit('item/completed', { item: { ...item, status: 'completed' } });
+        if (reading) emit('item/completed', { item: readItem('completed') });
+        if (plan.tools)
+          emit('item/completed', {
+            item: { id: id + '-work', type: 'mcpToolCall', tool: 'project', status: 'completed', command: 'Proje klasöründe çalışıldı: ' + plan.cwd },
+          });
+        agent.busy = false; // send() takes the agent again before anything else can run
+        this.send(agent, { ...args, freshConversation: true }).catch((e) =>
+          emit('turn/completed', { turn: { id, status: 'failed', error: { message: e.message } } }),
+        );
+        return;
+      }
       if (provider === 'copilot') this.copilotUsageReader?.invalidate?.();
       let text = '';
-      if (!error) {
+      if (!error && !child.cancelled) {
         try {
           if (plainOutput) stdout = String(plainOutput);
           if (streaming) readLine(reader.rest()); // a last line without a line break
@@ -2049,7 +2232,7 @@ class Providers {
               : JSON.parse(stdout);
           if (!r || r.error || r.is_error || (provider === 'gemini' && r.status !== 'SUCCESS'))
             throw Error('Sağlayıcı yanıt vermedi.');
-          text = provider === 'gemini' ? r.response : r.result;
+          text = streaming ? cleanAnswer(provider === 'gemini' ? r.response : r.result) : r.result;
           if (provider === 'gemini') agyResult = r;
           // v0.9.25: agy stops without an answer when a step needed a permission Charles does not give
           if (provider === 'gemini' && !String(text || '').trim() && Array.isArray(r.denied_actions) && r.denied_actions.length) {
@@ -2089,26 +2272,29 @@ class Providers {
         afterPictures();
       };
       const afterPictures = () => {
-      if (reading) emit('item/completed', { item: readItem(error ? 'failed' : 'completed') });
+      if (child.steered) flushPendingNote();
+      const itemEnd = child.steered ? 'completed' : error ? 'failed' : 'completed';
+      if (reading) emit('item/completed', { item: readItem(itemEnd) });
       for (const item of started.values())
-        emit('item/completed', { item: { ...item, status: error ? 'failed' : 'completed' } });
+        emit('item/completed', { item: { ...item, status: itemEnd } });
       if (plan.tools)
         emit('item/completed', {
           item: {
             id: id + '-work',
             type: 'mcpToolCall',
             tool: 'project',
-            status: error ? 'failed' : 'completed',
+            status: itemEnd,
             command: 'Proje klasöründe çalışıldı: ' + plan.cwd,
           },
         });
       const complete = () => {
         agent.busy = false;
-        if (text) emit('item/completed', { item: { id, type: 'agentMessage', text } });
+        if (text) emit('item/completed', { item: { id, type: 'agentMessage', text, stepsSeparated: true } });
         emit('turn/completed', {
           turn: {
             id,
             status: child.cancelled ? 'interrupted' : error ? 'failed' : 'completed',
+            ...(child.steered ? { reason: 'steer' } : {}),
             ...(error && !child.cancelled ? { error: { message: error } } : {}),
           },
         });
@@ -2123,6 +2309,7 @@ class Providers {
     // The manager owns the task deadline. Do not let a short chat timeout cancel a long review.
     const responseTimeout = args.subagent === true ? Math.max(plan.timeoutMs || 0, 20 * 60 * 1000) : plan.timeoutMs;
     const timeout = setTimeout(() => {
+      timedOut = true;
       killTree(child);
       finish('Yanıt zaman aşımına uğradı.');
     }, responseTimeout);
@@ -2139,7 +2326,9 @@ class Providers {
       const { id: noteId, text } = pendingNote;
       pendingNote = null;
       const clean = String(text || '').trim();
-      if (!clean || args.background) return;
+      if (!clean) return;
+      commentary.push(clean);
+      if (args.background) return;
       const item = { id: noteId, type: 'agentMessage', phase: 'commentary', text: clean };
       emit('item/started', { item: { ...item } });
       emit('item/completed', { item });
@@ -2169,6 +2358,16 @@ class Providers {
       // v0.9.25: the "Görsel oluşturuluyor" card opens as soon as a picture is being made
       // v1.2.0: stream Antigravity step_update tool/subagent steps AND inline commentary live
       if (provider === 'gemini') {
+        if (event.event === 'init' && !agyConversation && /^[A-Za-z0-9-]{8,80}$/.test(event.conversation_id || '')) {
+          agyConversation = event.conversation_id;
+          if (resumeId && agyConversation !== resumeId) {
+            agyStale = true;
+            killTree(child);
+            return finish(null);
+          }
+        }
+        if (agyStale) return;
+        if (event.step_update) agySawStep = true;
         if (event.event === 'result') lastResult = event.result;
         if (event.step_update) event = normalizeAgyEvent(event);
         const agyNote = extractAgyCommentary(event);
@@ -2190,7 +2389,7 @@ class Providers {
         const pending = started.get(id + '-agy-' + step);
         if (u && pending && !u.tool_name && !u.step_type) u.step_type = 'tool';
         const items = agyItems(event, { turnId: id, cwd: plan.cwd });
-        if (items.length) flushPendingNote();
+        if (items.some(({method, item}) => method === 'item/started' && !started.has(item.id))) flushPendingNote();
         for (const { method, item } of items) {
           const known = started.get(item.id);
           if (known && !u.tool_name && u.step_type === 'tool') {
@@ -2214,7 +2413,40 @@ class Providers {
         }
         return;
       }
-      if (event.type === 'result') lastResult = event;
+      if (provider === 'claude' && event.type === 'assistant') {
+        // An earlier result in an open stream belongs before the following user instruction.
+        if (lastResult?.result && !lastResult.is_error) {
+          pendingNote = { id: id + '-claude-note-' + (++noteSeq), text: cleanAnswer(lastResult.result) };
+          flushPendingNote();
+          lastResult = null;
+        }
+      }
+      if (event.type === 'result') {
+        if (provider === 'claude' && lastResult?.result && !lastResult.is_error) {
+          pendingNote = { id: id + '-claude-note-' + (++noteSeq), text: cleanAnswer(lastResult.result) };
+          flushPendingNote();
+        }
+        lastResult = event;
+        if (provider === 'claude') {
+          if (claudeStreamInput) {
+            if (claudePendingSteers > 0) {
+              claudePendingSteers--;
+              clearClaudeCloseTimer();
+              // If Claude already folded the steered message into this result, end stdin cleanly after a brief grace window.
+              claudeCloseTimer = setTimeout(() => {
+                claudeCloseTimer = null;
+                try {
+                  if (!finished && !child.stdin.destroyed && child.stdin.writable) child.stdin.end();
+                } catch {}
+              }, 4000);
+            } else {
+              try {
+                if (!child.stdin.destroyed && child.stdin.writable) child.stdin.end();
+              } catch {}
+            }
+          }
+        }
+      }
       // v1.1.8: only what the model says. The file it writes or the command it runs may hold the tag too.
       if (event.type === 'assistant' && Array.isArray(event.message?.content))
         for (const part of event.message.content) if (part?.type === 'text') drawSpoken(part.text);
@@ -2256,6 +2488,7 @@ class Providers {
       else if (!streaming && stdout.length < MAX_ANSWER) stdout += s;
     });
     child.stderr.on('data', (s) => {
+      if ((streaming || kit?.items || args.subagent) && Date.now() - startedAt < MAX_WORK_MS) timeout.refresh?.();
       stderr = (stderr + s).slice(-2000);
     });
     child.on('error', () => finish('Sağlayıcı başlatılamadı.'));
@@ -2278,21 +2511,48 @@ class Providers {
       );
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(
-      isAbacus || kit
-        ? ''
-        : claudeImages
-          ? imagesKit.claudeInput(prompt, claudeImages)
-          : provider === 'gemini'
-            ? JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n'
-            : prompt,
-    );
+    if (claudeStreamInput) {
+      child.charlesSteer = async (steerText, steerAttachments = []) => {
+        if (finished || child.cancelled || !child.stdin.writable || child.stdin.destroyed) return false;
+        const { texts: extraTexts, images: extraImages } = imagesKit.splitAttachments('claude', steerAttachments);
+        const loadedImages = extraImages.length ? await imagesKit.loadImages(extraImages, this.shrinkImage) : [];
+        if (finished || child.cancelled || !child.stdin.writable || child.stdin.destroyed) return false;
+        const combined = [steerText, ...extraTexts.map((a) => a.text)].filter(Boolean).join('\n');
+        clearClaudeCloseTimer();
+        claudePendingSteers++;
+        if (Date.now() - startedAt < MAX_WORK_MS) timeout.refresh?.();
+        await new Promise((resolve, reject) => {
+          child.stdin.write(imagesKit.claudeInput(combined, loadedImages), err => err ? reject(err) : resolve());
+        });
+        return true;
+      };
+      child.stdin.write(imagesKit.claudeInput(prompt, claudeImages || []));
+    } else {
+      child.stdin.end(
+        isAbacus || kit
+          ? ''
+          : claudeImages
+            ? imagesKit.claudeInput(prompt, claudeImages)
+            : provider === 'gemini'
+              ? JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n'
+              : prompt,
+      );
+    }
     return { turnId: id };
   }
-  interrupt(agent) {
+  async steer(agent, text, attachments = []) {
+    const child = this.jobs.get(agent);
+    if (!child || typeof child.charlesSteer !== 'function')
+      throw Error('Bu model çalışırken ek talimat alamaz; mesaj sıraya alınır.');
+    const ok = await child.charlesSteer(text, attachments);
+    if (!ok) throw Error('Bu yanıt tamamlanmak üzere; mesaj sıraya alınır.');
+    return { ok: true };
+  }
+  interrupt(agent, opts = {}) {
     const child = this.jobs.get(agent);
     if (!child) return false;
     child.cancelled = true;
+    if (opts && opts.steer) child.steered = true;
     try {
       child.charlesAbort?.abort?.();
     } catch {}

@@ -66,7 +66,8 @@ function gptEffort(value, allowed = null) {
   if (Array.isArray(allowed) && allowed.length) return allowed.find((v) => v === text) || null;
   return text;
 }
-function threadParams(cwd, model, mode = 'project', access = 'ask', { subagentTools = false, review = false, extraInstructions = '' } = {}) {
+function threadParams(cwd, model, mode = 'project', access = 'ask', opts = {}) {
+  const { subagentTools = false, review = false, extraInstructions = '', subagent = false, folders = [] } = opts || {};
   if (!['ask', 'auto', 'full'].includes(access)) throw Error('Geçersiz erişim modu.');
   const subagentNote = subagentTools
     ? ' ' + require('../ai/subagent-tool.cjs').instructions(review)
@@ -79,6 +80,56 @@ function threadParams(cwd, model, mode = 'project', access = 'ask', { subagentTo
     subagentNote +
     extNote +
     ' ';
+  if (subagent) {
+    const clean = require('../ai/provider-tools.cjs').cleanFolders([cwd, ...(Array.isArray(folders) ? folders : [])]);
+    const canWrite = access === 'full' || (access === 'auto' && mode === 'project');
+    if (!canWrite) return {
+      ephemeral: true, cwd, ...(model ? { model } : {}), modelProvider: 'openai',
+      approvalPolicy: 'never', approvalsReviewer: 'user', sandbox: 'read-only',
+      config: { features: { shell_tool: false } },
+      developerInstructions: persona + (opts.fullRead
+        ? 'Salt okunur inceleme yap. Bu bilgisayardaki dosyaları okuyabilirsin; kabuk komutu çalıştırma veya dosya değiştirme.'
+        : 'Salt okunur inceleme yap. Kabuk komutu çalıştırma veya dosya değiştirme.'),
+    };
+    if (access === 'full') {
+      // Full-access subagent: may read, create, and edit files anywhere without shell commands.
+      // subagents.cjs approves file changes and declines every command execution request.
+      return {
+        ephemeral: true,
+        cwd,
+        ...(model ? { model } : {}),
+        modelProvider: 'openai',
+        approvalPolicy: 'on-request',
+        approvalsReviewer: 'user',
+        sandbox: 'danger-full-access',
+        config: {
+          features: { shell_tool: false },
+        },
+        developerInstructions:
+          persona +
+          'Alt ajan olarak çalışıyorsun (Tam erişim, komutsuz dosya erişimi). Bu bilgisayardaki dosyaları doğrudan okuyabilir, oluşturabilir ve düzenleyebilirsin; kabuk/terminal komutu çalıştırma.',
+      };
+    }
+    return {
+      ephemeral: true,
+      cwd,
+      ...(model ? { model } : {}),
+      modelProvider: 'openai',
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'user',
+      sandbox: 'workspace-write',
+      config: {
+        features: { shell_tool: false },
+        sandbox_workspace_write: {
+          network_access: false,
+          ...(clean.length ? { writable_roots: clean } : {}),
+        },
+      },
+      developerInstructions:
+        persona +
+        'Alt ajan olarak çalışıyorsun. İzin verilen klasörlerdeki dosyaları doğrudan okuyup düzenleyebilirsin; kabuk/terminal komutu çalıştırma ve kapsam dışına çıkma.',
+    };
+  }
   if (access === 'full')
     return {
       ephemeral: true,

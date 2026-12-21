@@ -10,13 +10,14 @@ import { animationLoop } from './island/animation-loop';
 import { slimeFrameRate } from './island/frame-rate';
 import { desktopPet, petMirror, petIsOut, PET_RECT } from './island/desktop-pet';
 import { wardrobeUI } from './island/wardrobe';
-import { geminiLiveUI } from './voice/gemini-live';
+import { voiceAssistantUI } from './voice/voice-assistant';
 import { providersUI } from './settings/providers';
 import { wakeUI } from './voice/wake';
 import { usageUI, LOW_QUOTA, lowQuotaText, type LowQuota, type LowWindow } from './island/usage';
 import { percent } from './settings/time-units';
 import { proposalsUI } from './chat/proposals';
-import { quotaCard, quotaActions } from './chat/quota-card';
+import { quotaCard, quotaActions, quotaLive } from './chat/quota-card';
+import { publishUsage, onUsage, windowNow } from './island/usage-feed';
 import { stoppedText } from './chat/stop-text';
 import { paintSoundButton } from './ui/sound-button';
 import { micPrivacyUI } from './ui/mic-button';
@@ -520,7 +521,7 @@ const boxHasFiles = () => features.ids().some((id: string) => !sendingFiles.incl
 function controls() {
   $<HTMLButtonElement>('sessions-toggle').disabled = dispatching;
   const steering = busy && !dispatching;
-  $<HTMLButtonElement>('send').disabled = demo || (busy && !prompt.value.trim() && !boxHasFiles());
+  $<HTMLButtonElement>('send').disabled = demo || (busy && !prompt.value.trim() && !boxHasFiles() && !features.preparing());
   $('send').dataset.tip = steering ? t('Sıraya ekle · Ctrl+Enter ile hemen gönder') : '';
   document.body.classList.toggle('steering', steering);
   mode.disabled = busy;
@@ -721,7 +722,7 @@ function splitAfterSteer() {
   steps.next();
   for (const id of streaming) {
     const el = messages.get(id);
-    if (!el || !el.isConnected) continue;
+    if (!el || !el.isConnected || el.classList.contains('progress-message')) continue;
     splitAt.set(id, (splitAt.get(id) || 0) + messageSource(el).length);
     messages.delete(id);
   }
@@ -892,9 +893,13 @@ function activity(item: any, completed = false) {
   if (item.type === 'agentMessage') {
     if (item.phase === 'commentary') {
       let node = messages.get(item.id);
-      if (!node) {
+      if (!node?.classList.contains('progress-message')) {
+        // Some providers report the phase only on completion, after streaming deltas.
+        const partial = node ? messageSource(node) : '';
+        node?.remove();
         node = document.createElement('div');
         node.className = 'message agent progress-message';
+        if (partial && !item.text) updateMarkdown(node, partial, true);
         steps.note(node);
         messages.set(item.id, node);
       }
@@ -1160,13 +1165,22 @@ function event(e: any) {
       Sound.play('approval');
       break;
     case 'history-user':
+      // Keep later activity below the instruction when a running chat is reopened.
+      if (e.steer) steps.next();
       if (typeof e.model === 'string' && e.model) historyModel = e.model;
       markSteer(row(e.data, 'user', e.attachments || [], Number(e.at) || 0), !!e.steer);
       break;
     case 'history-local':
-      if (e.quota?.windows?.length) { row('', 'quota-row').append(quotaCard(e.quota, e.at, true)); break; }
+      if (e.quota?.windows?.length) { row('', 'quota-row').append(quotaCard(e.quota)); break; }
       if (e.quota?.changed) { row(e.data,'review-notice'); break; }
-      if(e.reviewNotice){row(e.data,'review-notice');break;}
+      if (e.reviewNotice) {
+        const note = document.createElement('div');
+        note.className = 'message review-notice';
+        note.textContent = String(e.data || '');
+        steps.note(note);
+        if (!replaying) stickToBottom(feed);
+        break;
+      }
       // answered by Charles himself, not by an AI: no model on its line
       updateMarkdown(row('', 'agent local-answer'), e.data, true);
       break;
@@ -1238,6 +1252,8 @@ function event(e: any) {
           );
       }
       if (method === 'item/agentMessage/delta') {
+        if (p.phase === 'commentary' && !messages.has(p.itemId))
+          activity({ id: p.itemId, type: 'agentMessage', phase: 'commentary' }, false);
         streaming.add(p.itemId);
         agentMessage(p.itemId, p.delta);
       }
@@ -1265,19 +1281,21 @@ function event(e: any) {
         if (!replaying) quota.limitError(turnModel || model.value, message);
       }
       if (method === 'turn/completed') {
+        const status = p.turn.status;
+        const steered = status === 'interrupted' && (p.turn.reason === 'steer' || (!replaying && steer.isInterjecting()));
         // v0.9.26: decided by the turn's own state, in the interface language (it was English for
         // every language but Turkish); Stop reads as stopped, not as a failure
         for (const node of feed.querySelectorAll<HTMLElement>('.image-generating'))
-          if (p.turn?.status === 'interrupted') showFailed(node, 'Görsel oluşturma durduruldu.', 'cancelled');
+          if (steered) showFailed(node, 'Ek talimata geçildi.', 'cancelled');
+          else if (status === 'interrupted') showFailed(node, 'Görsel oluşturma durduruldu.', 'cancelled');
           else showFailed(node, 'Görsel oluşturma sona erdi.');
         if (!readingOlder) {
           busy = false;
           for (const id of requests.keys()) removeRequest(id);
           controls();
         }
-        const status = p.turn.status;
         // a step that never reported its end is closed with the turn, not left "running"
-        steps.finish(status);
+        steps.finish(steered ? 'steered' : status);
         if (!replaying) voice.completed(status === 'completed');
         if (status === 'failed') {
           // v0.9.25: the failure stays in the chat (live and in history); the notice alone faded
@@ -1293,10 +1311,14 @@ function event(e: any) {
             notice(p.turn.error?.message || 'Codex işi tamamlayamadı.');
           }
         } else if (status === 'interrupted') {
-          if (!readingOlder) state('idle', 'İş durduruldu');
-          // v1.0.0: a turn that could change no files (EVREN, a CLI in chat mode) says only that the
-          // answer stopped; an old chat drawn again keeps the full sentence (its model is not known)
-          row(replaying ? stoppedText('', 'project') : stoppedText(turnModel || model.value, turnMode || mode.value));
+          if (steered) {
+            if (!readingOlder) state(replaying ? 'idle' : 'thinking', replaying ? 'Hazırım.' : 'Ek talimatı iletiyorum…');
+          } else {
+            if (!readingOlder) state('idle', 'İş durduruldu');
+            // v1.0.0: a turn that could change no files (EVREN, a CLI in chat mode) says only that the
+            // answer stopped; an old chat drawn again keeps the full sentence (its model is not known)
+            row(replaying ? stoppedText('', 'project') : stoppedText(turnModel || model.value, turnMode || mode.value));
+          }
         } else if (replaying) { if (!readingOlder) state('idle', 'Hazırım.'); }
         else {
           quota.answered(turnModel || model.value);
@@ -1486,6 +1508,7 @@ async function switchRoom(r: any, branched=false) {
   sendingFiles = [];
   // Stopping voice in the old chat must not delay rendering the selected room.
   void voice.stop().catch(()=>{});
+  void voiceAssistant?.stop?.('Sohbet değişti.').catch(()=>{});
   if (token !== roomToken) return;
   for (const card of requests.values()) card.remove();
   requests.clear();
@@ -1523,7 +1546,7 @@ async function switchRoom(r: any, branched=false) {
   for (const q of r.requests) requestCard(q);
   busy = r.busy;
   if (!busy) steer.restoreDraft();
-  else steer.paint();
+  else void steer.started();
   features.sessions(r.sessions);
   if(branched){
     activityState.reset();
@@ -1568,12 +1591,65 @@ document.addEventListener('charles-music', (e: any) => {
 });
 const voice = voiceUI(api, notice, () => busy);
 dictationUI(api);
-geminiLiveUI(api, notice, () => busy || voice.active());
+const voiceAssistant = voiceAssistantUI(
+  api,
+  notice,
+  () => busy || voice.active(),
+  (category: string) => {
+    if (panelUI?.openSettings) panelUI.openSettings(category);
+    else {
+      const dlg = document.getElementById('settings-panel') as HTMLDialogElement | null;
+      if (dlg && !dlg.open) dlg.showModal?.();
+      document.querySelector<HTMLButtonElement>(`#settings-categories button[data-category="${category}"]`)?.click();
+    }
+  },
+);
 providersUI(api, populateModels, notice);
 shortcutsUI(api, notice);
 micPrivacyUI(api, notice);
-wakeUI(api, () => busy || voice.active(), notice);
+wakeUI(api, () => busy || voice.active(), notice, async (handoff) => {
+  void api.expand(true).catch(() => {});
+  await voiceAssistant.handoffFromWake(handoff);
+});
 wakeTraining(api, notice);
+document.addEventListener('charles-voice-transcript', (e: any) => {
+  const d = e?.detail || {};
+  if (d.input) row(String(d.input), 'user');
+  if (d.output) {
+    const bubble = row('', 'agent local-answer');
+    updateMarkdown(bubble, String(d.output), true);
+    const bar = document.createElement('div');
+    bar.className = 'va-reply-actions';
+    const localBtn = document.createElement('button');
+    localBtn.type = 'button';
+    localBtn.className = 'va-local-read-btn';
+    localBtn.textContent = t('Bu yanıtı bilgisayarda oku');
+    localBtn.onclick = () => {
+      localBtn.disabled = true;
+      void voiceAssistant
+        .speakLocal(String(d.output), d.language === 'en' ? 'en' : 'tr')
+        .catch((err: Error) => notice(err.message))
+        .finally(() => {
+          localBtn.disabled = false;
+        });
+    };
+    bar.append(localBtn);
+    if (d.needsProviderChoice || d.noProviders) {
+      const settingsBtn = document.createElement('button');
+      settingsBtn.type = 'button';
+      settingsBtn.className = 'va-local-read-btn';
+      settingsBtn.textContent = d.noProviders ? t('AI Modellerine git') : t('Sesli Asistan');
+      settingsBtn.onclick = () => {
+        const cat = d.noProviders ? 'account' : 'voice-assistant';
+        if (panelUI?.openSettings) panelUI.openSettings(cat);
+        else document.querySelector<HTMLButtonElement>(`#settings-categories button[data-category="${cat}"]`)?.click();
+      };
+      bar.append(settingsBtn);
+    }
+    bubble.append(bar);
+    stickToBottom(feed, true);
+  }
+});
 pluginsUI(api, notice);
 aiExtensionsUI(api, notice);
 gcalCard(api, notice);
@@ -1874,22 +1950,28 @@ setQuestionHandler((element, questions) => {
  * left alone then. Resolves true once the chat accepted the message; what happens to the answer
  * after that is the chat's business, and it can be retried there.
  */
-type Outgoing = { text: string; attachments?: { id?: string; name: string; kind?: string; thumbnail?: string }[] };
+type Outgoing = { text: string; attachments?: { id?: string; name: string; kind?: string; thumbnail?: string }[]; steer?: boolean };
+let awaitingFiles: number | null = null;
 async function sendMessage(out?: Outgoing): Promise<boolean> {
   {
     if (!out) {
+      const now = steerNow;
+      steerNow = false;
+      if (awaitingFiles === roomToken) return false;
+      if (features.preparing()) {
+        const owner = roomToken;
+        awaitingFiles = owner;
+        try {
+          while (features.preparing()) await features.preparing();
+        } finally {
+          if (awaitingFiles === owner) awaitingFiles = null;
+        }
+        if (owner !== roomToken) return false;
+      }
       // v0.7.0: while the AI is working, a message is an extra instruction (see chat/steer.ts);
       // v1.1.0: it is queued for after the answer, Ctrl+Enter sends it at once
-      if (busy && (!dispatching || steerNow) && !demo && !voice.active() && (prompt.value.trim() || boxHasFiles())) {
-        const now = steerNow;
-        steerNow = false;
+      if (busy && !demo && !voice.active() && (prompt.value.trim() || boxHasFiles())) {
         await steer.send(prompt.value, features.take(sendingFiles), now);
-        return false;
-      }
-      // v0.7.1 SpecialBeta: while the previous message is still being sent, keep this one
-      // (it used to be ignored silently).
-      if (busy && dispatching && !demo && (prompt.value.trim() || boxHasFiles())) {
-        steer.hold(prompt.value, features.take(sendingFiles));
         return false;
       }
     }
@@ -1941,12 +2023,13 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
     turnMode = mode.value;
     controls();
     notice('');
-    row(text, 'user', sentPreviews);
+    const sentRow = markSteer(row(text, 'user', sentPreviews), Boolean(out?.steer));
     if (!out) prompt.value = '';
     state('thinking', readingDocument ? 'Belgeyi okuyorum…' : 'Düşünüyorum…');
     reactToText(text);
     try {
       const result = await api.send({
+        roomId: steer.currentRoom(),
         prompt: text,
         task: out ? '' : $('composer').dataset.task || '',
         model: model.value || null,
@@ -1956,6 +2039,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
         mode: mode.value,
         attachments: sentIds,
         hasDocument,
+        ...(out?.steer ? { steer: true } : {}),
       });
       if (owner !== roomToken) return true;
       if (!own) features.removeMany(sentIds);
@@ -1993,7 +2077,7 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
       controls();
       if (takenFiles.length) features.putBack(takenFiles);
       // the row drawn for it above was not accepted; text and attachments are back in the box
-      [...feed.querySelectorAll('.message.user')].at(-1)?.remove();
+      sentRow.remove();
       userOrdinal--;
       throw e;
     } finally {
@@ -2133,7 +2217,7 @@ const steer = steerUI({
   composer: $('composer'),
   bar: $('composer-bar'),
   prompt,
-  external: () => /^(gemini|claude|cursor|abacus|evren|copilot):/.test(turnModel || model.value || ''),
+  external: () => /^(gemini|cursor|abacus|evren|copilot):/.test(turnModel || model.value || ''),
   shown: (text, files) => {
     markSteer(row(text, 'user', files));
     splitAfterSteer();
@@ -2145,8 +2229,9 @@ const steer = steerUI({
   notice,
   t,
   running: () => busy && !dispatching,
-  interrupt: async () => {
-    await api.interrupt();
+  interrupt: async (opts) => {
+    const accepted = await api.interrupt({ ...opts, roomId: steer.currentRoom() });
+    if (accepted === false) throw Error(t('Bu yanıt tamamlanmak üzere; mesaj sıraya alınır.'));
   },
   onTurnEnded: () => {
     if (lastTurnStatus === 'completed') scheduleQueue(0);
@@ -2165,7 +2250,7 @@ function scheduleQueue(delay: number) {
     if (requests.size || voice.active()) return steer.restoreDraft();
     const held = steer.next();
     if (!held) return;
-    const ok = await sendQuietly({ text: held.text, attachments: held.files });
+    const ok = await sendQuietly({ text: held.text, attachments: held.files, steer: Boolean(held.steer) });
     if (!ok) {
       if (owner === roomToken) steer.restoreDraft(held);
       else steer.parkBack(ownerRoom, held);
@@ -2279,7 +2364,10 @@ function onLowQuota(q: LowQuota) {
 async function confirmLowQuota(q: LowQuota) {
   try {
     const v = await api.usageRead(true, q.provider);
-    if (v?.paid || v?.unavailable) return false;
+    publishUsage(q.provider, v);
+    if (v?.paid) return false;
+    // This second reading failed: the one that raised the notice was good, and it warns only once.
+    if (v?.unavailable || v?.stale) return true;
     const now = Date.now();
     const still: LowWindow[] = [];
     for (const low of q.windows) {
@@ -2291,7 +2379,7 @@ async function confirmLowQuota(q: LowQuota) {
     q.windows = still;
     return still.length > 0;
   } catch {
-    return false;
+    return true;
   }
 }
 function lowQuota(q: LowQuota) {
@@ -2321,16 +2409,37 @@ function lowQuota(q: LowQuota) {
     { id: 'stay', label: t(alternatives.length ? 'Aynı modelle devam' : 'Tamam'), run: () => '' },
   ], q);
   // one card for the whole event (its id has no window in it: a second card would replace it)
-  void api
-    .charlesBubble({
-      id: 'quota|' + q.provider,
-      title: t('{name} kotası azaldı').replace('{name}', q.name),
-      reason: q.windows
-        .map((w) => t(w.window === 'fiveHour' ? '5 saat' : 'Haftalık') + ': ' + t('{pct} kaldı').replace('{pct}', percent(Math.round(w.remaining))))
-        .join(' · '),
-    })
-    .catch(() => {});
+  lowBubbles.set(q.provider, q);
+  void api.charlesBubble(quotaBubble(q)).catch(() => {});
 }
+const lowBubbles = new Map<string, LowQuota>();
+const quotaBubble = (q: LowQuota) => ({
+  id: 'quota|' + q.provider,
+  title: t('{name} kotası azaldı').replace('{name}', q.name),
+  reason: q.windows
+    .map((w) => t(w.window === 'fiveHour' ? '5 saat' : 'Haftalık') + ': ' + t('{pct} kaldı').replace('{pct}', percent(Math.round(w.remaining))))
+    .join(' · '),
+});
+// v1.2.3: the notice's own values follow every new reading (they used to stay at the value of the
+// moment it was written), in the chat (quotaLive) and in the bubble while it is on screen.
+quotaLive(api);
+onUsage((provider, value) => {
+  const q = lowBubbles.get(provider);
+  if (!q) return;
+  const before = quotaBubble(q).reason;
+  const windows = q.windows.flatMap((w) => {
+    const n = windowNow(w, value);
+    return n.renewed ? [] : [{ ...w, remaining: n.remaining, resetsAt: n.resetsAt }];
+  });
+  if (!windows.length) {
+    lowBubbles.delete(provider);
+    void api.charlesBubble({ id: 'quota|' + provider, done: true }).catch(() => {});
+    return;
+  }
+  const next = { ...q, windows };
+  lowBubbles.set(provider, next);
+  if (quotaBubble(next).reason !== before) void api.charlesBubble({ ...quotaBubble(next), update: true }).catch(() => {});
+});
 // Sistem nöbetçisi: the main process saw CPU / RAM / disk under pressure → Slime sweats.
 let sweatTimer: ReturnType<typeof setInterval> | undefined;
 api.onSweat((w: any) => {
@@ -2364,8 +2473,3 @@ quota = usageUI(
   onLowQuota,
 );
 islandShelf({ api, notice, attempt });
-
-document.addEventListener('charles-live-transcript', (event: any) => {
-  row(event.detail.input, 'user');
-  updateMarkdown(row('', 'agent'), event.detail.output, true);
-});

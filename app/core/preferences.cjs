@@ -28,6 +28,10 @@ function sanitize(v) {
     !(out.usage && typeof out.usage.day === 'string' && Number.isFinite(out.usage.count) && Number.isFinite(out.usage.last))
   )
     delete out.usage;
+  if (!['auto', 'low', 'medium', 'high', 'xhigh', 'max'].includes(out.claudeSubagentEffort)) delete out.claudeSubagentEffort;
+  if (out.assistant !== undefined && (!out.assistant || typeof out.assistant !== 'object' || Array.isArray(out.assistant))) {
+    delete out.assistant;
+  }
   // a chosen city means the first-run question was answered
   if (out.city) out.setup = true;
   return out;
@@ -62,6 +66,8 @@ class Preferences {
     if (!value || typeof value !== 'object') throw Error('Geçersiz tercih.');
     for (const key of ['setup', 'observeApps', 'aiSuggestions', 'lowMemory'])
       if (typeof value[key] === 'boolean') this.data[key] = value[key];
+    if (['auto', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value.claudeSubagentEffort))
+      this.data.claudeSubagentEffort = value.claudeSubagentEffort;
     if (['tr', 'en', 'de', 'fr', 'es', 'zh'].includes(value.language)) this.data.language = value.language;
     if (['left', 'center', 'right'].includes(value.side)) this.data.side = value.side;
     if (Number.isFinite(value.height))

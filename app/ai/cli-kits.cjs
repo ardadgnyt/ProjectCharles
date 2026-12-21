@@ -228,23 +228,34 @@ const copilot = {
     delete out.COPILOT_ALLOW_ALL; // never the mode that approves everything
     return out;
   },
-  plan({ model, prompt, mode, access, projectDir, workspace, imageDir = null, effort = '', folders = [], subagentMcpFile = null }) {
+  plan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, effort = '', folders = [], subagentMcpFile = null }) {
     const tools = mode === 'project' && !!projectDir;
     checkPrompt(prompt, 'GitHub Copilot');
     // v1.0.7: the same reach as every connection (provider-tools.cjs fileAccess)
     const { fileAccess } = require('./provider-tools.cjs');
-    const reach = fileAccess({ mode, access, projectDir: tools ? projectDir : null, folders });
+    const reach = fileAccess({
+      mode,
+      access,
+      projectDir: tools ? projectDir : null,
+      folders,
+      allowCommands: !subagent,
+      chatWrite: false,
+      readEverywhere: subagent && fullRead === true && access === 'ask',
+    });
     const cwd = tools ? projectDir : imageDir || workspace;
     const same = (a, b) => path.win32.resolve(a).toLowerCase() === path.win32.resolve(b).toLowerCase();
     // -s: only the answer. --no-ask-user: never waits for a person. Deny wins over allow.
     // --no-custom-instructions: a chat does not pick up AGENTS.md files of whatever folder it is in.
     // v1.0.7: "Tam erişim": every path (--allow-all-paths), reading, writing and the shell, like Codex.
-    // v1.0.8: every tool (--allow-all-tools): a -p run "denies tool requests that no allow rule approves"
-    // (copilot --help), and the read / write / shell rules alone left a folder listing refused in the
-    // owner's test. Still not --allow-all / --yolo: URLs stay denied (a deny wins over every allow).
-    const cli = reach.everywhere
-      ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-tools', '--allow-all-paths', '--deny-tool=url']
-      : ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--deny-tool=shell', '--deny-tool=url'];
+    // v1.2.3: subagents never gain shell tools even under full access (deny wins over allow in Copilot CLI).
+    const cli =
+      reach.everywhere && reach.commands
+        ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-tools', '--allow-all-paths', '--deny-tool=url']
+        : reach.everywhere && reach.write
+          ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-tools', '--allow-all-paths', '--deny-tool=shell', '--deny-tool=url']
+          : reach.everywhere
+            ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-paths', '--allow-tool=read', '--deny-tool=write', '--deny-tool=shell', '--deny-tool=url']
+            : ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--deny-tool=shell', '--deny-tool=url'];
     if (subagentMcpFile) {
       cli.push('--additional-mcp-config=@' + subagentMcpFile, '--disable-builtin-mcps', '--allow-tool=charles_subagents');
     }
@@ -252,10 +263,10 @@ const copilot = {
     const named = reach.everywhere ? [] : reach.dirs.filter((d) => !same(d, cwd));
     for (const d of named) cli.push('--add-dir=' + d);
     if (reach.everywhere) {
-      // nothing more: everything is allowed above
-    } else if (tools) {
+      // nothing more: everything allowed above
+    } else if (tools || reach.write) {
       cli.push('--allow-tool=read');
-      cli.push(access === 'ask' ? '--deny-tool=write' : '--allow-tool=write');
+      cli.push(reach.write ? '--allow-tool=write' : '--deny-tool=write');
     } else {
       cli.push('--deny-tool=write');
       // pictures the user attached are opened from their own folder, the named folders are read;

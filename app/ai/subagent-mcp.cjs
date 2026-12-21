@@ -35,6 +35,11 @@ class SubagentMcpServer {
       const srv = http.createServer((req, res) => {
         void this.handleRequest(req, res);
       });
+      // Remove Node's 5-minute default requestTimeout so long subagent runs never drop.
+      srv.requestTimeout = 0;
+      srv.headersTimeout = 0;
+      srv.keepAliveTimeout = 0;
+      srv.setTimeout(0);
       srv.on('error', (err) => {
         this.starting = null;
         reject(err);
@@ -184,7 +189,10 @@ class SubagentMcpServer {
         const name = String(item.params?.name || '');
         const args = item.params?.arguments || {};
         try {
-          const isSubagent = name === 'list_subagent_providers' || name === 'run_subagents';
+          const isSubagent =
+            name === 'list_subagent_providers' ||
+            name === 'run_subagents' ||
+            name === 'wait_subagents';
           if (isSubagent && turn.ctx?.includeSubagents === false) {
             return { jsonrpc: '2.0', id: item.id, result: {
               isError: true, content: [{ type: 'text', text: 'Alt ajanlar bu turda etkin değil.' }],
@@ -193,7 +201,7 @@ class SubagentMcpServer {
           const result =
             !isSubagent && typeof turn.ctx?.extraExecute === 'function'
               ? await turn.ctx.extraExecute(name, args, turn.ctx.signal)
-              : await executeSubagentTool(name, args, turn.ctx);
+              : await executeSubagentTool(name, args, { ...turn.ctx, viaMcp: true });
           return {
             jsonrpc: '2.0',
             id: item.id,

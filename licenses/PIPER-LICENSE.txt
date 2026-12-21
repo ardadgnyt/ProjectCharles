@@ -1,0 +1,48 @@
+Piper TTS and Bundled Voice Models — Licenses and Notices
+=========================================================
+
+1. Piper (C++ binary: piper.exe, piper_phonemize.dll)
+   Upstream: https://github.com/rhasspy/piper (release 2023.11.14-2)
+   License: MIT License
+
+   MIT License
+
+   Copyright (c) 2022 Michael Hansen
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+2. ONNX Runtime (onnxruntime.dll, onnxruntime_providers_shared.dll)
+   Upstream: https://github.com/microsoft/onnxruntime
+   License: MIT License (Copyright (c) Microsoft Corporation)
+
+3. eSpeak NG (espeak-ng.dll, espeak-ng-data/)
+   Upstream: https://github.com/espeak-ng/espeak-ng
+   License: GNU General Public License v3.0 or later (see repository LICENSE)
+
+4. Turkish Voice Model — Cem (tr_TR-cem-high.onnx)
+   Upstream: https://huggingface.co/dcx514ai/piper_tts_turkish_high
+   Commit: 95fff7948c913efe905b42081dd913aa250d6bec
+   SHA-256: c4090e21a40edddb604eb7bc1083231970a90f24cbee5b0c75c819934c5fd7f4
+   License: MIT License
+
+5. English Voice Model — John (en_US-john-medium.onnx)
+   Upstream: https://huggingface.co/rhasspy/piper-voices (tag v1.0.0, en/en_US/john/medium)
+   Dataset: LibriVox.org (Public Domain)
+   SHA-256: 789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988
+   License: Public Domain (voice model card) / MIT (rhasspy/piper-voices)

@@ -147,9 +147,23 @@ export function extraUI(
     if (next.some((f) => f.kind === 'gif'))
       notice('GIF eklendi. Önizleme hareketlidir; Charles ilk kareyi inceleyecek.');
   }
+  // Track work from the instant an image arrives, including clipboard decoding and GIF conversion.
+  // A fast Ctrl+Enter waits for these files, and multiple pastes keep their original order.
+  let pendingFiles: Promise<void> | null = null;
+  function prepareFiles(fn: () => Promise<void>) {
+    const task = (pendingFiles || Promise.resolve()).then(fn);
+    pendingFiles = task;
+    document.dispatchEvent(new Event('charles-attachments'));
+    const finish = () => {
+      if (pendingFiles === task) pendingFiles = null;
+      document.dispatchEvent(new Event('charles-attachments'));
+    };
+    void task.then(finish, finish);
+    return attempt(() => task);
+  }
   api.onCapture(
     (item: any) =>
-      void attempt(async () => {
+      void prepareFiles(async () => {
         await addFiles([item]);
         notice('Alan eklendi. Ne sormak istersin?');
         $('prompt').focus();
@@ -162,8 +176,7 @@ export function extraUI(
         $('prompt').focus();
       }),
   );
-  $('attach-file').onclick = () => attempt(async () => addFiles(await api.chooseFiles()));
-  let pastePending = false;
+  $('attach-file').onclick = () => prepareFiles(async () => addFiles(await api.chooseFiles()));
   // v1.1.0: on the message box's form, so a picture pasted while the box shows a formula
   // (chat/prompt-math.ts: another element has the focus then) is taken too
   $('composer').addEventListener('paste', (e) => {
@@ -173,19 +186,13 @@ export function extraUI(
       .filter((f): f is File => !!f);
     if (!images.length) return;
     e.preventDefault();
-    if (pastePending) return;
     if (files.length + images.length > MAX_FILES) {
       notice('Bir mesajda en fazla 1000 ek olabilir.');
       return;
     }
-    pastePending = true;
-    void attempt(async () => {
-      try {
-        for (const image of images) {
-          await addFiles([await api.pasteImage(new Uint8Array(await image.arrayBuffer()))]);
-        }
-      } finally {
-        pastePending = false;
+    void prepareFiles(async () => {
+      for (const image of images) {
+        await addFiles([await api.pasteImage(new Uint8Array(await image.arrayBuffer()))]);
       }
     });
   });
@@ -235,7 +242,7 @@ export function extraUI(
   });
   api.onFileDrop((result: any) => {
     endDrop();
-    void attempt(async () => {
+    void prepareFiles(async () => {
       if (result.error) throw Error(result.error);
       await api.expand(true);
       await addFiles(result.items);
@@ -398,6 +405,7 @@ export function extraUI(
     sessions,
     closeSettings,
     ids: () => files.map((f) => f.id),
+    preparing: () => pendingFiles,
     addFiles,
     remove: (id: string) => {
       files = files.filter((f) => f.id !== id);

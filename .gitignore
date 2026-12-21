@@ -5,6 +5,8 @@ dist/
 # Large downloads and third-party tools (made by `npm run setup:voice` or bundled in releases)
 models/
 app/voice/whisper-cpu/
+app/voice/ggml-silero-*.bin
+app/voice/piper/
 tools/
 !tools/
 tools/*

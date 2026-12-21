@@ -1,8 +1,15 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.2.2 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.2.3 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.2.3
+
+- **Local-first Voice Assistant (`Settings → Voice Assistant`):** Replaces Gemini Live. Local CPU Whisper transcribes your voice on your PC, runs Turkish and English desktop/media/Charles commands offline, and sends AI requests only to the connected account you select (**Claude**, **Codex**, or **Antigravity**).
+- **Speech engines & privacy:** Choose **Built-in Piper TTS** (bundled offline neural voices for Turkish and English), **Microsoft William Multilingual** (official Azure AI Speech for both Turkish and English), or **Google TTS** (default voice **Fenrir**). If cloud quota runs out or you’re offline, Charles automatically falls back to **Built-in Piper TTS**. Approvals follow your Access mode (hands-free under **Full Access**), and **Read this reply on this PC** reads private replies locally with Piper. Existing encrypted Gemini Live keys are never auto-enabled; migrate or delete them in **Settings → Voice Assistant**.
+- **Live usage notices:** The low-usage notice keeps showing your current remaining allowance and changes to **Renewed** when the window resets.
+- **Extra instructions & writable subagents:** Extra instructions work cleanly across Claude, Antigravity, EVREN, Cursor, Copilot, and Abacus without false stopped-response notices. Subagents can now read and edit authorized files directly (without shell access) under Automatic (project) or Full Access, while second-opinion reviews stay read-only.
 
 ## New in 1.2.2
 
@@ -193,8 +200,9 @@ Press **Shift + Enter** to start a new line.
 
 **Extra instructions while Charles works.** Press **Enter** to queue your message for the
 next turn. You can edit or remove queued messages. **Ctrl + Enter** sends your draft immediately.
-Use **Send now** on a queued message for the same effect. Codex accepts an instruction in the
-running turn. Other providers stop the current response before starting the follow-up.
+Use **Send now** on a queued message for the same effect. Codex and Claude accept an instruction in the
+running turn. Antigravity is stopped and goes on in the same conversation, so finished steps are kept.
+Other providers stop the current response and receive its notes and steps with the follow-up.
 Images and files travel with the instruction. Pictures appear above the dashed bubble.
 
 **Attachments.** Add files with **+**, drag them in, or paste a picture. A file has no size limit,
@@ -215,11 +223,22 @@ activity, images and reply. The arrow returns to the task list.
 
 **Subagents.** OpenAI Codex (GPT), EVREN, Claude Code, Antigravity, Cursor (Chat mode), and GitHub
 Copilot have direct subagent tools (`list_subagent_providers` and `run_subagents`) so the main AI
-decides on its own — or on your instruction — when to launch bounded read-only subtasks (up to 6
+can launch subtasks on its own or at your request (up to 6
 per call, max 3 concurrent, depth 1, with parallel and `dependsOn` staged execution) across your
 connected providers. Live status, logs, results, and cancel controls appear in the island and the
 right-side subagents column of the app window. **Abacus AI** does not support calling subagents as
 the main agent (when signed in, it can still run as a delegated subagent).
+
+**Claude subagent effort.** Under **Settings → AI Models → Claude**, select Auto, Low,
+Medium, High, Extra High or Max. The default applies to supported Claude models. You can
+override it per task by asking for a specific level, for example “Review with Opus 5.5 Max”.
+Subagents can edit authorized files under Automatic (project) or Full Access. Second-opinion
+reviews remain read-only.
+
+**Instructions during a reply.** Attach or paste a picture as you would in a new message.
+Press **Enter** to queue it, **Ctrl+Enter** to send it immediately or **Shift+Enter** for a
+new line. The queue shows the image while Charles sends it. Expand the activity steps to
+review progress notes separately from the final reply.
 
 **AI usage and quotas.** Antigravity usage refreshes automatically on startup, after Antigravity
 turns, and periodically while visible (every 5 minutes when shown, 10 minutes when hidden), showing
@@ -296,12 +315,7 @@ Copilot, EVREN and Abacus AI reach files the same way as Codex:
   speaker, switches Charles’s microphone off for privacy. While it is off (red, crossed out),
   Hey Charles, dictation and voice conversation do not listen at all. Click it again to turn the
   microphone back on. The choice is remembered.
-- **Voice conversation (Gemini Live):** a real-time spoken conversation. It needs a Gemini API
-  key (Settings → AI models). Press **Set up with Charles** there and Slime shows you how to
-  create a free key in Google AI Studio, then saves and tests it. While a call is on, the
-  *Voice conversation active* pill on the right shows your voice level, so you can see that
-  your voice is getting through. Audio goes to Google. Actions on your computer still go through
-  your connected GPT/Codex account and your Access setting.
+- **Voice Assistant (`Settings → Voice Assistant`):** Local CPU Whisper transcribes your speech on this PC and routes Turkish and English commands (media, volume, browser/sites, apps, Charles tools, reminders, connected services) offline without uploading microphone audio. Complex questions go only to the connected account you select (**Claude**, **Codex**, or **Antigravity**) with your chosen Access mode. Replies are read using **Built-in Piper TTS** (offline neural Turkish and English voices), **Microsoft William Multilingual** (official Azure AI Speech for both Turkish and English), or **Google TTS** (**Fenrir** default, using your own Gemini API key), with automatic fallback to **Built-in Piper TTS**, follow-up windows (off / 5 / 8 / 15 s), speech interruption, and per-reply local reading. While a session is active, the indicator pill shows the current state and microphone level.
 - **Dictation:** the microphone button turns speech into text in the message box. With
   `npm run setup:voice` (or the release package), this runs locally with Whisper.
 - **Read aloud:** Charles can read answers out loud (Settings → General).
@@ -340,7 +354,8 @@ In the Turkish interface, Slime holds a Turkish flag on 19 May, 30 August, 29 Oc
 | Page | What you will find |
 | --- | --- |
 | **General** | Language (Türkçe, English, Deutsch, Français, Español, 中文), start with Windows, sounds and volume, auto-hide and collapse, read aloud, Hey Charles, weather location (search a city or district and pick it from the list), welcome tour |
-| **AI models** | Sign in to ChatGPT/Codex, Claude, Antigravity and Cursor; connect Abacus AI through its own command line tool; connect GitHub Copilot through its own command line tool, which you install yourself or get with VS Code (**Set up with Charles** opens the setup page and walks through the sign-in; the model list is the one your Copilot plan has, and it follows the plan when the plan changes); add an EVREN API key (**Key settings → Save and connect** checks the key against EVREN at once; if EVREN asks an account to accept its own usage terms, the card shows EVREN’s text and an **Accept and connect** button). Every card has **Set up with Charles**, a sign-in button (EVREN: the key settings) and **Check connection**. While an account is connected, its sign-in button is hidden and one status line under the buttons shows a green dot, **Connected** and what the last check said (for example *Models are ready.*); not connected, checking and errors are that line’s text alone, and a sign-in error stays until you act. **Default model**: a list of Charles’ own, grouped by AI, with the chosen AI and model shown together, a search field when there are many models and full keyboard use (arrows, Enter, Esc); *The model I used last* is one of the choices, and a saved model that is no longer offered is shown as unavailable with the reason. Gemini Live has the same status line, and its voice and key settings |
+| **AI models** | Sign in to ChatGPT/Codex, Claude, Antigravity and Cursor; connect Abacus AI through its own command line tool; connect GitHub Copilot through its own command line tool, which you install yourself or get with VS Code (**Set up with Charles** opens the setup page and walks through the sign-in; the model list is the one your Copilot plan has, and it follows the plan when the plan changes); add an EVREN API key (**Key settings → Save and connect** checks the key against EVREN at once; if EVREN asks an account to accept its own usage terms, the card shows EVREN’s text and an **Accept and connect** button). Every card has **Set up with Charles**, a sign-in button (EVREN: the key settings) and **Check connection**. While an account is connected, its sign-in button is hidden and one status line under the buttons shows a green dot, **Connected** and what the last check said (for example *Models are ready.*); not connected, checking and errors are that line’s text alone, and a sign-in error stays until you act. **Default model**: a list of Charles’ own, grouped by AI, with the chosen AI and model shown together, a search field when there are many models and full keyboard use (arrows, Enter, Esc); *The model I used last* is one of the choices, and a saved model that is no longer offered is shown as unavailable with the reason |
+| **Voice Assistant** | Spoken language (Turkish or English), connected AI provider (**Claude**, **Codex**, or **Antigravity**), speech engine (**Built-in Piper TTS**, **Microsoft William Multilingual**, or **Google TTS / Fenrir** with automatic Piper fallback), per-language voice selection and preview, encrypted Azure Speech / Google TTS key settings (**Get the key with Charles** walks through creating the free Azure Speech key step by step, next to Slime), optional migration/removal of a legacy Gemini Live key, Hey Charles toggle and training, follow-up window (off / 5 / 8 / 15 s), and speech interruption |
 | **Appearance** | Text size, panel size, character size, **Island size** (Large is the usual size; Small shows the whole island at 3/4 of its width and height, for a laptop screen; the app window keeps its size), screen choice, Slime studio |
 | **Memory** | Things Charles should remember; **Get to know me from the AI I use**: pick ChatGPT, Claude or Antigravity, paste its answer and choose what to keep |
 | **Access** | How much the AI may do without asking, as three short lines (see [Project mode](#project-mode)) |
@@ -410,7 +425,7 @@ Anything else, in any language, goes to the AI you selected.
   stays.
 - Plugin accounts are encrypted for this Windows user. On another computer, connect them
   again.
-- **Settings → Account** can remove only the account connections (plugins, Gemini Live key,
+- **Settings → Account** can remove only the account connections (plugins, Google TTS / Microsoft Speech / legacy speech keys,
   Claude/Antigravity sign-ins, the ChatGPT sign-in) or reset everything. It asks first, restarts
   Charles and moves the old files into `%APPDATA%\Charles\reset-backup-<time>`; nothing is
   deleted. Cursor keeps its own sign-in; sign out in Cursor if you want to remove it too.

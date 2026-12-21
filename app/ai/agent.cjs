@@ -200,6 +200,9 @@ class Agent extends EventEmitter {
     access = 'ask',
     task = '',
     effort = '',
+    subagent = false,
+    fullRead = false,
+    folders = [],
     subagentTools = null,
     signal = null,
   }) {
@@ -255,6 +258,9 @@ class Agent extends EventEmitter {
           'thread/start',
           {
             ...threadParams(cwd, model, mode, access, {
+              subagent: subagent === true,
+              fullRead: fullRead === true,
+              folders: Array.isArray(folders) ? folders : [],
               subagentTools: wantsHasSubagents,
               review: !!subagentTools?.review,
               extraInstructions: subagentTools?.extraInstructions || '',
@@ -336,9 +342,10 @@ class Agent extends EventEmitter {
     }
     return { turnId: r?.turnId || this.turnId };
   }
-  async interrupt() {
+  async interrupt(opts = {}) {
     this.requireReady();
     this.dynamicAbort?.abort?.();
+    if (opts?.steer && this.turnId) this.steeredTurnId = this.turnId;
     if (!this.turnId) {
       if (this.busy) {
         this.rpc.stop();
@@ -406,6 +413,10 @@ class Agent extends EventEmitter {
       }
     }
     if (msg.method === 'turn/completed') {
+      if (p.turn?.status === 'interrupted' && this.steeredTurnId && (!p.turn.id || p.turn.id === this.steeredTurnId)) {
+        p.turn = { ...p.turn, reason: 'steer' };
+      }
+      this.steeredTurnId = null;
       this.busy = false;
       this.turnId = null;
       this.subagentTools = null;
@@ -454,13 +465,15 @@ class Agent extends EventEmitter {
       }
       const toolName = String(msg.params?.tool || '');
       const callId = String(msg.params?.callId || msg.id || 'dyn');
-      const isSub = toolName === 'run_subagents' || toolName === 'list_subagent_providers';
+      const isSub = toolName === 'run_subagents' || toolName === 'list_subagent_providers' || toolName === 'wait_subagents';
       const label =
         toolName === 'run_subagents'
           ? 'Alt ajanlar çalıştırılıyor'
-          : toolName === 'list_subagent_providers'
-            ? 'Bağlı alt ajanlar kontrol ediliyor'
-            : require('./extensions/tool-hub.cjs').activityLabel(toolName, msg.params?.arguments || {});
+          : toolName === 'wait_subagents'
+            ? 'Alt ajan sonuçları bekleniyor'
+            : toolName === 'list_subagent_providers'
+              ? 'Bağlı alt ajanlar kontrol ediliyor'
+              : require('./extensions/tool-hub.cjs').activityLabel(toolName, msg.params?.arguments || {});
       this.publish('agent', {
         method: 'item/started',
         params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: isSub ? 'subagents' : toolName, status: 'inProgress', command: label } },

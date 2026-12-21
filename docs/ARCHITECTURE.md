@@ -11,7 +11,7 @@ file-by-file tour, see [DEVELOPMENT.md](../DEVELOPMENT.md).
  │ ai/             Codex app-server (JSON-RPC), Claude Code, Antigravity, Cursor,       │
  │                 Abacus AI, EVREN, GitHub Copilot; chat rooms                         │
  │ plugins/        Gmail/Calendar/Drive, Outlook, POP3/IMAP, Home Assistant, cards      │
- │ voice/          Hey Charles wake word, Whisper dictation, Gemini Live                │
+ │ voice/          Hey Charles wake word, local Whisper voice assistant, dictation, TTS   │
  │ system/         foreground app, media, performance, capture (charles-helper.exe)     │
  │ files/          converter, file shelf, Quick Share, picture save/copy/attach         │
  │ personal/       memory, reminders, weather, accessories, first-run profile           │

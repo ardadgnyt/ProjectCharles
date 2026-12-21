@@ -4,27 +4,46 @@ const { normalize } = require('../system/desktop.cjs');
 // Only a complete request for an existing Charles surface can open it. Keep app names,
 // paths and arbitrary model-provided tool IDs out of the renderer bridge.
 const PANELS = [
-  ['calculator', 'Bilimsel hesap makinesi', /^(?:bilimsel )?hesap makin[ae](?:si|sini|mi)$|^(?:scientific )?calculator$/],
-  ['colors', 'Renk seçici', /^(?:renk secici(?:yi|mi)?|renk secme aracini|renk damlaligini|color picker)$/],
-  ['timer', 'Zamanlayıcı', /^(?:zamanlayici(?:yi)?|kronometre(?:yi)?|timer)$/],
-  ['calendar', 'Takvim', /^(?:takvim(?:i|imi)?|calendar)$/],
-  ['reminders', 'Hatırlatıcılar', /^(?:hatirlaticilar(?:i|imi)?|reminders)$/],
-  ['clipboard', 'Pano', /^(?:pano(?:yu)?|pano gecmisini|clipboard)$/],
-  ['downloads', 'İndirme yöneticisi', /^(?:indirme yoneticisi(?:ni)?|downloads)$/],
-  ['monitor', 'Sistem izleyici', /^(?:sistem izleyici(?:yi)?|system monitor)$/],
-  ['mail', 'E-postalar', /^(?:e-?posta(?:lar(?:i|imi)?)?|mail(?:ler(?:i|imi)?)?)$/],
-  ['home-assistant', 'Akıllı ev', /^(?:akilli ev(?:i)?|home assistant)$/],
-  ['usage', 'Kullanım özeti', /^(?:kullanim ozeti(?:ni)?|usage)$/],
-  ['home', 'Araçlar', /^araclar(?:i)?$/],
+  ['calculator', 'Bilimsel hesap makinesi', /^(?:bilimsel )?hesap makin[ae](?:si(?:ni|ne)?|ni|mi|na)?$|^(?:scientific )?calculator$|^calc$/],
+  ['colors', 'Renk seçici', /^(?:renk secici(?:yi|ni|mi|ye)?|renk secme araci(?:ni|na)?|renk damlalig(?:i|ini|ina)|renk paleti(?:ni)?|colou?r picker|eyedropper)$/],
+  ['timer', 'Zamanlayıcı', /^(?:zamanlayici(?:yi|ni|mi|ya)?|kronometre(?:yi|ni|mi)?|geri sayim(?:i|ini)?|sayac(?:i|ini)?|pomodoro(?:yu)?|timer(?:i|ini)?|stopwatch|countdown)$/],
+  ['calendar', 'Takvim', /^(?:takvim(?:i|imi|ini|e)?|calendar)$/],
+  ['reminders', 'Hatırlatıcılar', /^(?:hatirlaticilar(?:i|imi|ini)?|hatirlatici(?:yi|mi|ni)?|reminders?)$/],
+  ['clipboard', 'Pano', /^(?:pano(?:yu|mu|nu)?|pano gecmis(?:i|ini|imi)|clipboard(?: history)?)$/],
+  ['downloads', 'İndirme yöneticisi', /^(?:indirme yoneticisi(?:ni|ne)?|indirmeler(?:i|imi)?|downloads?(?: manager)?)$/],
+  ['monitor', 'Sistem izleyici', /^(?:sistem izleyici(?:yi|ni|mi)?|sistem durumu(?:nu)?|system monitor)$/],
+  ['mail', 'E-postalar', /^(?:e-?posta(?:lar(?:i|imi|ini)?)?|mail(?:ler(?:i|imi|ini)?)?|emails?)$/],
+  ['home-assistant', 'Akıllı ev', /^(?:akilli ev(?:i|imi|ini)?|home assistant|smart home)$/],
+  ['usage', 'Kullanım özeti', /^(?:kullanim ozeti(?:ni)?|ai kullanimi(?:ni)?|usage(?: summary)?)$/],
+  ['home', 'Araçlar', /^(?:araclar(?:i|ini|imi)?|arac paneli(?:ni)?|tools(?: panel)?)$/],
 ];
 
-function panel(text) {
-  const s = text.replace(/^(?:(?:(?:hey[, ]+)?charles(?:in|taki)?|lutfen|bana|bir|dahili|icindeki|please)[, ]+)+/, '')
-    .replace(/ lutfen$/, '');
-  const name = /^(.+?) (?:ac|acar misin|acabilir misin|acsana|baslat|baslatir misin)$/.exec(s)?.[1]
-    || /^open (?:the )?(.+)$/.exec(s)?.[1];
-  const found = name && PANELS.find(([, , re]) => re.test(name));
-  return found ? { tool: found[0], label: found[1] } : null;
+const PANEL_NOISE_RE = /\b(?:nasil|nedir|ne ise yarar|ornek|kod|komut|dedi|yaz|istemiyorum|acma|acmayin|kapatma|kapatmayin|baslatma|gosterme|iptal|sil|sadece anlat|olmadan|dont|do not|never|how|what|why|explain|example)\b/;
+
+function panel(text, raw = '') {
+  if (PANEL_NOISE_RE.test(text)) return null;
+  const s = text
+    .replace(/^(?:(?:(?:hey[, ]+)?charles(?:in|taki|daki)?|lutfen|rica etsem|mumkunse|bana|simdi|hemen|bi|bir|su|kendi|senin|dahili|icindeki|icerisindeki|please|kindly|could you|would you|can you|will you)[, ]+)+/, '')
+    .replace(/(?:[, ]+(?:lutfen|please|charles|hemen|simdi|bakalim))+$/, '')
+    .trim();
+  const trSuffixM = /^(.+?) (ac|acin|acar misin(?:iz)?|acabilir misin(?:iz)?|acarmisin(?:iz)?|acabilirmisin(?:iz)?|acsana|aciver|baslat|baslatin|baslatir misin(?:iz)?|baslatabilir misin(?:iz)?|goster|gosterin|gosterir misin(?:iz)?|gosterebilir misin(?:iz)?|getir|getirin|getirir misin(?:iz)?|calistir|calistirin|calistirir misin(?:iz)?)$/.exec(s);
+  const trPrefixM = /^(ac|acin|baslat|baslatin|goster|gosterin|getir|calistir) (.+)$/.exec(s);
+  const enMatchM = /^(open up|open|launch|show|start|bring up|pull up) (?:the )?(?:my |your |your own |charles ?s? )?(?:built[- ]?in |internal )?(.+?)(?: tool| panel| window| app)?$/.exec(s);
+  const verb = trSuffixM?.[2] || trPrefixM?.[1] || enMatchM?.[1] || '';
+  const rawName = trSuffixM?.[1] || trPrefixM?.[2] || enMatchM?.[2];
+  if (!rawName) return null;
+  const name = rawName
+    .replace(/^(?:(?:charles(?:in|taki|daki)?|kendi|senin|dahili|icindeki|icerisindeki|bir|bi|su|the|your|own|built[- ]?in|internal) )+/, '')
+    .trim();
+  const trimmedName = name.replace(/(?: aracini| araci| panelini| paneli| uygulamasini| penceresini)$/, '').trim();
+  const found = name && (PANELS.find(([, , re]) => re.test(name)) || PANELS.find(([, , re]) => re.test(trimmedName)));
+  if (!found) return null;
+  // Yield to connected calendar/mail service commands (e.g. "Takvimimi göster", "Show my calendar") when the plugin parser recognizes them.
+  if (['calendar', 'mail'].includes(found[0]) && /^(?:goster|getir|show)/.test(verb)) {
+    const pluginMatch = require('../plugins/plugin-commands.cjs').parse(raw || text);
+    if (pluginMatch) return null;
+  }
+  return { tool: found[0], label: found[1] };
 }
 
 const ONES = ['sifir', 'bir', 'iki', 'uc', 'dort', 'bes', 'alti', 'yedi', 'sekiz', 'dokuz'];
@@ -118,29 +137,59 @@ function reminder(raw, text, now) {
   return { title, due, calendar: toCalendar };
 }
 
+function englishReminder(raw, text, now) {
+  if (/\b(?:how|example|code|command|said|cancel|delete|dont|do not|never)\b/.test(text)) return null;
+  const rel = /^(?:please )?remind me in (\d{1,3}) (seconds?|secs?|minutes?|mins?|hours?|hrs?|days?) (?:to |about )?(.+)$/.exec(text);
+  if (rel) {
+    const u = rel[2].startsWith('s') ? 1000 : rel[2].startsWith('m') ? 60000 : rel[2].startsWith('h') ? 3600000 : 86400000;
+    const due = now + Number(rel[1]) * u;
+    if (due <= now || due - now > 366 * 86400000) return { message: 'Choose a time within the next 366 days.' };
+    const title = raw.slice(raw.length - rel[3].length).trim();
+    return { title: title || 'Reminder', due, calendar: false };
+  }
+  const cal = /^(?:please )?(?:add|create|set) (?:a )?(?:calendar )?(?:event|reminder) (?:for |titled |called )?(.+?) (?:to (?:my )?(?:google |charles )?calendar )?(today|tomorrow) at (\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(text);
+  if (cal) {
+    let h = Number(cal[3]);
+    const min = Number(cal[4] || 0);
+    if (cal[5] === 'pm' && h < 12) h += 12;
+    if (cal[5] === 'am' && h === 12) h = 0;
+    if (h > 23 || min > 59) return { message: 'Which day and time should I set it for?' };
+    const d = new Date(now);
+    if (cal[2] === 'tomorrow') d.setDate(d.getDate() + 1);
+    d.setHours(h, min, 0, 0);
+    if (+d <= now) return { message: 'Choose a future time.' };
+    return { title: cal[1].trim(), due: +d, calendar: /\bcalendar\b/.test(text) };
+  }
+  return null;
+}
+
 function parseCharlesAction(prompt, now = Date.now()) {
   if (typeof prompt !== 'string' || prompt.length > 400 || /[\r\n\x60;<>]/.test(prompt)) return null;
   const raw = prompt.normalize('NFC').trim().replace(/[.!?]+$/, '').replace(/[’']/g, '').replace(/\s+/g, ' ').trim();
   const text = normalize(raw);
-  return panel(text) || reminder(raw, text, now);
+  return panel(text, raw) || reminder(raw, text, now) || englishReminder(raw, text, now);
 }
 
-async function performCharlesAction(action, { open, personal, writer, changed }) {
+async function performCharlesAction(action, { open, personal, writer, changed, en = false }) {
   if (action.message) return action.message;
   if (action.tool) {
     await open(action.tool);
-    return action.label + ' açıldı.';
+    return en ? `Opened ${action.label}.` : action.label + ' açıldı.';
   }
   const { title, due, calendar } = action;
-  const when = new Date(due).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+  const when = new Date(due).toLocaleString(en ? 'en-US' : 'tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
   if (calendar && writer) {
     await writer.add({ title, start: new Date(due).toISOString(), minutes: 30, reminder: 0 });
     changed('calendar');
-    return '“' + title + '” ' + when + ' için Google Takvim’e eklendi. Charles takviminde de görünecek.';
+    return en
+      ? `Added “${title}” for ${when} to Google Calendar.`
+      : '“' + title + '” ' + when + ' için Google Takvim’e eklendi. Charles takviminde de görünecek.';
   }
   personal.edit('reminder-add', { title, due, kind: 'reminder' });
   changed('personal');
-  return '“' + title + '” için ' + when + ' hatırlatıcısını Charles’a ekledim.' +
-    (calendar ? ' Google Takvim bağlı olmadığı için yalnızca bu cihazda kayıtlı.' : '');
+  return en
+    ? `Added reminder “${title}” for ${when}.` + (calendar ? ' Saved locally because Google Calendar is not connected.' : '')
+    : '“' + title + '” için ' + when + ' hatırlatıcısını Charles’a ekledim.' +
+      (calendar ? ' Google Takvim bağlı olmadığı için yalnızca bu cihazda kayıtlı.' : '');
 }
 module.exports = { parseCharlesAction, performCharlesAction };

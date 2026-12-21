@@ -316,6 +316,21 @@ body.plugin-guide-active .island {
   width: auto;
   margin: 0;
 }
+/* v1.2.3: the boxes of the last step looked like the browser's own */
+#plugin-guide-bubble input:not([type='checkbox']) {
+  margin: 0 0 6px;
+  padding: 7px 10px;
+  background: #232326;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: var(--r-sm, 8px);
+  font: inherit;
+  font-size: var(--fs-i3);
+}
+#plugin-guide-bubble input:not([type='checkbox']):focus-visible {
+  outline: 2px solid #8a8a92;
+  outline-offset: 1px;
+}
 
 /* ── from 8-v071.css ── */
 /* v0.7.1 — city picker, account tab, plugin states, island shadow. */

@@ -1344,51 +1344,174 @@ dialog::backdrop,
   font-size: var(--fs-i4);
   line-height: 1.5;
 }
-/* ── Gemini Live card ──────────────────────────────────────────────────────────── */
-#settings-panel #live-card .live-options {
-  display: grid;
-  gap: 10px;
-  margin: 12px 0 6px;
+/* ── Voice Assistant settings (v1.2.3) ─────────────────────────────────────────── */
+#settings-panel #va-settings {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
 }
-#settings-panel #live-card .live-voice-row {
+#settings-panel #va-settings .va-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+#settings-panel #va-settings .va-grid > *,
+#settings-panel #va-settings .va-provider-wrap,
+#settings-panel #va-settings .hint {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#settings-panel #va-settings .va-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
 }
-#settings-panel #live-card .live-voice-row span {
+#settings-panel #va-settings .va-row span {
+  flex: 0 0 140px;
+  min-width: 0;
   font-size: var(--fs-i4);
   color: var(--sb-muted);
 }
-#settings-panel #live-card .live-voice-row select {
-  flex: 1;
-  max-width: 260px;
+#settings-panel #va-settings .va-row select {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 280px;
   margin: 0;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
 }
-#settings-panel #live-card details {
-  margin-top: 8px;
+#settings-panel #va-settings .va-voice-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+#settings-panel #va-settings .va-voice-line .va-row {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+#settings-panel #va-settings .va-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 2px 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#settings-panel #va-settings .va-check input[type='checkbox'] {
+  flex: none;
+  margin-top: 2px;
+}
+#settings-panel #va-settings .va-empty,
+#settings-panel #va-settings .va-legacy {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--sb-line);
+  border-radius: var(--r-md);
+  background: var(--ch-rail);
+}
+#settings-panel #va-settings .va-empty[hidden],
+#settings-panel #va-settings .va-legacy[hidden] {
+  display: none !important;
+}
+#settings-panel #va-settings .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+#settings-panel #va-settings details {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 4px;
   padding: 10px 12px;
   border: 1px solid var(--sb-line);
   border-radius: var(--r-md);
   background: rgba(255, 255, 255, 0.015);
 }
-#settings-panel #live-card details[open] {
+#settings-panel #va-settings details[open] {
   padding-bottom: 12px;
 }
-#settings-panel #live-card summary {
+#settings-panel #va-settings summary {
   cursor: pointer;
   font-size: var(--fs-i4);
   color: var(--sb-muted);
 }
-#settings-panel #live-card details input[type='password'] {
+#settings-panel #va-settings details input[type='password'],
+#settings-panel #va-settings details input[type='text'] {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   margin: 6px 0 8px;
 }
-#settings-panel #live-card details label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 4px 0;
+body:not(.workspace) #settings-panel #va-settings .va-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+body:not(.workspace) #settings-panel #va-settings .va-row span {
+  flex: none;
+  width: auto;
+}
+body:not(.workspace) #settings-panel #va-settings .va-row select {
+  flex: none;
+  width: 100%;
+  max-width: 100%;
+}
+body:not(.workspace) #settings-panel #va-settings .va-voice-line {
+  flex-direction: column;
+  align-items: stretch;
+}
+body:not(.workspace) #settings-panel #va-settings .va-voice-line .va-row {
+  flex: none;
+  width: 100%;
+}
+body:not(.workspace) #settings-panel #va-settings #va-preview {
+  align-self: flex-start;
+}
+@media (max-width: 680px) {
+  #settings-panel #va-settings .va-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+  #settings-panel #va-settings .va-row span {
+    flex: none;
+    width: auto;
+  }
+  #settings-panel #va-settings .va-row select {
+    flex: none;
+    width: 100%;
+    max-width: 100%;
+  }
+  #settings-panel #va-settings .va-voice-line {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #settings-panel #va-settings .va-voice-line .va-row {
+    flex: none;
+    width: 100%;
+  }
+  #settings-panel #va-settings #va-preview {
+    align-self: flex-start;
+  }
 }
 /* ── Settings over the large island: no grey haze below it ─────────────────────── */
 /* The dialog's drop shadow (0 18px 50px) spilled past the island's bottom edge onto the
@@ -2121,7 +2244,7 @@ body.workspace .ws-chat-body #effort-button {
 #settings-panel .slime-preview,
 #settings-panel details.evren-key,
 #settings-panel details.evren-terms,
-#settings-panel #live-key-settings,
+#settings-panel #va-key-settings,
 #settings-panel .studio-tabs,
 #settings-panel .wa-live {
   background: var(--ch-rail);

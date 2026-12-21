@@ -80,6 +80,10 @@ function pack({ outDir = path.join(ROOT, 'release'), extra = [] } = {}) {
     }
   else if (process.env.CHARLES_RELEASE_NEEDS_TOOLS === '1') throw Error('tools/download (yt-dlp.exe, ffmpeg.exe) missing.');
   const voice = 'app/voice/whisper-cpu/';
+  const vad = files.get('app/voice/ggml-silero-v6.2.0.bin');
+  if (!vad || !files.has('licenses/SILERO-VAD.txt') ||
+      crypto.createHash('sha256').update(vad).digest('hex') !== '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987')
+    throw Error('Missing or invalid Silero VAD model or license. Run npm run setup:voice.');
   for (const f of ['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu-x64.dll']) {
     if (!files.has(voice + f)) throw Error('Missing CPU speech runtime: ' + f + '. Run npm run setup:voice.');
   }
@@ -87,10 +91,34 @@ function pack({ outDir = path.join(ROOT, 'release'), extra = [] } = {}) {
     if (f.startsWith(voice) && !/^(whisper-cli\.exe|whisper\.dll|ggml(?:-base|-cpu-[a-z0-9]+)?\.dll)$/i.test(f.slice(voice.length)))
       throw Error('Unexpected file in CPU speech runtime: ' + f);
   }
+  const piper = 'app/voice/piper/';
+  if (!files.has('licenses/PIPER-LICENSE.txt')) throw Error('Missing licenses/PIPER-LICENSE.txt.');
+  for (const f of [
+    'piper.exe',
+    'piper_phonemize.dll',
+    'espeak-ng.dll',
+    'onnxruntime.dll',
+    'onnxruntime_providers_shared.dll',
+    'models/tr_TR-cem-high.onnx',
+    'models/tr_TR-cem-high.onnx.json',
+    'models/en_US-john-medium.onnx',
+    'models/en_US-john-medium.onnx.json',
+  ]) {
+    if (!files.has(piper + f)) throw Error('Missing Built-in Piper TTS asset: ' + f + '. Run npm run setup:voice.');
+  }
+  const piperChecksums = [
+    ['models/tr_TR-cem-high.onnx', 'c4090e21a40edddb604eb7bc1083231970a90f24cbee5b0c75c819934c5fd7f4'],
+    ['models/en_US-john-medium.onnx', '789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988'],
+  ];
+  for (const [relModel, expected] of piperChecksums) {
+    if (crypto.createHash('sha256').update(files.get(piper + relModel)).digest('hex') !== expected) {
+      throw Error('Built-in Piper model checksum mismatch: ' + relModel);
+    }
+  }
   if (!files.has('package.json')) throw Error('package.json missing / package.json yok');
   const entries = {};
   // stored without compression for files that are compressed already, deflate for the rest
-  for (const [name, data] of files) entries[name] = [data, { level: /\.(png|jpe?g|webp|ico|mp3|ogg|wav|zip|woff2?|gz)$/i.test(name) ? 0 : name.startsWith('download-tools/') ? 1 : 6, mtime: new Date('2026-01-01T00:00:00Z') }];
+  for (const [name, data] of files) entries[name] = [data, { level: /\.(png|jpe?g|webp|ico|mp3|ogg|wav|zip|woff2?|gz|onnx)$/i.test(name) ? 0 : name.startsWith('download-tools/') ? 1 : 6, mtime: new Date('2026-01-01T00:00:00Z') }];
   const zip = zipSync(entries);
   fs.mkdirSync(outDir, { recursive: true });
   const name = `charles-update-${pkg.version}.zip`;

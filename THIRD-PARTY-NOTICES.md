@@ -86,3 +86,36 @@ It is not shipped with Charles: when the user turns the feature on, Charles down
 Windows build from GOWA's GitHub release, checks it against the SHA-256 GOWA publishes, keeps it
 in %APPDATA%\Charles\whatsapp\gateway and runs it as a separate program on 127.0.0.1 only.
 WhatsApp is a trademark of WhatsApp LLC; Charles is not affiliated with or endorsed by it.
+
+## Voice Assistant (v1.2.3)
+
+- **Architectural reference — OpenUltron / OpenJarvis**: The local-first voice assistant behavior
+  (pre-wake audio buffering, adaptive silence detection, barge-in, follow-up window, and local
+  fast-path command routing) was informed as a technical reference by OpenUltron
+  (https://github.com/codeWithNitish01/OpenUltron, commit `f59dc67387591a31fbcd08498d7bd13e64cebc96`,
+  Apache License 2.0) and its upstream OpenJarvis project. Charles's implementation
+  (`app/voice/assistant.cjs`, `app/voice/commands.cjs`, `app/voice/services.cjs`,
+  `app/voice/speech.cjs`, `src/voice/voice-session.ts`, `src/voice/voice-assistant.ts`) is an
+  independent JavaScript/TypeScript implementation under Charles's existing `GPL-3.0-or-later`
+  license. No source code, graphics, voice-identity models, or Python services from OpenUltron or
+  OpenJarvis are copied or redistributed in Project Charles, and Project Charles is not affiliated
+  with or endorsed by OpenUltron or OpenJarvis. The complete Apache License 2.0 text is retained
+  at `licenses/APACHE-2.0.txt`.
+- **Speech output**:
+  - **Google TTS**: Uses the official `@google/genai` 2.28.0 SDK (Apache License 2.0; original
+    package license retained in `node_modules/@google/genai` and full text in `licenses/APACHE-2.0.txt`)
+    with `gemini-3.8-flash-lite-tts` (`v1beta`) only when the user configures their own API key.
+    Google API terms and quotas apply.
+  - **Built-in Piper TTS (offline default & automatic fallback)**:
+    - **Piper** (`2023.11.14-2`, `piper.exe`, `piper_phonemize.dll`, MIT License; archive SHA-256 `f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea`): https://github.com/rhasspy/piper
+    - **ONNX Runtime** (`onnxruntime.dll`, `onnxruntime_providers_shared.dll`, MIT License): https://github.com/microsoft/onnxruntime
+    - **eSpeak NG** (`espeak-ng.dll`, `espeak-ng-data/`, GNU GPL v3.0 or later): https://github.com/espeak-ng/espeak-ng
+    - **Turkish voice model (`tr_TR-cem-high.onnx`, Cem)**: MIT License, https://huggingface.co/dcx514ai/piper_tts_turkish_high (commit `95fff7948c913efe905b42081dd913aa250d6bec`, SHA-256 `c4090e21a40edddb604eb7bc1083231970a90f24cbee5b0c75c819934c5fd7f4`).
+    - **English voice model (`en_US-john-medium.onnx`, John)**: Public Domain (LibriVox dataset) / MIT (`rhasspy/piper-voices` tag `v1.0.0`, SHA-256 `789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988`).
+    - Complete license notices are retained in `licenses/PIPER-LICENSE.txt`.
+  - **Microsoft William Multilingual**: Uses the official Azure AI Speech REST API (`en-AU-WilliamMultilingualNeural` for both Turkish and English) only when the user configures their own Azure Speech key and region. Microsoft Azure terms and quotas apply; no unofficial Edge WebSocket scraper or proprietary Microsoft voice pack is redistributed. If unconfigured or quota is exhausted, Charles falls back automatically to Built-in Piper TTS.
+  - **Windows SAPI / OneCore**: Retained only for General → Read aloud and emergency local fallback; no Windows voice packs are redistributed.
+- **Silero VAD v6.2** detects speech locally before transcription. Copyright (c) 2020-present
+  Silero Team. [Upstream](https://github.com/snakers4/silero-vad/tree/v6.2) and
+  [GGML model](https://huggingface.co/ggml-org/whisper-vad/blob/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin).
+  The MIT license is included in `licenses/SILERO-VAD.txt`.

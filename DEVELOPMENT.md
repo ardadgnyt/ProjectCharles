@@ -622,7 +622,11 @@ With more than 24 pictures, `shownAttachments` in `main.cjs` stores smaller JPEG
 live in `charles-history.json`. `loadImages` gives each picture its share of `MAX_REQUEST_IMAGE_BYTES`.
 
 An extra instruction is queued above the message box (`src/chat/steer.ts`) and goes out after the answer; "Hemen gönder"
-or Ctrl+Enter sends it at once, through `steer` with attachment ids for GPT and by stopping the answer for the others. Outside content (`extras.untrusted`) is
+or Ctrl+Enter sends it at once, through `steer` with attachment ids for GPT and Claude and by stopping the answer for the others. Antigravity cannot take a
+message while it works, so the next run opens the stopped conversation (`--conversation <id>` from agy's `init`
+event, `agent.agyResume` in `providers.cjs`) and gets only the instruction; if it does not open, the message goes
+out once more with the whole history. The other tools get the stopped run's notes and steps with the history
+(`interruptedWork()` in `sessions.cjs`). Outside content (`extras.untrusted`) is
 refused there because a running turn has its tools. The queue sends one row at a time, leaving new drafts alone.
 Switching rooms invalidates pending timers. On stop or failure, unsent text and files return to the composer.
 

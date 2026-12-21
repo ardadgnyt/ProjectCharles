@@ -33,12 +33,47 @@ function bare(q) {
 }
 
 const VERB_SEARCH =
-  '(?:ara|arat|aratır mısın|aratir misin|arar mısın|arar misin|araştır|arastir|bul|bulur musun)';
+  '(?:ara|arat|aratır mısın|aratir misin|arar mısın|arar misin|araştır|arastir|bul|bulur musun|bak|bakar mısın|bakar misin)';
 const VERB_OPEN =
   '(?:aç|ac|açar mısın|acar misin|açsana|oynat|oynatır mısın|oynatir misin|başlat|baslat|çal|cal|çalar mısın|izlet|göster|goster)';
 const YT = "(?:youtube|you tube|yutup|youtup)(?:'?(?:dan|tan|da|ta|de|te|u|yu))?";
 const WEB =
-  "(?:internet(?:'?(?:te|ten|ten bana))?|google(?:'?(?:da|dan|la|layarak))?|web(?:'?(?:de|den))?|tarayıcı(?:da|dan)?|tarayici(?:da|dan)?)";
+  "(?:internet'?(?:te|ten|ten bana)|google(?:'?(?:da|dan|la|layarak))?|web'?(?:de|den)|tarayıcı'?(?:da|dan)|tarayici'?(?:da|dan))";
+// v1.2.3: a question or a task that only starts with a site's name ("YouTube kanalım için isim öner",
+// "Google neden bu kadar büyük") is for the AI, not a search.
+const TASK_WORDS =
+  /(?:^|\s)(?:neden|niye|niçin|nasıl|nedir|ne|kim|kimin|kaç|hangi|m[ıiuü]|için|hakkında|öner\S*|yaz|yazar|yazsana|anlat\S*|açıkla\S*|özetle\S*|söyle\S*|düzelt\S*|hazırla\S*|karşılaştır\S*)(?=$|\s)/;
+const TASK_WORDS_EN = /(?:^|\s)(?:why|how|what|who|when|which|is|are|was|does|did|can|should|about|for my|explain|write|summarize|suggest|compare)(?=$|\s)/;
+
+const VERB_SITE_OPEN =
+  '(?:aç|ac|açar mısın|acar misin|açabilir misin|acabilir misin|açsana|acsana|açıver|aciver|açın|acin|gir|girer misin|git|gider misin|başlat|baslat)';
+
+const KNOWN_SITES = [
+  { re: /^(?:internet(?:i|e)?|web(?:i|e)?|tarayıcı(?:yı|yi|ya|ye)?|tarayici(?:yi|ya)?|internet tarayıcısı(?:nı|ni)?|internet tarayicisi(?:ni)?|web tarayıcısı(?:nı|ni)?|web tarayicisi(?:ni)?|(?:bir |yeni )?(?:internet|web|tarayıcı|tarayici)(?: (?:sayfası|sayfasi|penceresi|sekmesi))?(?:nı|ni)?|(?:bir |yeni )(?:tarayıcı|tarayici|sekme)(?:yı|yi)?|the internet|internet|the browser|a browser|browser|web browser|the web browser|a new tab|new tab)$/i, query: 'Google', url: 'https://www.google.com/' },
+  { re: /^(?:google(?:'?(?:ı|i|a|e|u|ü|yi|yı))?|gugıl(?:'?(?:ı|i|a|e))?|gugil(?:'?(?:i|a|e))?)$/i, query: 'Google', url: 'https://www.google.com/' },
+  { re: /^(?:youtube|you tube|yutup|youtup)(?:'?(?:u|yu|a|ya|ı|i|e))?$/i, query: 'YouTube', url: 'https://www.youtube.com/' },
+  { re: /^(?:github)(?:'?(?:ı|i|a|e|u|ü))?$/i, query: 'GitHub', url: 'https://github.com/' },
+  { re: /^(?:wikipedia|vikipedi)(?:'?(?:yı|yi|ya|ye|i|ı|a|e))?$/i, query: 'Wikipedia', url: 'https://www.wikipedia.org/' },
+  { re: /^(?:reddit)(?:'?(?:i|e|ı|a))?$/i, query: 'Reddit', url: 'https://www.reddit.com/' },
+  { re: /^(?:twitch)(?:'?(?:i|e|ı|a))?$/i, query: 'Twitch', url: 'https://www.twitch.tv/' },
+  { re: /^(?:netflix)(?:'?(?:i|e|ı|a))?$/i, query: 'Netflix', url: 'https://www.netflix.com/' },
+  { re: /^(?:instagram)(?:'?(?:ı|i|a|e))?$/i, query: 'Instagram', url: 'https://www.instagram.com/' },
+  { re: /^(?:twitter)(?:'?(?:ı|i|a|e))?$/i, query: 'X', url: 'https://x.com/' },
+];
+
+function matchKnownSite(target) {
+  const clean = String(target || '')
+    .trim()
+    .replace(/\s+(?:sitesini|sayfasını|sayfasini|adresini|uygulamasını|uygulamasini)$/i, '')
+    .trim();
+  if (!clean) return null;
+  // tr-TR lower case turns "Instagram" into "ınstagram"
+  const dotted = clean.replace(/ı/g, 'i');
+  for (const s of KNOWN_SITES) {
+    if (s.re.test(clean) || s.re.test(dotted)) return { kind: 'site', query: s.query, url: s.url };
+  }
+  return null;
+}
 
 function parseWebCommand(text) {
   const t = tidy(lower(text));
@@ -69,7 +104,7 @@ function parseWebCommand(text) {
   m = t.match(/^(?:search|look up|find)\s+(?:on\s+)?youtube\s+for\s+(.+)$/);
   if (m) return yt('youtube-search', m[1]);
   m = t.match(/^youtube\s+(?:search\s+)?(.+)$/);
-  if (m && !/^(?:aç|ac|open)$/.test(m[1])) return yt('youtube-search', m[1]);
+  if (m && !TASK_WORDS.test(m[1]) && !TASK_WORDS_EN.test(m[1]) && !new RegExp(`^(?:${VERB_SITE_OPEN}|open|launch|start)$`, 'i').test(m[1])) return yt('youtube-search', m[1]);
 
   // ── Web search ────────────────────────────────────────────────────────────
   // "internetten X ara", "bana internetten X arat", "google'da X ara"
@@ -79,15 +114,34 @@ function parseWebCommand(text) {
   m = t.match(new RegExp(`^(?:bana\\s+)?(.+?)\\s+${WEB}\\s+${VERB_SEARCH}$`));
   if (m) return search(m[1]);
   // "google X", "search the web for X", "look up X online"
-  m = t.match(/^(?:search|google|look up)\s+(?:the web|the internet|online|google)?\s*(?:for\s+)?(.+?)(?:\s+online)?$/);
-  if (m && m[1].length > 1) return search(m[1]);
+  // ("search the codebase for TODO" names no web: that is the AI's)
+  m =
+    t.match(/^(?:search|look up)\s+(?:on\s+)?(?:the web|the internet|online|google)\s+(?:for\s+)?(.+)$/) ||
+    t.match(/^(?:search(?:\s+for)?|look up)\s+(.+?)\s+(?:online|on (?:the web|the internet|google))$/) ||
+    t.match(/^google\s+(?:for\s+)?(.+)$/);
+  if (m && !(/^google\s/.test(t) && (TASK_WORDS.test(m[1]) || /^(?:is|are|was|does|did|can)\s/.test(m[1]))) && m[1].length > 1 && !(/^google\s+/i.test(t) && (new RegExp(`^(?:${VERB_SITE_OPEN}|open|launch|start)$`, 'i').test(m[1]) || /^chrome\b/i.test(m[1])))) return search(m[1]);
+
+  // ── Direct browser / internet / popular site launch ──────────────────────
+  m = t.match(new RegExp(`^(?:bana\\s+)?(.+?)\\s+${VERB_SITE_OPEN}(?:\\s+(?:bana|bize|hemen|şimdi))?$`));
+  if (m) {
+    const site = matchKnownSite(m[1]);
+    if (site) return site;
+  }
+  m = t.match(/^(?:open|launch|start|go to)\s+(.+)$/);
+  if (m) {
+    const site = matchKnownSite(m[1]);
+    if (site) return site;
+  }
 
   // ── A web address ─────────────────────────────────────────────────────────
   m = t.match(
     /^(?:(?:open|go to)\s+)?((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)(?:\s+(?:sitesini|sayfasını|sayfasini|adresini))?(?:\s+(?:aç|ac|açar mısın|acar misin|git|gir))?$/,
   );
   if (m && (/^(?:open|go to)\s/.test(t) || /\s(?:aç|ac|git|gir|açar mısın|acar misin)$/.test(t))) {
-    const url = /^https?:\/\//.test(m[1]) ? m[1] : 'https://' + m[1];
+    // the address as written: a path is case-sensitive (youtu.be/dQw4…)
+    const at = String(text).toLocaleLowerCase('tr-TR').indexOf(m[1]);
+    const typed = at < 0 ? m[1] : String(text).slice(at, at + m[1].length);
+    const url = /^https?:\/\//i.test(typed) ? typed : 'https://' + typed;
     try {
       const u = new URL(url);
       if (u.protocol === 'https:' || u.protocol === 'http:') return { kind: 'site', query: u.host, url: u.href };

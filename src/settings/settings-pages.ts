@@ -41,6 +41,7 @@ export function settingsPages(api: any) {
   for (const [id, label] of [
     ['general', 'Genel'],
     ['account', 'AI Modelleri'], // v0.7.1: was "Hesap"
+    ['voice-assistant', 'Sesli Asistan'], // v1.2.3: local Whisper + multi-engine TTS voice assistant
     ['ai-extensions', 'AI Eklentileri'], // v1.1.8: built-in AI extensions (default OFF)
     ['look', 'Görünüm'],
     ['memory', 'Hafıza'],
@@ -207,7 +208,7 @@ export function settingsPages(api: any) {
   const call = document.createElement('button');
   call.id = 'voice-call';
   call.type = 'button';
-  call.setAttribute('aria-label', 'Sesli görüşme');
+  call.setAttribute('aria-label', 'Sesli asistan');
   call.innerHTML =
     '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/></svg>';
   bar.append(

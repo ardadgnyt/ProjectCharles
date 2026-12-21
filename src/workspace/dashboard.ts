@@ -14,6 +14,7 @@ import { modulesCard } from './modules-card';
 import { dashEditor } from './dash-edit';
 import { hub, type FilesSub } from '../island/tools-hub';
 import { usageNote } from '../island/usage-all';
+import { publishUsage } from '../island/usage-feed';
 import { weatherView } from '../island/weather-view';
 
 export type DashboardDeps = {
@@ -594,6 +595,7 @@ export function workspaceDashboard(d: DashboardDeps) {
         if (id === 'gemini' && !c.col.dataset.loaded) c.note.textContent = 'Okunuyor…';
         try {
           const u = await api.usageRead(force, id);
+          publishUsage(id, u);
           c.col.dataset.loaded = '1';
           c.col.classList.toggle('off', !u.fiveHour && !u.weekly);
           c.five.hidden = !!u.missingWindows?.includes('fiveHour');

@@ -52,7 +52,7 @@ function toolSpecs(reach, { subagents = false, extraTools = [] } = {}) {
   const list = [];
   if (reach && (reach.everywhere || (reach.dirs || []).length)) {
     list.push(TOOLS.list_dir, TOOLS.read_file, TOOLS.find_files);
-    if (reach.everywhere || reach.write) list.push(TOOLS.write_file);
+    if (reach.write) list.push(TOOLS.write_file);
     if (reach.everywhere && reach.commands) list.push(TOOLS.run_command);
   }
   if (subagents) {
@@ -89,7 +89,7 @@ function allowedPath(given, reach, { cwd = '', write = false, io = fs } = {}) {
   if (typeof given !== 'string' || !given.trim() || given.length > 1000 || /[\0\r\n]/.test(given)) throw Error('Geçersiz yol.');
   const abs = path.win32.resolve(cwd || '', given.trim().replace(/^"|"$/g, ''));
   if (/^\\\\/.test(abs) && !reach?.everywhere) throw Error('Ağ yolları açık değil: ' + abs);
-  if (write && !(reach?.everywhere || reach?.write)) throw Error('Bu sohbette dosya değiştirme izni yok (Proje modunda Otomatik ya da Tam erişim gerekir).');
+  if (write && !reach?.write) throw Error('Bu sohbette dosya değiştirme izni yok (Proje modunda Otomatik ya da Tam erişim gerekir).');
   if (reach?.everywhere) return abs;
   const real = lower(realOf(abs, io));
   const inside = (reach?.dirs || []).some((d) => {
@@ -248,11 +248,16 @@ function runCommand(command, cwd, { signal, spawnFn = spawn, timeoutMs = COMMAND
 function itemFor(name, args) {
   if (name === 'run_command') return { type: 'commandExecution', command: String(args.command || '').slice(0, 500) };
   if (name === 'write_file') return { type: 'fileChange', changes: [{ path: String(args.path || '') }] };
-  if (name === 'run_subagents' || name === 'list_subagent_providers') {
+  if (name === 'run_subagents' || name === 'list_subagent_providers' || name === 'wait_subagents') {
     return {
       type: 'mcpToolCall',
       tool: 'subagents',
-      command: name === 'run_subagents' ? 'Alt ajanlar çalıştırılıyor' : 'Bağlı alt ajanlar kontrol ediliyor',
+      command:
+        name === 'run_subagents'
+          ? 'Alt ajanlar çalıştırılıyor'
+          : name === 'wait_subagents'
+            ? 'Alt ajan sonuçları bekleniyor'
+            : 'Bağlı alt ajanlar kontrol ediliyor',
     };
   }
   if (!TOOLS[name]) {
@@ -277,7 +282,7 @@ async function runTool(name, rawArgs, ctx) {
   if (!args || typeof args !== 'object') args = {};
   const offered = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools }).some((t) => t.function.name === name);
   if (!offered) return { ok: false, text: `Hata: "${name}" aracı bu sohbette yok.` };
-  if (name === 'list_subagent_providers' || name === 'run_subagents') {
+  if (name === 'list_subagent_providers' || name === 'run_subagents' || name === 'wait_subagents') {
     return await subagentTool(name, args, { signal });
   }
   if (!TOOLS[name] && typeof extraToolExecute === 'function') {
@@ -337,8 +342,8 @@ function shrinkHistory(messages, max = MAX_HISTORY) {
 
 /**
  * One answer with tools. `evren` is the Evren connection, `ready` its prepare() result. onDelta gets
- * the answer's text as it streams (a step after a tool call starts on a new paragraph); onItem(method,
- * item) the activity items. → the whole answer text.
+ * only the final reply. A tool round's text is an activity note, never part of
+ * the final reply. The next round still receives the full previous context.
  */
 async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem, io = fs, spawnFn = spawn, maxSteps = MAX_STEPS, subagentTool = null, extraTools = [], extraToolExecute = null, compactCommandOutput = false, compactMaxLines }) {
   const tools = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools });
@@ -346,18 +351,16 @@ async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem,
   let answer = '';
   let n = 0;
   for (let step = 0; step <= maxSteps; step++) {
-    let started = false;
+    let roundText = '';
     const turn = await evren.chatTurn(ready, messages, {
       tools: step < maxSteps ? tools : null,
       signal,
-      onDelta: (piece) => {
-        const glue = !started && answer && !answer.endsWith('\n\n') ? '\n\n' : '';
-        started = true;
-        answer += glue + piece;
-        onDelta?.(glue + piece);
-      },
+      onDelta: (piece) => { roundText += piece; },
     });
+    const content = turn.text || roundText;
     if (!turn.toolCalls.length || step >= maxSteps) {
+      answer = content;
+      if (answer) onDelta?.(answer);
       if (step >= maxSteps && turn.toolCalls.length) {
         const note = `\n\n(Charles: ${maxSteps} araç adımı sınırına ulaşıldı.)`;
         answer += note;
@@ -365,10 +368,15 @@ async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem,
       }
       return answer;
     }
+    if (content.trim()) {
+      const note = { id: 'evren-note-' + step, type: 'agentMessage', phase: 'commentary', text: content };
+      onItem?.('item/started', note);
+      onItem?.('item/completed', note);
+    }
     const calls = turn.toolCalls.map((c, i) => ({ id: c.id || `call_${step}_${i}`, name: c.name, arguments: c.arguments || '{}' }));
     messages.push({
       role: 'assistant',
-      content: turn.text || '',
+      content,
       ...(turn.reasoning ? { reasoning_content: turn.reasoning } : {}),
       tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })),
     });

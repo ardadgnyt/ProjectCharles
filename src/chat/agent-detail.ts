@@ -109,7 +109,7 @@ export function agentDetail(api: any) {
       prompt.innerHTML = renderUserMarkdown(raw);
     }
     transcript.style.setProperty('--agent-tint',taskColor(task));
-    model.textContent = formatProviderModel(task.provider,task.model) || task.role || 'Alt ajan';
+    model.textContent = formatProviderModel(task.provider,task.model,task.effort) || task.role || 'Alt ajan';
     const lines = task.logs.filter(l => l.kind === 'step' && !/çalışıyor…$|^Yanıt yazılıyor/.test(l.text)).map(l=>l.text);
     const key = JSON.stringify(lines);
     if (key !== lastSteps) {

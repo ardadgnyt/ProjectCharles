@@ -704,10 +704,47 @@ pre {
   grid-row: 2;
   grid-column: 1;
 }
-body[data-live-voice="active"] #notice {
+body[data-voice-assistant="active"] #notice {
   grid-column: 1 / -1;
   grid-row: 2;
   text-align: center;
+}
+.va-confirm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--sb-line);
+  border-radius: var(--r-md);
+  background: var(--ch-rail);
+  font-size: var(--fs-i3, 12px);
+}
+.va-confirm-bar[hidden] {
+  display: none !important;
+}
+.va-confirm-text {
+  flex: 1 1 200px;
+}
+.va-reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.va-local-read-btn {
+  padding: 4px 10px;
+  font-size: var(--fs-i2, 11px);
+  border-radius: var(--r-md);
+  border: 1px solid var(--sb-line);
+  background: transparent;
+  color: var(--sb-muted);
+  cursor: pointer;
+}
+.va-local-read-btn:hover:not(:disabled) {
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.05);
 }
 .message.agent:not(.error):not(.generated-image):not(.image-generating):not(.image-failed) {
   background: transparent;
@@ -2476,13 +2513,20 @@ body #feed .message.user.editing > .branch-switch {
   color: var(--sb-muted, #9d9d9d);
   font-size: var(--fs-i3);
 }
+#feed .steps-body > .message.review-notice {
+  margin: 4px 0 4px 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--sb-line, var(--cream-08));
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--ws-muted, var(--sb-muted, #9d9d9d));
+  font-size: var(--fs-i3);
+}
 /* one step is that step itself: no header line over a list of one, no box around a single line */
-#feed .steps.single > .steps-head,
-#feed .steps.notes-only > .steps-head {
+#feed .steps.single > .steps-head {
   display: none;
 }
-#feed .steps.single > .steps-body,
-#feed .steps.notes-only > .steps-body {
+#feed .steps.single > .steps-body {
   max-height: none;
   margin: 0;
   padding: 3px 4px;
@@ -3206,6 +3250,8 @@ body:not(.workspace) :is(.ws-subagents-pane,#subagents-panel,.sa-view,.link-chip
 .quota-card .qc-title { margin-left:auto; text-align:right; color:var(--qc-quiet); font-size:var(--fs-i3); }
 .quota-card .qc-line { margin-top:12px; justify-content:space-between; flex-wrap:wrap; }
 .quota-card .qc-left { color:var(--qc-warm); font-variant-numeric:tabular-nums; font-weight:var(--fw-strong); }
+.quota-card .qc-left.done { color:var(--qc-quiet); }
+.quota-card :is(.qc-track,.qc-reset)[hidden] { display:none; }
 .quota-card .qc-track { margin-top:7px; height:4px; background:var(--qc-edge); border-radius:var(--r-pill); overflow:hidden; }
 .quota-card .qc-fill { height:100%; border-radius:inherit; background:var(--qc-warm); }
 .quota-card .qc-reset { margin-top:8px; color:var(--qc-quiet); font-size:var(--fs-i3); font-variant-numeric:tabular-nums; }

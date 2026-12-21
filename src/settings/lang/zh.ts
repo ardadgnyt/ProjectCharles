@@ -1715,6 +1715,7 @@ export const chinese: Record<string, string> = {
   "5-hour limit": "5 小时额度",
   "Weekly limit": "每周额度",
   "{pct} left": "剩余 {pct}",
+  "Renewed": "已重置",
   "resets in {time}": "{time} 后重置",
   "Shall we switch to another AI so you can keep going?": "要切换到其他 AI 以免中断吗？",
   "Switch to {model}": "切换到 {model}",

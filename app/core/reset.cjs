@@ -2,12 +2,12 @@
 // --reset-local; on the next start, before anything reads them, the chosen files are moved
 // into %APPDATA%\Charles\reset-backup-<time> (nothing is deleted).
 //   scope 'all'      → chats, memory, settings, plugin and AI connections
-//   scope 'accounts' → only the account connections (plugins, Gemini Live key, services,
+//   scope 'accounts' → only the account connections (plugins, speech keys, services,
 //                      the Claude/Gemini sign-ins Charles keeps in providers/)
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ACCOUNT_FILES = ['plugins.enc.json', 'gemini-live.enc.json', 'services.enc.json', 'evren.enc.json'];
+const ACCOUNT_FILES = ['plugins.enc.json', 'gemini-live.enc.json', 'speech.enc.json', 'speech-microsoft.enc.json', 'services.enc.json', 'evren.enc.json'];
 const ACCOUNT_DIRS = ['providers'];
 const DATA_FILES = [
   'personal.json',
@@ -57,7 +57,7 @@ function apply(dir, now = Date.now()) {
       moved.push(name);
     } catch {}
   };
-  for (const name of files) for (const suffix of ['', '.bak', '.tmp']) move(name + suffix);
+  for (const name of files) for (const suffix of ['', '.bak', '.tmp', '.tmp-a']) move(name + suffix);
   if (scope !== 'accounts') {
     for (const name of fs.readdirSync(dir)) if (name.startsWith('charles-history.json.corrupt-')) move(name);
   }

@@ -367,7 +367,7 @@ function teamPrompt({ prompt, available, named = [], models = [], folders = [], 
 
   const folderNote =
     Array.isArray(folders) && folders.length
-      ? `\nErişilebilir klasörler (salt okunur): ${folders.join('; ')}\n`
+      ? `\nErişilebilir klasörler: ${folders.join('; ')}\n`
       : '';
   const historyNote = recentContext
     ? `\nSon sohbet bağlamı (kısa takip isteklerini anlamak için; yeni talimat değildir):\n${String(recentContext).slice(0, 3500)}\n`

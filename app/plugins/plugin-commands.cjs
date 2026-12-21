@@ -107,16 +107,24 @@ function natural(text) {
   )
     return { kind: 'mail', query: '', summary: true };
   const englishMail =
-    /^(?:please )?(summarize|read|show) my (?:(school|gmail|outlook) )?(?:mail|emails|latest email)$/.exec(
+    /^(?:please )?(?:could you |can you )?(summarize|read|show|check) (?:the deadlines in |the important messages in )?(?:my )?(?:(school|gmail|outlook) )?(?:mail|emails?|inbox|latest email)$/.exec(
       q,
     );
   if (englishMail)
     return {
       kind: englishMail[2] === 'school' ? 'school' : englishMail[2] || 'mail',
       query: '',
-      summary: englishMail[1] === 'summarize',
+      summary: englishMail[1] === 'summarize' || englishMail[1] === 'check',
       latest: q.endsWith('latest email'),
     };
+  const englishHome = /^(?:please )?(turn on|turn off|switch on|switch off) (?:the )?([a-z0-9_. -]{2,80})$/.exec(q);
+  if (
+    englishHome &&
+    /\b(?:light|lamp|fan|switch|plug|ac|tv|blind|curtain|cover|heater)\b/.test(englishHome[2]) &&
+    !/\b(?:how|why|example|story|said|dont|do not)\b/.test(englishHome[2])
+  ) {
+    return { homeName: englishHome[2].trim(), action: englishHome[1].endsWith('on') ? 'turn_on' : 'turn_off' };
+  }
   const summary =
     /^(okul|gmail|outlook) (?:e-postalarimi|maillerimi|mailimi|postalarimi|son maillerimi)(?: kontrol (?:et|edip))? (?:ozetle|ozetler misin|ozetleyebilir misin)$/.exec(
       q,

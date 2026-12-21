@@ -5,6 +5,7 @@
 import { el, icon } from '../workspace/icons';
 import { resetLabel, updatedLabel } from './usage';
 import { percent } from '../settings/time-units';
+import { publishUsage } from './usage-feed';
 
 export const USAGE_PROVIDERS: [string, string, string][] = [
   ['gpt', 'Codex', '#f2f2f5'],
@@ -206,6 +207,7 @@ export function usageAll(api: any, onSummary: (text: string, low: boolean) => vo
         if (!c.col.dataset.loaded) c.note.textContent = 'Okunuyor…';
         try {
           const u = await api.usageRead(force, id);
+          publishUsage(id, u);
           c.col.dataset.loaded = '1';
           c.col.classList.toggle('off', !u.fiveHour && !u.weekly);
           c.a.hidden = !!u.missingWindows?.includes('fiveHour');

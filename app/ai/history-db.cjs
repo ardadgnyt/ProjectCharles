@@ -125,6 +125,29 @@ class HistoryDB {
       ON t.event=e.id WHERE e.search IS NOT NULL AND instr(replace(e.search,'ı','i'),?)>0`) // rows of v1.1.6/7 still have ı
      .all(q).map(row => row.room)));
   }
+  // The first answer in a page can belong to a turn spanning many older pages.
+  // Read only indexed text events back to the start of that turn, never tool payloads.
+  precedingNotes(r, before, turnId) {
+    const { n, tail, fork } = r._log;
+    const notes = [];
+    const visit = event => {
+      if (event.type === 'history-user') return !!event.steer;
+      const item = event.data?.params?.item;
+      if (item?.type !== 'agentMessage') return true;
+      if (item.phase !== 'commentary' || !String(item.id).startsWith(turnId + '-')) return false;
+      if (/-(?:agy|claude)-note-/.test(item.id)) notes.push(item.text);
+      return true;
+    };
+    for (let i = before - n - 1; i >= 0; i--) if (!visit(tail[i])) return notes.reverse();
+    if (n) this.withDb(db => {
+      const rows = db.prepare(`SELECT body FROM timeline t JOIN events e ON t.event=e.id
+        WHERE room=? AND seq<? AND e.search IS NOT NULL ORDER BY seq DESC`);
+      for (const row of rows.iterate(fork || r.id, Math.min(n, before))) {
+        if (!visit(JSON.parse(row.body))) break;
+      }
+    });
+    return notes.reverse();
+  }
   page(r, before) {
     const {n,users,tail,fork} = r._log;
     const end = before ?? n+tail.length;

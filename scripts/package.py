@@ -77,7 +77,7 @@ def must_be_pe(rel):
     if 'linux' in low or 'darwin' in low:
         return False
     return low.startswith('node_modules/electron/dist/') and low.endswith(PE) or (
-        low.endswith(PE) and ('win32' in low or 'windows' in low or low.startswith('tools/'))
+        low.endswith(PE) and ('win32' in low or 'windows' in low or low.startswith(('tools/', 'app/voice/')))
     )
 
 
@@ -135,6 +135,12 @@ def collect(src):
 def main(src, out):
     files = collect(src)
     voice = 'app/voice/whisper-cpu/'
+    vad = 'app/voice/ggml-silero-v6.2.0.bin'
+    if vad not in files or 'licenses/SILERO-VAD.txt' not in files:
+        raise ValueError('Missing Silero VAD model or license. Run npm run setup:voice.')
+    with open(os.path.join(src, vad), 'rb') as model:
+        if hashlib.sha256(model.read()).hexdigest() != '2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987':
+            raise ValueError('Silero VAD checksum mismatch.')
     for name in ['whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu-x64.dll']:
         if voice + name not in files:
             raise ValueError('Missing CPU speech runtime: ' + name + '. Run npm run setup:voice.')
@@ -143,6 +149,32 @@ def main(src, out):
             r'whisper-cli\.exe|whisper\.dll|ggml(?:-base|-cpu-[a-z0-9]+)?\.dll', rel[len(voice):], re.I
         ):
             raise ValueError('Unexpected file in CPU speech runtime: ' + rel)
+    piper = 'app/voice/piper/'
+    if 'licenses/PIPER-LICENSE.txt' not in files:
+        raise ValueError('Missing Piper license file licenses/PIPER-LICENSE.txt.')
+    for name in [
+        'piper.exe',
+        'piper_phonemize.dll',
+        'espeak-ng.dll',
+        'onnxruntime.dll',
+        'onnxruntime_providers_shared.dll',
+        'models/tr_TR-cem-high.onnx',
+        'models/tr_TR-cem-high.onnx.json',
+        'models/en_US-john-medium.onnx',
+        'models/en_US-john-medium.onnx.json',
+    ]:
+        if piper + name not in files:
+            raise ValueError('Missing Built-in Piper TTS asset: ' + name + '. Run npm run setup:voice.')
+    for rel_m, expected_sha in [
+        (piper + 'models/tr_TR-cem-high.onnx', 'c4090e21a40edddb604eb7bc1083231970a90f24cbee5b0c75c819934c5fd7f4'),
+        (piper + 'models/en_US-john-medium.onnx', '789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988'),
+    ]:
+        with open(os.path.join(src, rel_m), 'rb') as mf:
+            h = hashlib.sha256()
+            for blk in iter(lambda: mf.read(1024 * 1024), b''):
+                h.update(blk)
+            if h.hexdigest() != expected_sha:
+                raise ValueError('Built-in Piper model checksum mismatch: ' + rel_m)
     manifest, problems, full = {}, [], {}
     with zipfile.ZipFile(out, 'w', allowZip64=True) as z:
         for rel in files:

@@ -96,8 +96,8 @@ export function voiceUI(api: any, notice: (text: string) => void, busy: () => bo
       notice('Mikrofon kapalı. Üstteki mikrofon simgesinden açabilirsin.');
       return;
     }
-    if (document.body.dataset.liveVoice === 'active') {
-      notice('Önce sesli görüşmeyi bitir.');
+    if (document.body.dataset.voiceAssistant === 'active') {
+      notice('Önce sesli asistanı kapat.');
       return;
     }
     if (busy()) {
@@ -162,7 +162,7 @@ export function voiceUI(api: any, notice: (text: string) => void, busy: () => bo
     if (!read.checked && phase === 'speaking') void stop();
   };
   async function speak(text: string) {
-    if (document.body.dataset.liveVoice === 'active' || !read.checked || !text || phase !== 'idle')
+    if (document.body.dataset.voiceAssistant === 'active' || !read.checked || !text || phase !== 'idle')
       return;
     const token = ++epoch;
     show('speaking', 'Yanıt okunuyor…');
@@ -197,7 +197,7 @@ export function voiceUI(api: any, notice: (text: string) => void, busy: () => bo
       await speak(text);
     },
     active: () =>
-      document.body.dataset.liveVoice === 'active' || !['idle', 'speaking'].includes(phase),
+      document.body.dataset.voiceAssistant === 'active' || !['idle', 'speaking'].includes(phase),
     begin() {
       finalText = '';
       if (phase === 'speaking') void stop();

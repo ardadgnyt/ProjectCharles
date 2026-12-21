@@ -1016,7 +1016,7 @@ body.panel-transition .content {
 .setup {
   position: relative;
 }
-#live-call-indicator {
+#voice-assistant-indicator {
   justify-self: center;
   max-width: 100%;
   border: 1px solid color-mix(in srgb, var(--ok-strong) 21%, transparent);
@@ -1028,18 +1028,18 @@ body.panel-transition .content {
   white-space: normal;
   cursor: pointer;
 }
-#live-call-indicator[hidden] {
+#voice-assistant-indicator[hidden] {
   display: none !important;
 }
-body[data-live-voice="active"] .mode-row {
+body[data-voice-assistant="active"] .mode-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
-body[data-live-voice="active"] #account {
+body[data-voice-assistant="active"] #account {
   grid-column: 3;
   grid-row: 1;
 }
-body[data-live-voice="active"] #live-call-indicator {
+body[data-voice-assistant="active"] #voice-assistant-indicator {
   grid-column: 2;
   grid-row: 1;
 }
@@ -1688,24 +1688,24 @@ select option {
   color: var(--sb-danger);
   opacity: 0.85;
 }
-/* --- v0.6.5: voice call badge sits on the right and shows the microphone level ---- */
-body[data-live-voice="active"] #live-call-indicator {
+/* --- v0.6.5 / v1.2.3: voice assistant badge sits on the right and shows the microphone level ---- */
+body[data-voice-assistant="active"] #voice-assistant-indicator {
   justify-self: end;
   margin-right: 2px;
 }
-#live-call-indicator {
+#voice-assistant-indicator {
   display: inline-flex;
   align-items: center;
   gap: 9px;
   padding: 7px 12px;
 }
-.live-meter {
+.va-meter {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   height: 16px;
 }
-.live-meter i {
+.va-meter i {
   display: block;
   width: 3px;
   height: 16px;
@@ -1716,7 +1716,7 @@ body[data-live-voice="active"] #live-call-indicator {
   transform-origin: center;
   transition: transform 70ms linear, opacity 120ms;
 }
-.live-meter.speaking i {
+.va-meter.speaking i {
   opacity: 1;
 }
 body[data-mic-off='true'] #voice-mic,
