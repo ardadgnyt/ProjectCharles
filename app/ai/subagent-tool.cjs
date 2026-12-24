@@ -116,6 +116,10 @@ const SUBAGENT_TOOL_SPECS = [
             additionalProperties: false,
           },
         },
+        background: {
+          type: 'boolean',
+          description: 'When true, start the subagent tasks in the background and return the batchId immediately so you can keep working and call wait_subagents later. Defaults to false (wait until completion or trouble).',
+        },
       },
       required: ['tasks'],
       additionalProperties: false,
@@ -353,6 +357,21 @@ function formatBatchProgress(batchId, tasks = [], batch = null, { trouble = fals
 }
 
 /**
+ * Checks whether a subagent tool is permitted in Settings -> MCP Servers (`charles_subagents`).
+ */
+function isSubagentToolAllowed(toolName, ctx = {}) {
+  const pm = ctx?.permissionManager;
+  if (!pm) return true;
+  const req = {
+    projectKey: ctx.projectKey || '',
+    chatId: String(ctx.chatId || ctx.parentId || ctx.roomId || ''),
+    serverId: MCP_SERVER_NAME,
+    toolName: String(toolName || ''),
+  };
+  return !pm.isToolDenied?.(req) && pm.getLevel?.(req) !== 'deny';
+}
+
+/**
  * Executes `list_subagent_providers` or `run_subagents` against the main process's SubagentManager
  * using server-bound turn context (`ctx`) so the model can never forge roomId, folders, or depth.
  */
@@ -367,16 +386,60 @@ async function executeSubagentTool(name, rawArgs, ctx = {}) {
   if (!ctx.subagents) {
     return { ok: false, text: 'Alt ajan yöneticisi hazır değil.' };
   }
-  // an instruction of the user from here on ends the wait below, also before it has begun
-  const since = ctx.subagents.wakeCount?.(ctx.parentId || ctx.roomId || 'default') ?? null;
-
-  let args = {};
+  let parsedArgs = {};
   try {
-    args = typeof rawArgs === 'string' ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs || {};
+    parsedArgs = typeof rawArgs === 'string' ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs || {};
   } catch {
     return { ok: false, text: 'Hata: araç argümanları geçerli JSON değil.' };
   }
-  if (!args || typeof args !== 'object') args = {};
+  if (!parsedArgs || typeof parsedArgs !== 'object') parsedArgs = {};
+
+  const pm = ctx.permissionManager;
+  const startedAt = Date.now();
+  if (pm && typeof pm.authorize === 'function') {
+    const auth = await pm.authorize({
+      callId: ctx.callId || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      serverId: MCP_SERVER_NAME,
+      serverName: 'Charles Alt Ajanlar',
+      toolName,
+      sideEffectClass: 'read',
+      args: parsedArgs,
+      chatId: String(ctx.chatId || ctx.parentId || ctx.roomId || ''),
+      projectKey: String(ctx.projectKey || ''),
+      provider: String(ctx.provider || ''),
+      agentRole: String(ctx.agentRole || 'Ana Ajan'),
+      temporary: Boolean(ctx.temporary),
+      depth: Number(ctx.depth) || 0,
+      signal: ctx.signal,
+    });
+    if (!auth?.allowed) {
+      ctx.metrics?.record?.({
+        serverId: MCP_SERVER_NAME,
+        toolName,
+        provider: String(ctx.provider || ''),
+        status: auth?.errorCode === 'approval_cancelled' ? 'cancelled' : 'error',
+        errorCode: auth?.errorCode || 'permission_denied',
+        durationMs: Date.now() - startedAt,
+        temporary: Boolean(ctx.temporary),
+      });
+      return { ok: false, isError: true, errorCode: auth?.errorCode || 'permission_denied', text: auth?.reason || 'Araç izni verilmedi.' };
+    }
+  }
+  const result = await executeSubagentToolBody(toolName, parsedArgs, ctx);
+  ctx.metrics?.record?.({
+    serverId: MCP_SERVER_NAME,
+    toolName,
+    provider: String(ctx.provider || ''),
+    status: result?.ok ? 'ok' : ctx.signal?.aborted ? 'cancelled' : 'error',
+    durationMs: Date.now() - startedAt,
+    temporary: Boolean(ctx.temporary),
+  });
+  return result;
+}
+
+async function executeSubagentToolBody(toolName, args, ctx = {}) {
+  // an instruction of the user from here on ends the wait below, also before it has begun
+  const since = ctx.subagents.wakeCount?.(ctx.parentId || ctx.roomId || 'default') ?? null;
 
   if (toolName === TOOL_NAMES.LIST) {
     await ctx.providers?.refreshAuth?.().catch(() => {});
@@ -613,6 +676,26 @@ async function executeSubagentTool(name, rawArgs, ctx = {}) {
 
   const started = ctx.subagents.getBatch?.(runPromise.batchId);
   if (started) started.byAgent = true;
+  if (args.background === true && runPromise.batchId) {
+    return {
+      ok: true,
+      text: JSON.stringify({
+        status: 'started',
+        background: true,
+        batchId: runPromise.batchId,
+        taskIds: runPromise.taskIds || [],
+        tasks: finalTasks.map((t, idx) => ({
+          id: runPromise.taskIds?.[idx] || t.key,
+          key: t.key,
+          role: t.role,
+          title: t.title,
+          provider: t.provider,
+          model: t.model,
+        })),
+        note: 'Görevler arka planda başlatıldı. Kendi işine devam edip sonuçları wait_subagents({ batchId }) ile alabilirsin.',
+      }),
+    };
+  }
   const onAbort = () => {
     if (steered(ctx.signal)) return; // they go on; the restarted answer takes them over
     for (const id of runPromise.taskIds || []) {
@@ -683,5 +766,6 @@ module.exports = {
   formatBatchDone,
   batchReply,
   mcpWaitSlice,
+  isSubagentToolAllowed,
   executeSubagentTool,
 };

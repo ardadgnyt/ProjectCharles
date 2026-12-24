@@ -172,15 +172,106 @@ function toolSpecs({ reach, access } = {}) {
         additionalProperties: false,
       },
     },
-  ].filter((s) => s.name !== 'build_knowledge_graph' || (reach ? reach.commands && reach.write : access === 'full'));
+  ].filter((s) => s.name !== 'build_knowledge_graph' || (reach ? reach.write : ['auto', 'full'].includes(access)));
 }
 
 const { OutputTail, killTree } = require('../cli-output.cjs');
 
+/** Runs `graphify update <dir>` (code only, no LLM) and resolves with { ok, text }. */
+function runUpdate(bin, dir, signal) {
+  return new Promise((resolve) => {
+    const out = new OutputTail(20000);
+    const child = spawn(bin, ['update', dir], {
+      cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      // Updating a project graph must not refresh the user's other editor/agent integrations.
+      env: { ...process.env, GRAPHIFY_NO_AUTO_REFRESH: '1', PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+    });
+    const timer = setTimeout(() => {
+      killTree(child);
+      resolve({ ok: false, text: 'Graphify graf oluşturma zaman aşımına uğradı.' });
+    }, 180000);
+    const onAbort = () => {
+      killTree(child);
+      clearTimeout(timer);
+      resolve({ ok: false, text: 'Graphify işlemi durduruldu.' });
+    };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    child.stdout?.on('data', (c) => out.add(c, 'out'));
+    child.stderr?.on('data', (c) => out.add(c, 'err'));
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      resolve({ ok: false, text: 'Graphify çalıştırılamadı: ' + e.message });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      graphCache.clear();
+      const text = String(out).trim().slice(-4000);
+      resolve({ ok: code === 0, text: code === 0 ? `Graphify grafiği güncellendi.\n${text}` : `Graphify hatası (kod ${code}):\n${text}` });
+    });
+  });
+}
+
+// v1.2.6: an enabled Graphify keeps the project graph on its own; the model should not have to ask.
+const AUTO_STALE_MS = 15 * 60 * 1000;
+const autoJobs = new Map(); // dir -> promise of the running update
+const autoLast = new Map(); // dir -> { at, ok, text }
+
+/**
+ * Starts a background `graphify update` when the graph is missing or older than 15 minutes and
+ * none ran lately. Never waits for it. Returns 'ready' | 'building' | 'refreshing' | 'missing' | 'failed'.
+ */
+function ensureGraph(dir, bin, { now = Date.now(), staleMs = AUTO_STALE_MS, run = runUpdate } = {}) {
+  if (!dir) return 'missing';
+  const file = path.join(dir, 'graphify-out', 'graph.json');
+  let mtime = 0;
+  try {
+    mtime = fs.statSync(file).mtimeMs;
+  } catch {}
+  if (autoJobs.has(dir)) return mtime ? 'refreshing' : 'building';
+  const last = autoLast.get(dir);
+  const fresh = mtime && now - mtime < staleMs;
+  const triedLately = last && now - last.at < staleMs;
+  if (!bin || fresh || triedLately) return mtime ? 'ready' : last && !last.ok ? 'failed' : 'missing';
+  const job = Promise.resolve()
+    .then(() => run(bin, dir))
+    .catch((e) => ({ ok: false, text: String(e?.message || e) }))
+    .then((result) => {
+      autoLast.set(dir, { at: Date.now(), ok: Boolean(result?.ok), text: String(result?.text || '') });
+      autoJobs.delete(dir);
+      return result;
+    });
+  autoJobs.set(dir, job);
+  autoLast.set(dir, { at: now, ok: true, text: '' });
+  return mtime ? 'refreshing' : 'building';
+}
+
+const PROJECT_MARKERS = [
+  'graphify-out', '.git', 'package.json', 'pyproject.toml', 'requirements.txt',
+  'Cargo.toml', 'go.mod', 'tsconfig.json', 'Makefile', 'CMakeLists.txt', 'pom.xml', 'build.gradle',
+];
+
+/** True when `dir` looks like a code project (guards Chat-mode auto-build against Desktop/Documents). */
+function isProjectDir(dir) {
+  if (!dir) return false;
+  try {
+    if (PROJECT_MARKERS.some((m) => fs.existsSync(path.join(dir, m)))) return true;
+    return fs.readdirSync(dir).some((name) => /\.(sln|csproj|fsproj|xcodeproj)$/i.test(name));
+  } catch {
+    return false;
+  }
+}
+
+function lastError(dir) {
+  const rec = autoLast.get(dir);
+  return rec && !rec.ok ? String(rec.text || '').split(/\r?\n/).find(Boolean)?.slice(0, 180) || '' : '';
+}
+
 async function execute(name, args, ctx) {
   if (ctx.signal?.aborted) return { ok: false, text: 'İşlem durduruldu.' };
-  if (name === 'build_knowledge_graph' && !(ctx.reach ? ctx.reach.commands && ctx.reach.write : ctx.access === 'full')) {
-    return { ok: false, text: 'Grafik oluşturmak için yazma ve komut çalıştırma izni gerekiyor.' };
+  if (name === 'build_knowledge_graph' && !(ctx.reach ? ctx.reach.write : ['auto', 'full'].includes(ctx.access))) {
+    return { ok: false, text: 'Grafik oluşturmak için yazma izni gerekiyor.' };
   }
   const dir = resolveRoot(args.path, ctx, { write: name === 'build_knowledge_graph' });
   if (name === 'build_knowledge_graph') {
@@ -191,38 +282,12 @@ async function execute(name, args, ctx) {
         text: 'Graphify CLI henüz indirilmedi. Ayarlar’daki AI Eklentileri bölümünden Graphify için İndir düğmesine basabilirsin.',
       };
     }
-    return await new Promise((resolve) => {
-      const out = new OutputTail(20000);
-      const child = spawn(bin, ['update', dir], {
-        cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-        // Updating a project graph must not refresh the user's other editor/agent integrations.
-        env: { ...process.env, GRAPHIFY_NO_AUTO_REFRESH: '1' },
-      });
-      const timer = setTimeout(() => {
-        killTree(child);
-        resolve({ ok: false, text: 'Graphify graf oluşturma zaman aşımına uğradı.' });
-      }, 180000);
-      const onAbort = () => {
-        killTree(child);
-        clearTimeout(timer);
-        resolve({ ok: false, text: 'Graphify işlemi durduruldu.' });
-      };
-      ctx.signal?.addEventListener?.('abort', onAbort, { once: true });
-      child.stdout?.on('data', (c) => out.add(c, 'out'));
-      child.stderr?.on('data', (c) => out.add(c, 'err'));
-      child.on('error', (e) => {
-        clearTimeout(timer);
-        ctx.signal?.removeEventListener?.('abort', onAbort);
-        resolve({ ok: false, text: 'Graphify çalıştırılamadı: ' + e.message });
-      });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        ctx.signal?.removeEventListener?.('abort', onAbort);
-        graphCache.clear();
-        const text = String(out).trim().slice(-4000);
-        resolve({ ok: code === 0, text: code === 0 ? `Graphify grafiği güncellendi.\n${text}` : `Graphify hatası (kod ${code}):\n${text}` });
-      });
-    });
+    // wait for an automatic update of the same folder instead of starting a second one
+    if (autoJobs.has(dir)) {
+      const result = await autoJobs.get(dir);
+      if (result?.ok) return result;
+    }
+    return await runUpdate(bin, dir, ctx.signal);
   }
 
   resolveRoot(path.join(dir, 'graphify-out', 'graph.json'), ctx);
@@ -253,4 +318,4 @@ async function execute(name, args, ctx) {
   return { ok: false, text: 'Bilinmeyen Graphify aracı.' };
 }
 
-module.exports = { toolSpecs, execute, loadGraph, queryGraph, impactAnalysis };
+module.exports = { toolSpecs, execute, loadGraph, queryGraph, impactAnalysis, ensureGraph, runUpdate, isProjectDir, lastError };

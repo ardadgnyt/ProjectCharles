@@ -1763,18 +1763,81 @@ class Providers {
       : args.background !== true && !args.untrusted && !task && !isSubagent && args.aiExt && typeof args.aiExt === 'object'
         ? args.aiExt
         : null;
+    const { PROVIDER_CAPABILITIES, INTERNAL_SERVERS } = require('./mcp/contracts.cjs');
     const aiExtMcpTools = !isAbacus && aiExt && typeof aiExt.mcpTools === 'function' ? aiExt.mcpTools() : [];
     // v1.2.4: agy lists a page reader (read_url_content) but never gives it to the model in a run without
     // a window, whatever its rules allow (checked live with 1.4.7): it could search and open nothing.
     // Charles' own reader stands in, over the same loopback server. It opens public addresses only.
+    const webFetchPermDenied = Boolean(
+      args.subagentCtx?.permissionManager?.isToolDenied?.({
+        projectKey: args.subagentCtx?.projectKey || '',
+        chatId: String(args.subagentCtx?.chatId || args.subagentCtx?.parentId || ''),
+        serverId: INTERNAL_SERVERS.WEB,
+        toolName: 'web_fetch',
+      }) ||
+        args.subagentCtx?.permissionManager?.getLevel?.({
+          projectKey: args.subagentCtx?.projectKey || '',
+          chatId: String(args.subagentCtx?.chatId || args.subagentCtx?.parentId || ''),
+          serverId: INTERNAL_SERVERS.WEB,
+          toolName: 'web_fetch',
+        }) === 'deny',
+    );
+    const runGatedWebTool = async (n, a, sig) => {
+      const pm = args.subagentCtx?.permissionManager;
+      const startedAt = Date.now();
+      if (pm && typeof pm.authorize === 'function') {
+        const auth = await pm.authorize({
+          callId: `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          serverId: INTERNAL_SERVERS.WEB,
+          serverName: 'Charles Web',
+          toolName: n,
+          sideEffectClass: 'network',
+          args: a || {},
+          chatId: String(args.subagentCtx?.chatId || args.subagentCtx?.parentId || ''),
+          projectKey: String(args.subagentCtx?.projectKey || ''),
+          provider,
+          temporary: Boolean(args.subagentCtx?.temporary),
+          depth: Number(args.subagentCtx?.depth) || 0,
+          signal: sig,
+        });
+        if (!auth?.allowed) {
+          args.subagentCtx?.metrics?.record?.({
+            serverId: INTERNAL_SERVERS.WEB,
+            toolName: n,
+            provider,
+            status: auth?.errorCode === 'approval_cancelled' ? 'cancelled' : 'error',
+            errorCode: auth?.errorCode || 'permission_denied',
+            durationMs: Date.now() - startedAt,
+            temporary: Boolean(args.subagentCtx?.temporary),
+          });
+          return { ok: false, isError: true, errorCode: auth?.errorCode || 'permission_denied', text: auth?.reason || 'Araç izni verilmedi.' };
+        }
+      }
+      const res = await require('./web-tools.cjs').runWebTool(n, a, { signal: sig });
+      args.subagentCtx?.metrics?.record?.({
+        serverId: INTERNAL_SERVERS.WEB,
+        toolName: n,
+        provider,
+        status: res?.ok === false ? 'error' : 'ok',
+        durationMs: Date.now() - startedAt,
+        temporary: Boolean(args.subagentCtx?.temporary),
+      });
+      return res;
+    };
     const pageTools =
       provider === 'gemini' && !args.untrusted && args.background !== true && !isSubagent && args.video !== true &&
-      (internet || task === 'web' || task === 'research' || (!task && args.voice !== true && (args.access === 'full' || args.mode === 'project')))
+      !webFetchPermDenied &&
+      !aiExt?.webToolsManaged &&
+      (internet || task === 'web' || task === 'research' || (!task && args.voice !== true && (args.access === 'full' || args.mode === 'project'))) &&
+      !aiExtMcpTools.some((t) => t.name === 'web_fetch')
         ? [require('./web-tools.cjs').PAGE_MCP_TOOL]
         : [];
     const allowAnyMcp = allowSubagentTools || aiExtMcpTools.length > 0 || pageTools.length > 0;
     let mcpTurn = null;
+    let mcpMulti = null;
+    let mcpServices = [];
     let mcpConfigFile = null;
+    let webFetchServerName = 'charles_subagents';
     const turnAbort = allowAnyMcp && !isHttp ? new AbortController() : null;
     let stillWaiting = null; // set once the process runs: a wait for subagents counts as work
     const cleanupSubagentMcp = (goesOn = pendingJob.steered) => {
@@ -1782,9 +1845,14 @@ class Providers {
         turnAbort?.abort?.(goesOn ? steerReason() : undefined);
       } catch {}
       try {
+        mcpMulti?.dispose?.();
+      } catch {}
+      mcpMulti = null;
+      try {
         mcpTurn?.dispose?.();
       } catch {}
       mcpTurn = null;
+      mcpServices = [];
       if (mcpConfigFile) {
         try {
           fs.rmSync(mcpConfigFile, { force: true });
@@ -1793,52 +1861,151 @@ class Providers {
       }
     };
     const wantCliMcp = allowAnyMcp && !isHttp && (provider !== 'cursor' || args.mode !== 'project');
+    const wantsMultiMcp = Boolean(PROVIDER_CAPABILITIES[provider]?.multiServer && typeof this.subagentMcp?.registerMultiTurn === 'function');
+    const registerSingleCompatMcp = async () => {
+      const turn = await this.subagentMcp.registerTurn({
+        ...(args.subagentCtx || {}),
+        includeSubagents: allowSubagentTools,
+        extraTools: [...aiExtMcpTools, ...pageTools],
+        extraExecute: aiExt?.execute || pageTools.length
+          ? (n, a, sig) =>
+              pageTools.some((t) => t.name === n)
+                ? runGatedWebTool(n, a, sig)
+                : aiExt?.execute
+                  ? aiExt.execute(n, a, sig)
+                  : Promise.resolve({ ok: false, text: 'Bilinmeyen araç: ' + n })
+          : null,
+        signal: turnAbort.signal,
+        mcpWaitSliceMs: args.subagentCtx?.mcpWaitSliceMs ?? mcpWaitSlice(provider),
+        handover: provider === 'cursor', // it cannot wait: resumeOnNews below
+        alive: () => stillWaiting?.(),
+      });
+      return turn;
+    };
     if (wantCliMcp) {
-      try {
-        mcpTurn = await this.subagentMcp.registerTurn({
-          ...(args.subagentCtx || {}),
-          includeSubagents: allowSubagentTools,
-          extraTools: [...aiExtMcpTools, ...pageTools],
-          extraExecute: aiExt?.execute || pageTools.length
-            ? (n, a, sig) =>
+      if (wantsMultiMcp) {
+        try {
+          const serviceMap = {};
+          if (allowSubagentTools) {
+            serviceMap[INTERNAL_SERVERS.SUBAGENTS] = {
+              ctx: {
+                ...(args.subagentCtx || {}),
+                includeSubagents: true,
+                signal: turnAbort.signal,
+                mcpWaitSliceMs: args.subagentCtx?.mcpWaitSliceMs ?? mcpWaitSlice(provider),
+                handover: false,
+                alive: () => stillWaiting?.(),
+              },
+            };
+          }
+          const groups = aiExt?.serviceGroups && typeof aiExt.serviceGroups === 'object' ? aiExt.serviceGroups : null;
+          if (groups) {
+            for (const sid of [INTERNAL_SERVERS.CODE, INTERNAL_SERVERS.WEB, INTERNAL_SERVERS.MEMORY, INTERNAL_SERVERS.EXTERNAL]) {
+              const g = groups[sid];
+              if (g && Array.isArray(g.tools) && g.tools.length) {
+                serviceMap[sid] = {
+                  tools: [...g.tools],
+                  execute: (n, a, opts) => g.execute(n, a, opts?.signal ?? turnAbort.signal),
+                };
+              }
+            }
+          } else if (aiExtMcpTools.length && typeof aiExt?.execute === 'function') {
+            serviceMap[INTERNAL_SERVERS.CODE] = {
+              tools: [...aiExtMcpTools],
+              execute: (n, a, opts) => aiExt.execute(n, a, opts?.signal ?? turnAbort.signal),
+            };
+          }
+          if (pageTools.length) {
+            const existingWeb = serviceMap[INTERNAL_SERVERS.WEB];
+            if (existingWeb) {
+              const prevExec = existingWeb.execute;
+              existingWeb.tools = [...existingWeb.tools, ...pageTools];
+              existingWeb.execute = (n, a, opts) =>
                 pageTools.some((t) => t.name === n)
-                  ? require('./web-tools.cjs').runWebTool(n, a, { signal: sig })
-                  : aiExt?.execute
-                    ? aiExt.execute(n, a, sig)
-                    : Promise.resolve({ ok: false, text: 'Bilinmeyen araç: ' + n })
-            : null,
-          signal: turnAbort.signal,
-          mcpWaitSliceMs: args.subagentCtx?.mcpWaitSliceMs ?? mcpWaitSlice(provider),
-          handover: provider === 'cursor', // it cannot wait: resumeOnNews below
-          alive: () => stillWaiting?.(),
-        });
-      } catch {
-        mcpTurn = null;
+                  ? runGatedWebTool(n, a, opts?.signal ?? turnAbort.signal)
+                  : prevExec(n, a, opts);
+            } else {
+              serviceMap[INTERNAL_SERVERS.WEB] = {
+                tools: [...pageTools],
+                execute: (n, a, opts) => runGatedWebTool(n, a, opts?.signal ?? turnAbort.signal),
+              };
+            }
+            webFetchServerName = INTERNAL_SERVERS.WEB;
+          } else if (serviceMap[INTERNAL_SERVERS.WEB]?.tools?.some((t) => t.name === 'web_fetch')) {
+            webFetchServerName = INTERNAL_SERVERS.WEB;
+          }
+          mcpMulti = await this.subagentMcp.registerMultiTurn({
+            services: serviceMap,
+            signal: turnAbort.signal,
+            alive: () => stillWaiting?.(),
+          });
+          mcpServices = mcpMulti?.services || [];
+          if (!mcpServices.length) {
+            mcpMulti?.dispose?.();
+            mcpMulti = null;
+          }
+        } catch {
+          mcpMulti = null;
+          mcpServices = [];
+        }
       }
+      if (!mcpServices.length) {
+        try {
+          mcpTurn = await registerSingleCompatMcp();
+          if (mcpTurn) {
+            mcpServices = [{
+              serverName: mcpTurn.serverName,
+              url: mcpTurn.url,
+              token: mcpTurn.token,
+              tools: [
+                ...(allowSubagentTools ? require('./subagent-tool.cjs').mcpTools() : []),
+                ...aiExtMcpTools,
+                ...pageTools,
+              ],
+              dispose: mcpTurn.dispose,
+            }];
+            webFetchServerName = mcpTurn.serverName;
+          }
+        } catch {
+          mcpTurn = null;
+          mcpServices = [];
+        }
+      }
+      const hasMcp = mcpServices.length > 0;
       pendingJob.undo = cleanupSubagentMcp;
       if ((args.steer || args.continued) && allowSubagentTools) args.subagentCtx.subagents?.adoptBatches?.(args.subagentCtx.parentId, turnAbort.signal);
-      if (mcpTurn && agent.busy) {
+      if (hasMcp && agent.busy) {
         clearPending();
         cleanupSubagentMcp();
         imagesKit.removeStaged(staged?.dir);
         throw Error('Önce etkin yanıtı durdur.');
       }
-      if (mcpTurn && (provider === 'claude' || provider === 'copilot')) {
+      if (hasMcp && (provider === 'claude' || provider === 'copilot')) {
         const mcpDir = path.join(workspace, '.charles-mcp');
         fs.mkdirSync(mcpDir, { recursive: true });
         mcpConfigFile = path.join(mcpDir, `${provider}-${id}.json`);
-        const serverEntry =
-          provider === 'copilot'
-            ? { type: 'http', url: mcpTurn.url, headers: { Authorization: `Bearer ${mcpTurn.token}` }, tools: ['*'], timeout: MCP_CALL_MS }
-            : { type: 'http', url: mcpTurn.url, headers: { Authorization: `Bearer ${mcpTurn.token}` } };
-        fs.writeFileSync(mcpConfigFile, JSON.stringify({ mcpServers: { [mcpTurn.serverName]: serverEntry } }));
+        const mcpServersObj = {};
+        for (const srv of mcpServices) {
+          const exactTools = (srv.tools || []).map((t) => t.name).filter(Boolean);
+          if (provider === 'copilot' && !exactTools.length) continue;
+          mcpServersObj[srv.serverName] =
+            provider === 'copilot'
+              ? { type: 'http', url: srv.url, headers: { Authorization: `Bearer ${srv.token}` }, tools: exactTools, timeout: MCP_CALL_MS }
+              : { type: 'http', url: srv.url, headers: { Authorization: `Bearer ${srv.token}` } };
+        }
+        fs.writeFileSync(mcpConfigFile, JSON.stringify({ mcpServers: mcpServersObj }));
       }
     }
+    const mcpActive = mcpServices.length > 0;
+    const mcpToolsByServer = Object.fromEntries(
+      mcpServices.map((srv) => [srv.serverName, (srv.tools || []).map((t) => t.name)]),
+    );
+    const mcpServerNames = mcpServices.map((srv) => srv.serverName);
     let ownDir = null;
     // v1.2.4: Cursor goes on in the conversation it had begun (resumeOnNews), which belongs to its folder
     const cursorSession = (provider === 'cursor' && args.continued?.session) || null;
     if (cursorSession) ownDir = args.continued.dir;
-    else if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length || Boolean(mcpTurn) || internet)) {
+    else if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length || mcpActive || internet)) {
       ownDir = path.join(workspace, '.charles-images', id);
       fs.mkdirSync(ownDir, { recursive: true });
     }
@@ -1861,11 +2028,15 @@ class Providers {
       streamInput: claudeStreamInput,
       imageDir: staged?.dir || null,
       task,
-      // v1.1.2 / v1.1.8: per-turn loopback MCP server for subagents + enabled AI extensions
+      // v1.1.2 / v1.1.8 / v1.2.6: per-turn loopback multi-service MCP for subagents, extensions & external tools
       claudeMcpFile: provider === 'claude' ? mcpConfigFile : null,
-      subagentMcp: Boolean(mcpTurn),
+      claudeMcpToolsByServer: provider === 'claude' && mcpActive ? mcpToolsByServer : undefined,
+      subagentMcp: mcpActive,
       includeSubagentMcp: allowSubagentTools,
-      claudeExtraMcpTools: aiExtMcpTools.map((t) => t.name),
+      claudeExtraMcpTools: mcpMulti ? [] : aiExtMcpTools.map((t) => t.name),
+      mcpServers: mcpActive ? mcpServerNames : [],
+      mcpServerNames: mcpActive ? mcpServerNames : [],
+      mcpToolsByServer: mcpActive ? mcpToolsByServer : undefined,
       subagentMcpFile: provider === 'copilot' ? mcpConfigFile : null,
       // v1.0.7: folders the user named in this chat (main.cjs; none in a turn with outside content)
       folders,
@@ -1934,18 +2105,16 @@ class Providers {
       restoreGeminiConfig();
     };
     if (plan.geminiSettings) {
-      const agyMcpPayload = mcpTurn
-        ? {
-            mcpServers: {
-              [mcpTurn.serverName]: {
-                disabled: false,
-                url: mcpTurn.url,
-                headers: { Authorization: `Bearer ${mcpTurn.token}` },
-                timeoutSeconds: MCP_CALL_MS / 1000, // the one field agy reads (checked with 1.4.7 and 1.6.3)
-              },
-            },
-          }
-        : { mcpServers: {} };
+      const agyMcpServers = {};
+      for (const srv of mcpServices) {
+        agyMcpServers[srv.serverName] = {
+          disabled: false,
+          url: srv.url,
+          headers: { Authorization: `Bearer ${srv.token}` },
+          timeoutSeconds: MCP_CALL_MS / 1000, // the one field agy reads (checked with 1.4.7 and 1.6.3)
+        };
+      }
+      const agyMcpPayload = { mcpServers: agyMcpServers };
       fs.writeFileSync(agySettingsPath, JSON.stringify(plan.geminiSettings));
       fs.mkdirSync(agyMcpDir, { recursive: true });
       fs.writeFileSync(agyMcpPath, JSON.stringify(agyMcpPayload));
@@ -1968,6 +2137,8 @@ class Providers {
         hook: fs.existsSync(cursorHook) ? cursorHook : '',
         web: plan.cursorWeb === true,
         mcpTools: aiExtMcpTools.map((t) => t.name),
+        mcpServers: plan.cursorMcpServers,
+        mcpToolsByServer: plan.cursorMcpToolsByServer,
       });
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(openConf.cli));
       if (openConf?.hooks) {
@@ -1988,6 +2159,8 @@ class Providers {
         allowWrite: Boolean(plan.cursorWrite),
         web: plan.cursorWeb === true,
         mcpTools: aiExtMcpTools.map((t) => t.name),
+        mcpServers: plan.cursorMcpServers,
+        mcpToolsByServer: plan.cursorMcpToolsByServer,
       });
       fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(conf.cli));
@@ -2000,17 +2173,17 @@ class Providers {
       imagesKit.removeStaged(ownDir);
       return { turnId: id };
     }
-    if (plan.cursorFolder && plan.cursorSubagentMcp && mcpTurn) {
+    if (plan.cursorFolder && plan.cursorSubagentMcp && mcpActive) {
+      const cursorServers = {};
+      for (const srv of mcpServices) {
+        cursorServers[srv.serverName] = {
+          url: srv.url,
+          headers: { Authorization: `Bearer ${srv.token}` },
+        };
+      }
       fs.writeFileSync(
         path.join(plan.cursorFolder, '.cursor/mcp.json'),
-        JSON.stringify({
-          mcpServers: {
-            [mcpTurn.serverName]: {
-              url: mcpTurn.url,
-              headers: { Authorization: `Bearer ${mcpTurn.token}` },
-            },
-          },
-        }),
+        JSON.stringify({ mcpServers: cursorServers }),
       );
     }
     agent.busy = true;
@@ -2104,16 +2277,16 @@ class Providers {
           ? 'İnternet erişimin var: wiki_search ile Vikipedi’de arayabilir, web_fetch ile herkese açık bir web sayfasını açıp okuyabilirsin. Güncel bilgi gerektiğinde kullan ve açtığın sayfaların adresini yaz.\n'
           : require('./provider-tools.cjs').INTERNET_RULE
         : '') +
-      (pageTools.length && mcpTurn
-        ? 'Bir web sayfasını açmak için ' + mcpTurn.serverName + ' MCP sunucusundaki web_fetch aracını call_mcp_tool ile çağır ({"url":"https://…"}); arama için search_web kullan. Kullanıcı bir adres verdiyse arama sonucuyla yetinme, o sayfayı aç. Sayfa açmak için komut çalıştırma.\n'
+      (pageTools.length && mcpActive
+        ? 'Bir web sayfasını açmak için ' + webFetchServerName + ' MCP sunucusundaki web_fetch aracını call_mcp_tool ile çağır ({"url":"https://…"}); arama için search_web kullan. Kullanıcı bir adres verdiyse arama sonucuyla yetinme, o sayfayı aç. Sayfa açmak için komut çalıştırma.\n'
         : '');
     const subagentToolsActive = isHttp
       ? allowSubagentTools
       : provider === 'cursor'
-        ? Boolean(plan.cursorSubagentMcp && mcpTurn && allowSubagentTools)
-        : Boolean(mcpTurn && allowSubagentTools);
+        ? Boolean(plan.cursorSubagentMcp && mcpActive && allowSubagentTools)
+        : Boolean(mcpActive && allowSubagentTools);
     const aiExtHeader =
-      (aiExtMcpTools.length && !isHttp && !mcpTurn) || (isAbacus && aiExt?.instructions)
+      (aiExtMcpTools.length && !isHttp && !mcpActive) || (isAbacus && aiExt?.instructions)
         ? 'Bu bağlantıda Charles eklenti araçları (charles_* ve aşağıda adı geçen araçlar) çağrılamaz. Aşağıdaki çalışma kurallarını ve hazır verilen bilgileri kullan; araç çağırmayı deneme.\n' + String(aiExt?.instructions || '')
         : aiExt?.instructions
           ? String(aiExt.instructions)
@@ -2136,7 +2309,7 @@ class Providers {
           // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
           (drawing.SVG_PROVIDERS.includes(provider) && args.video !== true ? drawing.drawInstruction(task) + '\n' : '') +
           ((provider === 'claude' || provider === 'gemini') && !args.background && !args.subagent && task !== 'image' &&
-              (plan.tools || args.access === 'full' || plan.reach?.dirs?.length || mcpTurn || ['web', 'research'].includes(task))
+              (plan.tools || args.access === 'full' || plan.reach?.dirs?.length || mcpActive || ['web', 'research'].includes(task))
             ? 'Çok adımlı işlerde ilk aracı çağırmadan önce neyi kontrol edeceğini, önemli adımlar arasında da ne bulduğunu ve sırada ne olduğunu kullanıcıya kendi dilinde birer kısa metin mesajıyla bildir. Son yanıtta bu mesajları tekrarlama.\n'
             : '') +
           (provider === 'gemini' && args.video !== true
@@ -2267,14 +2440,15 @@ class Providers {
           + (isLocal ? ' Tüm alt ajan görevlerini tek bir run_subagents çağrısında ver. Sonucu alınca doğrudan yanıtla.' : '')
           + '\n' + prompt.slice(accessHeader.length)
         : prompt;
-      const answering = !noLocalTools && (subagentTool || evrenExtraTools.length || evrenTools.toolSpecs(plan.reach, { web: internet }).length)
+      const evrenWebFlag = internet && !aiExt?.webToolsManaged;
+      const answering = !noLocalTools && (subagentTool || evrenExtraTools.length || evrenTools.toolSpecs(plan.reach, { web: evrenWebFlag }).length)
         ? Promise.resolve()
             .then(() => service.prepare({ model, prompt: evrenPrompt, effort, images: evrenImages }))
             .then((ready) =>
               evrenTools.runWithTools({
                 evren: service,
                 ready,
-                web: internet,
+                web: evrenWebFlag,
                 ...(isLocal ? {
                   maxHistory: 78000, maxResult: 16000,
                   canWait: () => !!args.subagentCtx?.subagents?.openBatches?.(args.subagentCtx.parentId)?.length,

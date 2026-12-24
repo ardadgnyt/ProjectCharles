@@ -5,27 +5,53 @@ function buildInstructions({
   activeIds = [],
   registry = null,
   lazyRouter = false,
-  toolNames = [],
+  toolNames = [], searchableNames = [], disabled = [],
   repoMapBlock = '',
   memoryHint = '',
+  graphHint = '',
 } = {}) {
-  if (!activeIds.length) return '';
   const active = new Set(activeIds);
   const parts = [];
 
-  // Tool availability summary (compact to preserve tokens)
-  if (toolNames.length) {
-    if (lazyRouter) {
-      parts.push(
-        `Charles AI Eklentileri (dinamik araç yönlendirici açık; aktif araçlar: ${toolNames.join(', ')}): ` +
-          'Gerektiğinde önce `charles_search_tools` ile şemayı kontrol edip `charles_call_tool` ile çağır. Gereksiz dosya dökümleri yerine bu araçları tercih et.',
-      );
-    } else {
-      parts.push(
-        `Charles AI Eklentileri etkin araçları: ${toolNames.join(', ')}. ` +
-          'Büyük dosyaları baştan sona okumak veya kör grep döngüleri çalıştırmak yerine ilgili eklenti araçlarını doğrudan kullan.',
-      );
-    }
+  if (toolNames.length) parts.push('Doğrudan çağrılabilen araçlar: ' + toolNames.join(', ') + '.');
+  if (lazyRouter) {
+    const summary = searchableNames.slice(0, 16).join(', ') + (searchableNames.length > 16 ? '…' : '');
+    parts.push('Aramayla erişilen araçlar: ' + summary +
+      '. charles_search_tools ile bul, dönen tam adı ve uygun arguments nesnesini charles_call_tool ile gönder.');
+  }
+  if (disabled.length) parts.push('Bu turda kapalı eklentiler: ' + disabled.join(', ') +
+    '. Kullanıcıya kapalı olduğunu açıkla, çalıştırmış gibi yanıt verme.');
+
+  // v1.2.6: an enabled extension is used on its own when the task fits; the user does not have to name it.
+  const available = new Set([...toolNames, ...searchableNames]);
+  const has = (...names) => names.some((n) => available.has(n));
+  const usage = [];
+  if (has('query_knowledge_graph', 'graph_impact_analysis')) {
+    usage.push(
+      'Graphify: kod tabanında bir dosya, sembol, modül veya ilişki araman gerektiğinde ham dosya taramasından ÖNCE `query_knowledge_graph`; bir dosyayı/fonksiyonu değiştirmeden veya refaktor etmeden önce `graph_impact_analysis` kullan.' +
+        (has('build_knowledge_graph') ? ' Graf yoksa `build_knowledge_graph` ile oluştur.' : ''),
+    );
+  }
+  if (has('get_repo_map')) usage.push('Kod Haritası: proje yapısını bilmediğin bir işe başlarken klasör gezmek yerine `get_repo_map` kullan.');
+  if (has('find_symbol', 'read_symbol', 'find_references')) {
+    usage.push('Sembol Gezintisi: bir fonksiyon/sınıfı incelerken tüm dosyayı okuma; `find_symbol`/`read_symbol` ile gövdeyi, `find_references` ile çağıranları getir.');
+  }
+  if (has('ast_search')) usage.push('ast-grep: yapısal kod desenlerini (çağrı biçimi, kalıp, API kullanımı) regex yerine `ast_search` ile ara.');
+  if (has('resolve_library_docs', 'query_library_docs')) {
+    usage.push('Context7: harici bir kütüphane/çerçeve API’si yazarken veya sürüme bağlı hata ayıklarken hafızana güvenme; `resolve_library_docs` → `query_library_docs` ile güncel belgeyi kontrol et.');
+  }
+  if (has('run_compact_command')) usage.push('Log Sıkıştırıcı: test, derleme, git gibi uzun çıktılı komutları `run_compact_command` ile çalıştır.');
+  if (has('project_notes_read', 'project_notes_write')) {
+    usage.push('Proje Defteri: projede bir işe başlarken `project_notes_read` ile önceki kararları oku; önemli mimari kararları, çözülen hataları ve açık görevleri bitirirken `project_notes_write` ile kaydet.');
+  }
+  if (has('search_ui_components', 'get_ui_component')) {
+    usage.push('UI Bileşenleri: shadcn/ui bileşeni kullanırken kodu tahmin etme; `search_ui_components` ve `get_ui_component` ile gerçek kaynağı al.');
+  }
+  if (usage.length) {
+    const lazy = lazyRouter && searchableNames.length ? ' Aramayla erişilenleri `charles_call_tool` ile çağır.' : '';
+    parts.push(
+      'Etkin AI eklentileri: kullanıcı adlarını anmasa da görev uygun olduğunda bunları kendiliğinden kullan.' + lazy + '\n- ' + usage.join('\n- '),
+    );
   }
 
   // 1. Concise / Caveman token-saving profile
@@ -78,9 +104,10 @@ function buildInstructions({
 
   // 6. Auto-injected RepoMap & Project Memory summaries
   if (memoryHint) parts.push(memoryHint.trim());
+  if (graphHint) parts.push(graphHint.trim());
   if (repoMapBlock) parts.push(repoMapBlock.trim());
 
-  return parts.join('\n') + '\n';
+  return parts.length ? parts.join('\n') + '\n' : '';
 }
 
 module.exports = { buildInstructions };

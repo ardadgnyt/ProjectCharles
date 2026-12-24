@@ -2,6 +2,8 @@ import { settingsCards } from './settings/settings-cards';
 import { chatLinks } from './chat/links';
 import { aiExtPicker } from './chat/ai-ext-picker';
 import { aiExtensionsUI } from './settings/ai-extensions';
+import { mcpServersUI } from './settings/mcp-servers';
+import { mcpApprovalsUI } from './chat/mcp-approvals';
 import { languageUI, t } from './settings/i18n';
 import { wakeTraining } from './voice/wake-training';
 import { pluginsUI } from './settings/plugins';
@@ -1670,6 +1672,8 @@ document.addEventListener('charles-voice-transcript', (e: any) => {
 });
 pluginsUI(api, notice);
 aiExtensionsUI(api, notice);
+mcpServersUI(api, notice);
+mcpApprovalsUI(api, notice);
 gcalCard(api, notice);
 whatsappCard(api, notice);
 // v0.8.0: Ayarlar → Modüller, and Slime's expressions asked for by a module

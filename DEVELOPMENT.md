@@ -1006,3 +1006,37 @@ written only when its bytes are a picture of its type and hash to its name.
 The Krem / Mavi choice of v1.0.2 is gone (`palette-boot.js`, `applyPalette()`, the select, `appearance.palette`).
 `00-tokens.css` keeps the `--cream*` names, now a near-white accent and white tints, for every window. Colours and
 an accent saved by older versions are not put on the page any more.
+
+---
+
+## MCP Architecture & Tool Governance (`app/ai/mcp/`, v1.2.6)
+
+Pure Node.js modules with zero new npm dependencies (so in-place update ZIPs run on v1.2.5 installations without reinstalling `node_modules`):
+
+| File | Responsibility |
+| --- | --- |
+| `app/ai/mcp/contracts.cjs` | Shared protocol versions (`2025-03-26`, `2024-11-05`), `PROVIDER_CAPABILITIES`, `INTERNAL_SERVERS`, `ERROR_CODES`, deterministic hashing, secret redaction, side-effect classification |
+| `app/ai/mcp/store.cjs` | Atomic versioned `mcp-servers.json`, `safeStorage`-encrypted `mcp-secrets.enc.json` (refuses plaintext when unavailable), backup purging, corrupt-entry isolation |
+| `app/ai/mcp/permissions.cjs` | 4-level per-tool permissions (`deny`, `ask`, `session`, `project`), live approval broker (frozen fingerprint/schema/args binding, late-approval rejection), `checkPathBoundary` with symlink/junction resolution |
+| `app/ai/mcp/metrics.cjs` | Bounded local `mcp-metrics.json` (max 2,000 records, 14-day retention, excludes temporary chats, separates measured vs. estimated schema tokens, p50/p95 latency) |
+| `app/ai/mcp/external-client.cjs` | `StdioMcpClient` (`shell: false`, minimal safe env, `.cmd` shim unwrapping, Unicode/space Windows paths, tree kill), `HttpMcpClient` (HTTPS + explicit loopback opt-in, cross-origin redirect block, JSON/SSE, 1 MB cap), `ExternalMcpManager` (circuit breaker, never replays write/delete calls -> `unknown_write_outcome`) |
+| `app/ai/mcp/server-hub.cjs` | `InternalMcpHub` serving `/mcp/charles_{subagents,code,web,memory,external}` + `/mcp` compat endpoint with per-service 256-bit Bearer tokens, `Host`/`Origin` 403 guards, concurrent independent HTTP calls, sequential JSON-RPC batches |
+| `app/ai/mcp/catalog.cjs` | Unified tool catalog (`serverId::toolName`, collision-safe aliases, input schema validation, result normalization, external content fencing) |
+| `app/ai/mcp/selector.cjs` | Deterministic `ToolSelector` (`auto`/`direct`/`search`), provider budgets, TR/EN intent scoring, negative exclusions, untrusted-prompt stripping, `SelectionCache` |
+
+### Provider Capability Matrix (v1.2.6)
+
+| Provider | Transport | Multi-Service MCP | External MCP | Direct Budget / Schema Cap | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Codex (`gpt`) | `dynamic_tools` | N/A (in-process RPC) | Yes | 24 / 2,400 | Catalog tools exposed via Codex dynamic tools |
+| Claude (`claude`) | `mcp_multi` | Yes (`--strict-mcp-config`) | Yes | 16 / 2,000 | Exact `mcp__<server>__<tool>` allowlist (no wildcard) |
+| Antigravity (`gemini`) | `mcp_multi` | Yes | Yes | 16 / 2,000 | Per-service loopback endpoints + exact tool allowlist |
+| GitHub Copilot (`copilot`) | `mcp_multi` | Yes | Yes | 16 / 1,800 | Exact per-server tool names (no `['*']` wildcard) |
+| Cursor (`cursor`) | `mcp_compat` | Compat `/mcp` | Yes | 12 / 1,500 | Single compat endpoint + `cursor-hook.cjs` handover |
+| EVREN (`evren`) | `openai_functions` | N/A (HTTP) | Yes | 16 / 2,000 | Native function calling + empty/length SSE recovery |
+| Local (`local`) | `openai_functions` | N/A (local HTTP) | Yes | 8 / 1,200 | Compact schema budget for local models |
+| Abacus AI (`abacus`) | `prompt_only` | No | No | 0 / 0 | Read-only prompt transport |
+
+### Verification & Rollback
+- Run `npm run build` and `node --test test/v126-mcp.test.cjs` (11 e2e/unit suites covering catalog/selector, same-name collisions, real stdio with spaces/Turkish path & secret redaction, write-replay safety, HTTP security, permissions/symlinks, multi-service hub concurrency, background subagents, provider matrix, profile migration, and UI/packaging contracts).
+- User data files (`mcp-servers.json`, `mcp-secrets.enc.json`, `mcp-permissions.json`, `mcp-metrics.json`) live strictly under `%APPDATA%\Charles` and are excluded from release packages (`scripts/release-pack.cjs` and `scripts/package.py`). Downgrading back to v1.2.5 ignores those files without touching existing v1.2.5 profile data.

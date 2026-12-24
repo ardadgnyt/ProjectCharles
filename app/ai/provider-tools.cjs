@@ -156,9 +156,10 @@ const AGY_ACTIONS = ['read_file', 'write_file', 'command', 'mcp', 'read_url', 'e
 function agyRule(action, dir) {
   return `${action}(${String(dir).replace(/\\/g, '/').replace(/\/+$/, '')}/**)`;
 }
-function geminiSettings(access, tools, { imageDir = null, projectDir = null, web = false, folders = [], everywhere = false, commands = true, write = false, subagentMcp = false } = {}) {
+function geminiSettings(access, tools, { imageDir = null, projectDir = null, web = false, folders = [], everywhere = false, commands = true, write = false, subagentMcp = false, mcpServers } = {}) {
   // v1.0.7: "Tam erişim": every file and commands, like Codex (no external MCP, no URL execution).
-  // v1.1.2: when subagentMcp is active, Charles's isolated Gemini profile contains ONLY charles_subagents in mcp_config.json.
+  const servers = internalNames(mcpServers, subagentMcp);
+  const grants = servers.map(name => 'mcp(' + name + '/*)');
   // v1.2.3: when commands === false (subagents), allow direct file read/write without shell commands.
   // Note: agy.exe deprecated unsandboxed(*) in favor of command(*); emit only valid rules.
   if (everywhere)
@@ -173,18 +174,18 @@ function geminiSettings(access, tools, { imageDir = null, projectDir = null, web
           ...(write ? ['write_file(*)'] : []),
           ...(commands ? ['command(*)'] : []),
           ...(write || web ? ['read_url(*)'] : []),
-          ...(subagentMcp ? ['mcp(charles_subagents/*)'] : []),
+          ...grants,
         ],
         deny: [
           ...(write ? [] : ['write_file(*)', ...(web ? [] : ['read_url(*)'])]),
           ...(commands ? [] : ['command(*)']),
-          ...(subagentMcp ? [] : ['mcp(*)']),
+          ...(servers.length ? [] : ['mcp(*)']),
           'execute_url(*)',
         ],
       },
     };
   const allow = [];
-  if (subagentMcp) allow.push('mcp(charles_subagents/*)');
+  allow.push(...grants);
   if (imageDir) allow.push(agyRule('read_file', imageDir));
   if (web && !(tools && projectDir)) allow.push('read_url(*)');
   if (tools && projectDir) {
@@ -228,7 +229,10 @@ const CLAUDE_SUBAGENT_MCP_TOOLS = [
   'mcp__charles_subagents__wait_subagents',
 ];
 
-function launchPlan({ provider, model, mode, access, projectDir, workspace, subagent = false, fullRead = false, voice = false, images = false, streamInput = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false, includeSubagentMcp = true, claudeExtraMcpTools = [], internet = false }) {
+function launchPlan({ provider, model, mode, access, projectDir, workspace, subagent = false, fullRead = false, voice = false, images = false, streamInput = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false, includeSubagentMcp = true, claudeExtraMcpTools = [], internet = false, claudeMcpToolsByServer, mcpServers, mcpServerNames, mcpTools = [], mcpToolsByServer, cursorMcpToolsByServer }) {
+  mcpToolsByServer ??= cursorMcpToolsByServer;
+  mcpServers = internalNames(mcpServers ?? mcpServerNames ?? (mcpToolsByServer && Object.keys(mcpToolsByServer)), subagentMcp);
+  subagentMcp = mcpServers.length > 0;
   const web = WEB_TASKS.includes(task) || internet === true;
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
@@ -255,9 +259,12 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
       cli.push('--effort', picked);
     }
     const extraMcpAllow = Array.isArray(claudeExtraMcpTools)
-      ? claudeExtraMcpTools.filter((n) => /^[a-z0-9_]{1,64}$/i.test(String(n || ''))).map((n) => `mcp__charles_subagents__${n}`)
+      ? exactNames(claudeExtraMcpTools).map((n) => `mcp__charles_subagents__${n}`)
       : [];
-    const mcpAllow = claudeMcpFile ? [...(includeSubagentMcp ? CLAUDE_SUBAGENT_MCP_TOOLS : []), ...extraMcpAllow] : [];
+    const pairs = Object.entries(claudeMcpToolsByServer || {}).flatMap(([server, names]) =>
+      internalNames([server]).flatMap(id => exactNames(names).map(name => 'mcp__' + id + '__' + name)));
+    const mcpAllow = !claudeMcpFile ? [] : [...new Set([...pairs, ...extraMcpAllow,
+      ...(includeSubagentMcp && !claudeMcpToolsByServer ? CLAUDE_SUBAGENT_MCP_TOOLS : [])])];
     if (reach.everywhere) {
       // v1.0.7: "Tam erişim": every file and (for top-level runs) command tools, like Codex
       const builtinList = reach.commands ? [...EDIT_TOOLS, ...SHELL_TOOLS] : reach.write ? EDIT_TOOLS : web ? READ_TOOLS : FILE_READ_TOOLS;
@@ -321,7 +328,7 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
         everywhere: reach.everywhere,
         commands: reach.commands,
         write: reach.write,
-        subagentMcp,
+        subagentMcp, mcpServers,
       }),
     };
   }
@@ -361,18 +368,42 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
     cursorWrite: own && !reach.everywhere && reach.write,
     cursorReadable: own && !reach.everywhere ? named : [],
     cursorSubagentMcp: own && subagentMcp,
+    cursorMcpServers: own ? mcpServers : [],
+    cursorMcpTools: own ? exactNames(mcpTools) : [],
+    cursorMcpToolsByServer: own ? mcpToolsByServer : undefined,
     cursorWeb: own && web,
   };
 }
 
 /** v1.2.4: the AI extensions' tools of this turn, by name (the hook knew only the three subagent tools). */
+const internalIds = new Set(Object.values(require('./mcp/contracts.cjs').INTERNAL_SERVERS));
+function internalNames(names, legacy = false) {
+  const list = Array.isArray(names) ? names : legacy ? ['charles_subagents'] : [];
+  return [...new Set(list.filter(id => internalIds.has(id)))];
+}
+function exactNames(names) {
+  return Array.isArray(names) ? names.filter(n => typeof n === 'string' && /^[a-z0-9_-]{1,64}$/i.test(n)) : [];
+}
+function cursorPermissions(legacy, servers, tools, byServer) {
+  const ids = internalNames(servers ?? (byServer && Object.keys(byServer)), legacy);
+  const pairs = ids.flatMap(id => {
+    const names = byServer ? exactNames(byServer[id]) : exactNames(tools);
+    if (!byServer && id === 'charles_subagents' && legacy)
+      names.push('list_subagent_providers', 'run_subagents', 'wait_subagents');
+    return [...new Set(names)].map(name => id + ':' + name);
+  });
+  return { allow: pairs.map(pair => 'Mcp(' + pair + ')'),
+    flags: ['--mcp-servers=' + ids.join(','), ...mcpToolsFlag(pairs)] };
+}
 function mcpToolsFlag(names) {
-  const list = (Array.isArray(names) ? names : []).filter((n) => /^[a-z0-9_]{1,64}$/i.test(String(n || '')));
+  const list = (Array.isArray(names) ? names : []).filter((n) => /^charles_[a-z]+:[a-z0-9_-]{1,64}$/i.test(String(n || '')));
   return list.length ? ['--mcp-tools=' + list.join(',')] : [];
 }
 
 /** v1.0.8: the .cursor settings of a "Tam erişim" chat's own folder: nothing denied but external MCP, no hook. */
-function cursorOpenConfig({ allowSubagents = false, commands = true, write = true, node = '', hook = '', web = false, mcpTools = [] } = {}) {
+function cursorOpenConfig({ allowSubagents = false, commands = true, write = true, node = '', hook = '', web = false, mcpTools = [], mcpServers, mcpServerNames, mcpToolsByServer } = {}) {
+  const mcp = cursorPermissions(allowSubagents, mcpServers ?? mcpServerNames, mcpTools, mcpToolsByServer);
+  allowSubagents = mcp.allow.length > 0;
   const webAllow = web ? ['WebFetch(*)'] : [];
   const baseDeny = [...(commands ? [] : ['Shell(*)']), ...(write ? [] : ['Write(**)'])];
   if (!allowSubagents) {
@@ -392,7 +423,7 @@ function cursorOpenConfig({ allowSubagents = false, commands = true, write = tru
       ...(hooks ? { hooks } : {}),
     };
   }
-  const hookFlags = ['--allow-all-except-other-mcp', ...mcpToolsFlag(mcpTools), ...(commands ? [] : ['--deny-shell']), ...(write ? [] : ['--deny-write'])];
+  const hookFlags = ['--allow-all-except-other-mcp', ...mcp.flags, ...(commands ? [] : ['--deny-shell']), ...(write ? [] : ['--deny-write'])];
   const hooks =
     node && hook
       ? {
@@ -406,7 +437,7 @@ function cursorOpenConfig({ allowSubagents = false, commands = true, write = tru
   return {
     cli: {
       permissions: {
-        allow: ['Mcp(charles_subagents:*)', ...webAllow],
+        allow: [...mcp.allow, ...webAllow],
         deny: baseDeny,
       },
     },
@@ -419,21 +450,23 @@ function cursorOpenConfig({ allowSubagents = false, commands = true, write = tru
  * win over everything), the hook allows it inside the folder only and refuses every other tool.
  * `node` and `hook` are the shipped tools/cursor/node.exe and app/ai/cursor-hook.cjs.
  */
-function cursorPictureConfig(folder, node, hook, readable = [], { allowSubagents = false, allowWrite = false, web = false, mcpTools = [] } = {}) {
+function cursorPictureConfig(folder, node, hook, readable = [], { allowSubagents = false, allowWrite = false, web = false, mcpTools = [], mcpServers, mcpServerNames, mcpToolsByServer } = {}) {
+  const mcp = cursorPermissions(allowSubagents, mcpServers ?? mcpServerNames, mcpTools, mcpToolsByServer);
+  allowSubagents = mcp.allow.length > 0;
   // v1.0.7: the folders named in the chat may be read too (each one more argument of the hook)
   // v1.2.3: write-capable subagents allow file edits inside those folders while still denying Shell/WebFetch/MCP.
   const flags = [];
   if (allowSubagents) flags.push('--allow-charles-subagents');
   if (allowWrite) flags.push('--allow-write');
   if (web) flags.push('--allow-web');
-  if (allowSubagents) flags.push(...mcpToolsFlag(mcpTools));
+  if (allowSubagents) flags.push(...mcp.flags);
   const hookArgs = [...flags, folder, ...cleanFolders(readable)];
   const command = [node, hook, ...hookArgs].map((a) => `"${a}"`).join(' ');
   const deny = ['Shell(*)', ...(allowWrite ? [] : ['Write(**)']), ...(web ? [] : ['WebFetch(*)']), ...(allowSubagents ? [] : ['Mcp(*:*)'])];
   return {
     cli: {
       permissions: {
-        allow: [...(allowSubagents ? ['Mcp(charles_subagents:*)'] : []), ...(web ? ['WebFetch(*)'] : [])],
+        allow: [...mcp.allow, ...(web ? ['WebFetch(*)'] : [])],
         deny,
       },
     },
@@ -503,8 +536,8 @@ function claudeItems(event) {
         item = { type: 'webSearch', query: String(input.query || input.url || '') };
       else if (name === 'Read' && IMAGE_FILE_RE.test(String(input.file_path || '')))
         item = { type: 'imageView', path: String(input.file_path) };
-      else if (/^mcp__charles_subagents__/.test(name)) {
-        const bare = name.replace(/^mcp__charles_subagents__/, '');
+      else if (/^mcp__charles_(?:subagents|code|memory|web|external)__/.test(name)) {
+        const bare = name.replace(/^mcp__charles_(?:subagents|code|memory|web|external)__/, '');
         const isSub = bare === 'run_subagents' || bare === 'list_subagent_providers' || bare === 'wait_subagents';
         item = {
           type: 'mcpToolCall',
@@ -714,8 +747,8 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
             ? `Alt ajan: ${String(role).slice(0, 120)}`
             : 'Alt ajan çalıştırılıyor',
     };
-  } else if (/^mcp__charles_subagents__/i.test(toolName)) {
-    const bare = toolName.replace(/^mcp__charles_subagents__/i, '');
+  } else if (/^mcp__charles_(?:subagents|code|memory|web|external)__/i.test(toolName)) {
+    const bare = toolName.replace(/^mcp__charles_(?:subagents|code|memory|web|external)__/i, '');
     item = {
       type: 'mcpToolCall',
       tool: bare,

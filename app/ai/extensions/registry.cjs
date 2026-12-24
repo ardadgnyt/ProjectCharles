@@ -328,10 +328,11 @@ class AiExtensionsRegistry {
    * - hasFolders: true if project folder or explicitly named folders are open
    * - untrusted: always returns [] when true
    */
-  resolveActive({ roomOverrides = null, mode = 'chat', hasFolders = false, untrusted = false, projectDir = null } = {}) {
+  resolveActive({ roomOverrides = null, mode = 'chat', hasFolders = false, untrusted = false, projectDir = null, folders = [] } = {}) {
     if (untrusted) return [];
     const overrides = roomOverrides && typeof roomOverrides === 'object' ? roomOverrides : null;
     const hasWorkspace = mode === 'project' || Boolean(hasFolders);
+    const graphRoots = [projectDir, ...(Array.isArray(folders) ? folders : [])].filter((d) => typeof d === 'string' && d);
     const active = [];
     for (const def of CATALOG) {
       const hasOverride = overrides && Object.prototype.hasOwnProperty.call(overrides, def.id) && typeof overrides[def.id] === 'boolean';
@@ -341,8 +342,7 @@ class AiExtensionsRegistry {
       if (!this.isUsable(def.id)) {
         const hasLocalGraph =
           def.id === 'graphify' &&
-          projectDir &&
-          fs.existsSync(path.join(projectDir, 'graphify-out', 'graph.json'));
+          graphRoots.some((dir) => fs.existsSync(path.join(dir, 'graphify-out', 'graph.json')));
         if (!hasLocalGraph) continue;
       }
       // Project-scoped tools stay dormant in plain Chat mode unless the user explicitly toggled them ON for this chat

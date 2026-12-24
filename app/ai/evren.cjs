@@ -302,7 +302,7 @@ class Evren {
    * v0.9.25: `images` are [{ mime, data }] (base64) and go as image_url parts. A model the listing
    * says cannot see pictures hands a message with pictures to "auto", which can.
    */
-  async chat({ model, prompt, signal, onDelta, maxTokens = 8192, thinking = false, effort = '', images = null }) {
+  async chat({ model, prompt, signal, onDelta, maxTokens = 8192, thinking = undefined, effort = '', images = null }) {
     const ready = this.prepare({ model, prompt, effort, images });
     let res;
     try {
@@ -349,16 +349,18 @@ class Evren {
   }
 
   /** The request body for prepare()'s result and a list of messages. */
-  body(ready, messages, { maxTokens = 8192, thinking = false, tools = null } = {}) {
+  body(ready, messages, { maxTokens = 8192, thinking = undefined, tools = null } = {}) {
     const { model, asked, level } = ready;
+    const disableThinking = thinking === false;
+    const wantThinking = !disableThinking && (thinking === true || !!level);
     return {
       model,
       messages,
       stream: true,
       // a chosen level means the model should reason; reasoning needs room for the answer too
-      thinking: thinking || !!level,
-      max_tokens: Math.max(2048, (maxTokens | 0 || 8192) * (level ? 2 : 1)),
-      ...(level && model === asked ? { reasoning_effort: level } : {}),
+      thinking: wantThinking,
+      max_tokens: Math.max(2048, (maxTokens | 0 || 8192) * (level && !disableThinking ? 2 : 1)),
+      ...(!disableThinking && level && model === asked ? { reasoning_effort: level } : {}),
       ...(Array.isArray(tools) && tools.length ? { tools, tool_choice: 'auto' } : {}),
     };
   }
@@ -369,13 +371,13 @@ class Evren {
    * the `tools` field answers 400 / 422: that error carries `toolsRefused`, and the caller answers
    * without tools instead.
    */
-  async chatTurn(ready, messages, { tools = null, signal, onDelta, maxTokens = 8192 } = {}) {
+  async chatTurn(ready, messages, { tools = null, signal, onDelta, maxTokens = 8192, thinking = undefined } = {}) {
     let res;
     try {
       res = await this.fetch(this.base + '/v1/chat/completions', {
         method: 'POST',
         headers: this.headers(),
-        body: JSON.stringify(this.body(ready, messages, { maxTokens, tools })),
+        body: JSON.stringify(this.body(ready, messages, { maxTokens, thinking, tools })),
         signal,
       });
     } catch (e) {
@@ -496,21 +498,47 @@ async function readSse(res, onDelta, turn = null, { fail = (json) => evrenError(
     const choice = event?.choices?.[0];
     const delta = choice?.delta;
     if (turn) {
-      const calls = [...(Array.isArray(delta?.tool_calls) ? delta.tool_calls : []), ...(Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : [])];
-      for (const [n, tc] of calls.entries()) {
+      const deltaCalls = Array.isArray(delta?.tool_calls) ? delta.tool_calls : [];
+      for (const [n, tc] of deltaCalls.entries()) {
         const i = Number.isInteger(tc?.index) ? tc.index : n;
-        const slot = (turn.toolCalls[i] ||= { id: '', name: '', arguments: '' });
+        const slot = (turn.toolCalls[i] ||= { id: '', name: '', arguments: '', fromDelta: true });
         if (typeof tc?.id === 'string' && tc.id) slot.id = tc.id;
-        if (typeof tc?.function?.name === 'string' && tc.function.name && !slot.name) slot.name = tc.function.name;
+        if (typeof tc?.function?.name === 'string' && tc.function.name) {
+          if (!slot.name) slot.name = tc.function.name;
+          else if (tc.function.name !== slot.name && !slot.name.endsWith(tc.function.name)) slot.name += tc.function.name;
+        }
         const args = tc?.function?.arguments;
         if (typeof args === 'string') slot.arguments += args;
         else if (args && typeof args === 'object') slot.arguments = JSON.stringify(args);
       }
+      // v1.2.6: final message tool_calls must not duplicate arguments already streamed via delta.tool_calls
+      const msgCalls = Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : [];
+      for (const [n, tc] of msgCalls.entries()) {
+        const i = Number.isInteger(tc?.index) ? tc.index : n;
+        const existing = turn.toolCalls[i];
+        const slot = (turn.toolCalls[i] ||= { id: '', name: '', arguments: '', fromDelta: false });
+        if (typeof tc?.id === 'string' && tc.id && !slot.id) slot.id = tc.id;
+        if (typeof tc?.function?.name === 'string' && tc.function.name && !slot.name) slot.name = tc.function.name;
+        const args = tc?.function?.arguments;
+        if (!existing?.fromDelta || !slot.arguments) {
+          if (typeof args === 'string') slot.arguments = args;
+          else if (args && typeof args === 'object') slot.arguments = JSON.stringify(args);
+        }
+      }
       const thought = delta?.reasoning_content ?? delta?.reasoning;
       if (typeof thought === 'string') turn.reasoning += thought;
+      else if (!turn.reasoning) {
+        const msgThought = choice?.message?.reasoning_content ?? choice?.message?.reasoning;
+        if (typeof msgThought === 'string') turn.reasoning = msgThought;
+      }
       if (typeof choice?.finish_reason === 'string') turn.finish = choice.finish_reason;
     }
-    const piece = typeof delta?.content === 'string' ? delta.content : '';
+    const piece =
+      typeof delta?.content === 'string' && delta.content
+        ? delta.content
+        : !answer && typeof choice?.message?.content === 'string'
+          ? choice.message.content
+          : '';
     if (piece) {
       answer += piece;
       if (onDelta) onDelta(piece);
@@ -533,8 +561,10 @@ async function readSse(res, onDelta, turn = null, { fail = (json) => evrenError(
   } else {
     for await (const chunk of body) if (take(chunk) === false) break;
   }
+  const tail = decoder.decode();
+  if (tail) buffer += tail;
   if (buffer.trim()) emit(buffer);
-  if (turn) turn.toolCalls = turn.toolCalls.filter((c) => c && c.name);
+  if (turn) turn.toolCalls = turn.toolCalls.filter((c) => c && c.name).map(({ id, name, arguments: a }) => ({ id, name, arguments: a }));
   return answer;
 }
 

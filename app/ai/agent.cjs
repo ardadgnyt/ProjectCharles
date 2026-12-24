@@ -82,6 +82,9 @@ class Agent extends EventEmitter {
         this.rpc.on('closed', (reason) => {
           this.ready = false;
           this.busy = false;
+          this.dynamicAbort?.abort();
+          this.dynamicAbort = null;
+          this.subagentTools = null;
           this.threadId = null;
           this.turnId = null;
           this.requests.clear();
@@ -253,7 +256,10 @@ class Agent extends EventEmitter {
       signal?.throwIfAborted();
       const wantsSubagentTools = Boolean(subagentTools?.specs?.length && typeof subagentTools?.execute === 'function');
       const wantsHasSubagents = wantsSubagentTools && subagentTools?.includeSubagents !== false;
-      const nextToolSig = String(subagentTools?.signature || '');
+      const nextToolSig = subagentTools ? require('./mcp/contracts.cjs').schemaHash({
+        signature: subagentTools.signature, specs: subagentTools.specs, permissionsVersion: subagentTools.permissionsVersion,
+        includeSubagents: wantsHasSubagents, review: subagentTools.review,
+      }) : '';
       if (
         !this.threadId ||
         this.cwd !== cwd ||
@@ -327,6 +333,9 @@ class Agent extends EventEmitter {
       return { threadId: this.threadId, turnId: r.turn.id };
     } catch (e) {
       this.busy = false;
+      this.dynamicAbort?.abort();
+      this.dynamicAbort = null;
+      this.subagentTools = null;
       throw e;
     }
   }
@@ -479,7 +488,10 @@ class Agent extends EventEmitter {
       return;
     }
     if (msg.method === 'item/tool/call') {
-      if (!this.subagentTools || typeof this.subagentTools.execute !== 'function') {
+      if (!this.busy || !this.subagentTools || typeof this.subagentTools.execute !== 'function' ||
+          (msg.params?.threadId && msg.params.threadId !== this.threadId) ||
+          (msg.params?.turnId && this.turnId && msg.params.turnId !== this.turnId) ||
+          !this.subagentTools.specs?.some(s => s.name === msg.params?.tool)) {
         this.rpc.send({
           id: msg.id,
           result: { contentItems: [{ type: 'inputText', text: 'Alt ajan aracı bu turda etkin değil.' }], success: false },
@@ -496,16 +508,17 @@ class Agent extends EventEmitter {
             ? 'Alt ajan sonuçları bekleniyor'
             : toolName === 'list_subagent_providers'
               ? 'Bağlı alt ajanlar kontrol ediliyor'
-              : require('./extensions/tool-hub.cjs').activityLabel(toolName, msg.params?.arguments || {});
+              : (this.subagentTools.activityLabel || require('./extensions/tool-hub.cjs').activityLabel)(toolName, msg.params?.arguments || {});
       this.publish('agent', {
         method: 'item/started',
         params: { item: { id: `dyn-${callId}`, type: 'mcpToolCall', tool: isSub ? 'subagents' : toolName, status: 'inProgress', command: label } },
       });
       const rpcRef = this.rpc;
       const signal = this.dynamicAbort?.signal || null;
-      void Promise.resolve(this.subagentTools.execute(toolName, msg.params?.arguments || {}, signal))
+      const tools = this.subagentTools;
+      void Promise.resolve().then(() => tools.execute(toolName, msg.params?.arguments ?? {}, signal))
         .then((res) => {
-          const ok = Boolean(res?.ok);
+          const ok = Boolean(res?.ok && !res.isError && !res.errorCode && !res.uncertainOutcome);
           const text = String(res?.text || (ok ? 'Tamamlandı.' : 'Alt ajan aracı başarısız oldu.'));
           this.publish('agent', {
             method: 'item/completed',

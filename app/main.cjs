@@ -249,6 +249,10 @@ let extrasAttachment = null,
   dictation = null;
 let mailBubble = null,
   subagents = null,
+  mcpStore = null,
+  mcpManager = null,
+  mcpPermissions = null,
+  mcpMetrics = null,
   mailAlerts = null,
   proposals = null,
   bubbleTimer = null;
@@ -2144,6 +2148,167 @@ else {
       subagents.on('preview', (v) => {
         if (win && !win.isDestroyed()) win.webContents.send('subagent-preview', v);
       });
+      subagents.on('agent-event', (ev) => {
+        if (win && !win.isDestroyed()) win.webContents.send('subagents-event', ev);
+      });
+      // v1.2.6: Unified MCP server store, external stdio/HTTP client manager, central permissions & local metrics
+      const { McpServerStore } = require('./ai/mcp/store.cjs');
+      const { ToolPermissionManager } = require('./ai/mcp/permissions.cjs');
+      const { ToolMetricsStore } = require('./ai/mcp/metrics.cjs');
+      const { ExternalMcpManager, previewStdioCommand } = require('./ai/mcp/external-client.cjs');
+      const {
+        INTERNAL_SERVER_META,
+        INTERNAL_SERVERS,
+        PROVIDER_CAPABILITIES,
+        EXTENSION_TO_SERVICE,
+        inferSideEffectClass,
+      } = require('./ai/mcp/contracts.cjs');
+      const mcpContracts = require('./ai/mcp/contracts.cjs');
+      const { SUBAGENT_TOOL_SPECS } = require('./ai/subagent-tool.cjs');
+      const { WEB_TOOLS } = require('./ai/web-tools.cjs');
+      mcpStore = new McpServerStore(app.getPath('userData'), safeStorage);
+      mcpManager = new ExternalMcpManager({ store: mcpStore });
+      mcpPermissions = new ToolPermissionManager(app.getPath('userData'), {
+        onApprovalRequest: (card) => {
+          if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return false;
+          win.webContents.send('mcp-approval', {
+            ...card,
+            providerLabel: PROVIDER_CAPABILITIES[card.provider]?.label || card.provider,
+            targetSummary: card.target || '',
+            argsSummary: card.argsSummary || card.summary || '',
+          });
+          return true;
+        },
+        onApprovalSettled: (ev) => {
+          if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+            win.webContents.send('mcp-approval-resolved', ev);
+          }
+        },
+        currentTool: (serverId, toolName) => mcpManager?.describeTool?.(serverId, toolName),
+      });
+      mcpMetrics = new ToolMetricsStore(app.getPath('userData'), { enabled: mcpStore.metricsEnabled });
+      const activeProjectKey = (room = agent?.current) =>
+        room?.mode === 'project' && room?.cwd
+          ? path.resolve(String(room.cwd)).toLowerCase()
+          : 'chat:' + String(room?.id || 'default');
+      const supportedExternalProviders = Object.values(PROVIDER_CAPABILITIES)
+        .filter((p) => p.supportsExternalMcp)
+        .map((p) => p.label);
+      const buildMcpState = () => {
+        const room = agent?.current || null;
+        const chatId = String(room?.id || '');
+        const projectKey = activeProjectKey(room);
+        const snapExt = aiExtRegistry.snapshot(room?.aiExtensions || null);
+        const byService = new Map(
+          INTERNAL_SERVER_META.filter((m) => m.id !== INTERNAL_SERVERS.EXTERNAL).map((m) => [
+            m.id,
+            { ...m, status: 'connected', toolCount: 0, tools: [] },
+          ]),
+        );
+        const subEntry = byService.get(INTERNAL_SERVERS.SUBAGENTS);
+        if (subEntry) {
+          for (const s of SUBAGENT_TOOL_SPECS) {
+            subEntry.tools.push({
+              id: mcpContracts.canonicalToolId(INTERNAL_SERVERS.SUBAGENTS, s.name),
+              serverId: INTERNAL_SERVERS.SUBAGENTS,
+              originalName: s.name,
+              alias: s.name,
+              description: s.description,
+              sideEffectClass: 'read',
+              enabled: true,
+              permission: mcpPermissions.getLevel({ projectKey, chatId, serverId: INTERNAL_SERVERS.SUBAGENTS, toolName: s.name }),
+              providers: supportedExternalProviders,
+            });
+          }
+        }
+        const webEntry = byService.get(INTERNAL_SERVERS.WEB);
+        if (webEntry) {
+          for (const w of WEB_TOOLS) {
+            const fn = w.function;
+            webEntry.tools.push({
+              id: mcpContracts.canonicalToolId(INTERNAL_SERVERS.WEB, fn.name),
+              serverId: INTERNAL_SERVERS.WEB,
+              originalName: fn.name,
+              alias: fn.name,
+              description: fn.description,
+              sideEffectClass: 'network',
+              enabled: personal?.data?.internet === true,
+              permission: mcpPermissions.getLevel({ projectKey, chatId, serverId: INTERNAL_SERVERS.WEB, toolName: fn.name }),
+              providers: supportedExternalProviders,
+            });
+          }
+        }
+        for (const item of snapExt.items || []) {
+          const sid = EXTENSION_TO_SERVICE[item.id] || INTERNAL_SERVERS.CODE;
+          const entry = byService.get(sid);
+          if (!entry || !Array.isArray(item.tools)) continue;
+          for (const tName of item.tools) {
+            entry.tools.push({
+              id: mcpContracts.canonicalToolId(sid, tName),
+              serverId: sid,
+              originalName: tName,
+              alias: tName,
+              description: item.description,
+              sideEffectClass: inferSideEffectClass({ name: tName, description: item.description }, { isExternal: false }),
+              enabled: Boolean(item.enabled && item.usable),
+              permission: mcpPermissions.getLevel({ projectKey, chatId, serverId: sid, toolName: tName }),
+              providers: supportedExternalProviders,
+            });
+          }
+        }
+        for (const entry of byService.values()) entry.toolCount = entry.tools.length;
+        const runtimeById = new Map((mcpManager.snapshot() || []).map((r) => [r.serverId, r]));
+        const externalServers = mcpStore.list().map((srv) => {
+          const rt = runtimeById.get(srv.id) || {};
+          const disabledSet = new Set(srv.disabledTools || []);
+          const tools = (srv.toolsCache || []).map((tool) => ({
+            id: mcpContracts.canonicalToolId(srv.id, tool.name),
+            serverId: srv.id,
+            originalName: tool.name,
+            alias: tool.name,
+            description: tool.description || '',
+            sideEffectClass: inferSideEffectClass(tool, { isExternal: true }),
+            enabled: !disabledSet.has(tool.name),
+            permission: mcpPermissions.getLevel({
+              projectKey,
+              chatId,
+              serverId: srv.id,
+              toolName: tool.name,
+              serverFingerprint: rt.serverFingerprint || srv.fingerprint || '',
+              schemaHash: tool.schemaHash || '',
+            }),
+            providers: supportedExternalProviders,
+          }));
+          return {
+            ...srv,
+            status: rt.status || (srv.enabled ? 'idle' : 'disabled'),
+            lastError: rt.error || srv.lastError || '',
+            lastErrorCode: rt.errorCode || srv.lastErrorCode || '',
+            actionHint: rt.actionHint || (srv.lastErrorCode ? mcpContracts.defaultActionHint(srv.lastErrorCode) : ''),
+            toolCount: tools.length,
+            tools,
+          };
+        });
+        return {
+          selectionMode: mcpStore.selectionMode,
+          metricsEnabled: mcpStore.metricsEnabled,
+          safeStorageAvailable: Boolean(safeStorage?.isEncryptionAvailable?.()),
+          providers: Object.values(PROVIDER_CAPABILITIES),
+          internalServers: [...byService.values()],
+          externalServers,
+          currentProjectKey: projectKey,
+          isTemporaryChat: Boolean(room?.temporary),
+          warnings: [...(mcpStore.warnings || []), ...(mcpPermissions.warnings || [])],
+        };
+      };
+      const emitMcpChanged = () => {
+        if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+        try {
+          win.webContents.send('mcp-changed', buildMcpState());
+        } catch {}
+      };
+      mcpStore.on('change', emitMcpChanged);
+      mcpManager.on('status', emitMcpChanged);
       plugins = new (require('./plugins/plugins.cjs').Plugins)(
         app.getPath('userData'),
         safeStorage,
@@ -3465,8 +3630,18 @@ else {
         return agent.select(id);
       });
       safeHandler('session-close', () => {
+        const closingId = String(agent.active || '');
         voiceAssistant?.stop('Sohbet kapatıldı.');
-        return agent.close();
+        const result = agent.close();
+        if (closingId) {
+          try {
+            mcpPermissions?.clearSession?.(closingId);
+          } catch {}
+          try {
+            void mcpManager?.releaseScope?.(closingId);
+          } catch {}
+        }
+        return result;
       });
       safeHandler('open-project', async () => {
         const dir = agent.current.cwd;
@@ -4963,6 +5138,19 @@ else {
           projectDir: mode === 'project' ? projectDir : null,
           folders,
         });
+        const modelStr = String(args.model || '');
+        const resolvedProvider = /^(claude|gemini|cursor|copilot|evren|local|abacus):/i.test(modelStr)
+          ? modelStr.split(':')[0].toLowerCase()
+          : 'gpt';
+        const turnProjectKey = activeProjectKey(room);
+        if (subagentCtx) {
+          subagentCtx.permissionManager = mcpPermissions;
+          subagentCtx.metrics = mcpMetrics;
+          subagentCtx.projectKey = turnProjectKey;
+          subagentCtx.chatId = String(turnRoom);
+          subagentCtx.temporary = Boolean(room?.temporary);
+          subagentCtx.provider = resolvedProvider;
+        }
         const aiExt = await aiExtToolHub.prepareTurn({
           registry: aiExtRegistry,
           installer: aiExtInstaller,
@@ -4976,8 +5164,22 @@ else {
           folders,
           reach,
           untrusted: Boolean(untrusted || args.task),
+          prompt: args.prompt || '',
+          provider: resolvedProvider,
+          selectionMode: mcpStore?.selectionMode || 'auto',
+          externalManager: mcpManager,
+          permissionManager: mcpPermissions,
+          metrics: mcpMetrics,
+          chatId: String(turnRoom),
+          turnId: `${turnRoom}:${Date.now()}`,
+          projectKey: turnProjectKey,
+          includeWebTools: Boolean(personal?.data?.internet) && ['gemini', 'evren', 'local'].includes(resolvedProvider),
+          webToolsMode: resolvedProvider === 'gemini' ? 'page' : 'all',
+          agentRole: 'Ana Ajan',
+          depth: 0,
         });
-        const baseSubSpecs = subagentCtx ? codexDynamicTools() : [];
+        const { isSubagentToolAllowed } = require('./ai/subagent-tool.cjs');
+        const baseSubSpecs = subagentCtx ? codexDynamicTools().filter((s) => isSubagentToolAllowed(s.name, subagentCtx)) : [];
         const extCodexSpecs = aiExt?.codexDynamicTools ? aiExt.codexDynamicTools() : [];
         const combinedSpecs = [...baseSubSpecs, ...extCodexSpecs];
         const hasExtInstructions = Boolean(aiExt?.instructions);
@@ -4988,10 +5190,13 @@ else {
                 includeSubagents: Boolean(subagentCtx),
                 specs: combinedSpecs,
                 extraInstructions: aiExt?.instructions || '',
+                activityLabel: aiExt?.activityLabel,
                 signature:
                   combinedSpecs.map((s) => s.name).join(',') +
                   '|' +
                   (aiExt?.activeIds || []).join(',') +
+                  '|' +
+                  (aiExt?.signature || '') +
                   '|' +
                   // v1.2.4: without the code map and the project notes: they change with every edited file, and
                   // a new signature starts a new GPT thread that reads the whole chat again
@@ -5090,6 +5295,102 @@ else {
         emitAiExtChanged(roomId || agent.active);
         return { roomId: roomId || agent.active || null, ...aiExtRegistry.snapshot(overrides) };
       });
+      // v1.2.6: MCP Servers, dynamic tool selection, per-tool permissions, approvals & local metrics IPC
+      safeHandler('mcp-state', () => buildMcpState());
+      safeHandler('mcp-set-selection-mode', (mode) => {
+        mcpStore.setSelectionMode(String(mode || ''));
+        return buildMcpState();
+      });
+      safeHandler('mcp-save-server', async (input) => {
+        if (demo) throw Error('Önizleme modunda MCP sunucusu kaydedilemez.');
+        const normalized = input && typeof input === 'object' ? { ...input, authSecret: input.authSecret ?? input.token } : input;
+        const saved = mcpStore.saveServer(normalized);
+        if (saved?.id && saved.enabled) {
+          void mcpManager.refreshTools(saved.id).catch(() => {});
+        }
+        return buildMcpState();
+      });
+      safeHandler('mcp-delete-server', async (id) => {
+        if (demo) throw Error('Önizleme modunda MCP sunucusu silinemez.');
+        const sid = String(id || '').trim();
+        await mcpManager.disconnect(sid).catch(() => {});
+        mcpStore.deleteServer(sid);
+        mcpPermissions.revokeServer(sid, { forget: true });
+        return buildMcpState();
+      });
+      safeHandler('mcp-toggle-server', async ({ id, enabled } = {}) => {
+        const sid = String(id || '').trim();
+        const on = Boolean(enabled);
+        mcpStore.setServerEnabled(sid, on);
+        if (!on) await mcpManager.disconnect(sid).catch(() => {});
+        else void mcpManager.refreshTools(sid).catch(() => {});
+        return buildMcpState();
+      });
+      safeHandler('mcp-preview-command', (input) => {
+        const { config } = mcpStore.prepareTest(input && typeof input === 'object' ? { ...input, authSecret: input.authSecret ?? input.token } : input);
+        return previewStdioCommand(config);
+      });
+      safeHandler('mcp-test-server', async ({ input, testId } = {}) => {
+        if (demo) throw Error('Önizleme modunda bağlantı testi yapılamaz.');
+        const normalized = input && typeof input === 'object' ? { ...input, authSecret: input.authSecret ?? input.token } : input;
+        const { config, secrets } = mcpStore.prepareTest(normalized);
+        return mcpManager.testConnection(config, secrets, { testId: testId ? String(testId) : undefined });
+      });
+      safeHandler('mcp-cancel-test', (testId) => Boolean(mcpManager.cancelTest(String(testId || ''))));
+      safeHandler('mcp-reconnect-server', async (id) => {
+        const sid = String(id || '').trim();
+        await mcpManager.reconnect(sid).catch(() => {});
+        return buildMcpState();
+      });
+      safeHandler('mcp-refresh-tools', async (id) => {
+        const sid = String(id || '').trim();
+        await mcpManager.refreshTools(sid).catch(() => {});
+        return buildMcpState();
+      });
+      safeHandler('mcp-set-tool-enabled', ({ serverId, toolName, enabled } = {}) => {
+        const sid = String(serverId || '').trim();
+        const tName = String(toolName || '').trim();
+        mcpStore.setToolEnabled(sid, tName, Boolean(enabled));
+        return buildMcpState();
+      });
+      safeHandler('mcp-set-permission', ({ serverId, toolName, level, projectKey, global } = {}) => {
+        const room = agent?.current || null;
+        const sid = String(serverId || '').trim();
+        const tName = String(toolName || '').trim();
+        const desc = mcpManager?.describeTool?.(sid, tName);
+        mcpPermissions.setLevel({
+          projectKey: String(projectKey || activeProjectKey(room)),
+          chatId: String(room?.id || ''),
+          serverId: sid,
+          toolName: tName,
+          level: String(level || ''),
+          // Settings → MCP Servers: one choice for every project (not only the open one)
+          global: global === true,
+          temporary: global === true ? false : Boolean(room?.temporary),
+          serverFingerprint: desc?.serverFingerprint || '',
+          schemaHash: desc?.schemaHash || '',
+        });
+        emitMcpChanged();
+        return buildMcpState();
+      });
+      safeHandler('mcp-metrics-read', () => mcpMetrics.snapshot());
+      safeHandler('mcp-metrics-toggle', (enabled) => {
+        mcpStore.setMetricsEnabled(Boolean(enabled));
+        mcpMetrics.setEnabled(mcpStore.metricsEnabled);
+        return mcpMetrics.snapshot();
+      });
+      safeHandler('mcp-metrics-clear', () => {
+        mcpMetrics.clear();
+        return mcpMetrics.snapshot();
+      });
+      safeHandler('mcp-approval-reply', ({ callId, decision } = {}) => {
+        const id = String(callId || '').trim();
+        const d = String(decision || '').trim();
+        const ok = d === 'dismiss' ? mcpPermissions.dismiss(id) : mcpPermissions.replyApproval(id, d);
+        return { ok: Boolean(ok) };
+      });
+      safeHandler('mcp-pending-approvals', () => mcpPermissions.pendingApprovals());
+      safeHandler('subagents-events', (opts = {}) => subagents?.agentEvents?.(opts) || []);
       // v0.7.1: Ayarlar → Hesap → "Tüm verileri sıfırla" / "Hesap bağlantılarını kaldır"
       safeHandler('reset-all', async (scope) => {
         if (demo) throw Error('Önizleme modunda sıfırlanmaz.');
@@ -5997,6 +6298,12 @@ else {
     } catch {}
     try {
       subagents?.shutdown();
+    } catch {}
+    try {
+      mcpMetrics?.flush?.();
+    } catch {}
+    try {
+      void mcpManager?.shutdown?.().catch(() => {});
     } catch {}
     try {
       moduleHost?.closeAll();

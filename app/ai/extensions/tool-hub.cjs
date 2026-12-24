@@ -7,9 +7,10 @@
 //   - EVREN (native OpenAI-style function calling)
 //   - Abacus AI (prompt instructions + RepoMap context)
 //
-// Automatically activates Lazy Tool Router (`charles_search_tools` + `charles_call_tool`)
-// whenever >4 extension tools are enabled, preventing MCP schema token bloat.
-const { LAZY_ROUTER_THRESHOLD } = require('./registry.cjs');
+const { ToolCatalog, validateToolInput, executeCatalogTool } = require('../mcp/catalog.cjs');
+const { ToolSelector, userPrompt, searchCatalogTools } = require('../mcp/selector.cjs');
+const { INTERNAL_SERVERS: S, schemaHash, ERROR_CODES: E, createToolError, EXTENSION_TO_SERVICE } = require('../mcp/contracts.cjs');
+const selector = new ToolSelector();
 const { buildInstructions } = require('./prompts.cjs');
 const repomap = require('./repomap.cjs');
 const { scan } = require('./scan-worker.cjs');
@@ -43,10 +44,12 @@ const LAZY_META_TOOLS = [
   {
     name: 'charles_search_tools',
     description:
-      'List Charles AI extension tools active in this session along with their exact parameter schemas. Call this first when you need a code, graph, docs, symbol, verification, or UI inspection tool.',
+      'Search allowed tools by name, server or intent. Request includeSchema for full parameter details.',
     inputSchema: {
       type: 'object',
       properties: {
+        serverId: { type: 'string' },
+        includeSchema: { type: 'boolean' },
         query: {
           type: 'string',
           description: 'Optional keyword to filter tools (e.g. "graph", "symbol", "docs", "ui", "verify", "ast", "memory", "map"). Leave empty to list all active tools.',
@@ -119,42 +122,24 @@ async function prepareTurn({
   folders = [],
   reach = null,
   untrusted = false,
-  fetcher = globalThis.fetch,
+  fetcher = globalThis.fetch, prompt = '', provider = 'gpt', selectionMode = 'auto', recentTools = [],
+  externalManager = null, permissionManager = null, metrics = null, chatId = '', turnId = '',
+  projectKey = '', includeWebTools = false, webToolsMode = 'none', caller = provider,
+  agentRole = '', depth = 0,
 } = {}) {
-  if (!registry || untrusted) {
-    return {
-      activeIds: [],
-      lazyRouter: false,
-      specs: [],
-      exposedSpecs: [],
-      instructions: '',
-      compactorActive: false,
-      execute: async () => ({ ok: false, text: 'AI eklentileri bu turda etkin değil.' }),
-    };
-  }
-
+  prompt = untrusted ? '' : userPrompt(prompt);
   const hasFolders = Boolean(projectDir || folders?.length || reach?.dirs?.length);
-  const activeIds = registry.resolveActive({
+  const effectiveDir = projectDir || (Array.isArray(folders) && folders.find((d) => typeof d === 'string' && d)) || null;
+  const activeIds = !registry || untrusted ? [] : registry.resolveActive({
     roomOverrides,
     mode,
     hasFolders,
     untrusted: false,
-    projectDir,
+    projectDir: effectiveDir,
+    folders,
   }).filter((id) => !(temporary && id === 'project_memory'));
 
-  if (!activeIds.length) {
-    return {
-      activeIds: [],
-      lazyRouter: false,
-      specs: [],
-      exposedSpecs: [],
-      instructions: '',
-      compactorActive: false,
-      execute: async () => ({ ok: false, text: 'Etkin AI eklentisi yok.' }),
-    };
-  }
-
-  const allSpecs = [];
+  const catalog = new ToolCatalog();
   const toolOwner = new Map();
   const activeSet = new Set(activeIds);
 
@@ -165,20 +150,52 @@ async function prepareTurn({
     for (const spec of specs) {
       if (!spec?.name || toolOwner.has(spec.name)) continue;
       toolOwner.set(spec.name, extId);
-      allSpecs.push(spec);
+      catalog.register({ ...spec, builtin: true, extensionId: extId,
+        sideEffectClass: /^(write_design_doc|project_notes_write|build_knowledge_graph)$/.test(spec.name) ? 'write' :
+          extId === 'context7' ? 'network' : undefined,
+        execute: (args, { signal }) => runDirect(spec.name, args, signal) });
     }
   }
 
-  const lazyRouter = allSpecs.length > LAZY_ROUTER_THRESHOLD;
-  const exposedSpecs = lazyRouter ? LAZY_META_TOOLS : allSpecs;
+  if (!untrusted && includeWebTools) {
+    const { WEB_TOOLS, PAGE_MCP_TOOL, runWebTool } = require('../web-tools.cjs');
+    const web = webToolsMode === 'page' ? [PAGE_MCP_TOOL] : WEB_TOOLS.map(t => t.function);
+    for (const spec of web) catalog.register({ ...spec, builtin: true, serviceGroup: S.WEB, sideEffectClass: 'network',
+      execute: (args, opts) => runWebTool(spec.name, args, opts) });
+  }
+  const externalVersion = untrusted ? null : externalManager?.getVersion?.();
+  if (!untrusted) for (const tool of externalManager?.getCatalogTools?.({ scopeKey: chatId }) || []) {
+    if (Object.values(S).includes(tool.serverId) || !tool.serverId || !tool.originalName) continue;
+    catalog.register({ ...tool, builtin: false, execute: (args, opts) => tool.execute(args, opts) });
+  }
+  const permissionsVersion = permissionManager?.getVersion?.();
+  const selection = selector.select({ catalog, prompt: untrusted ? '' : prompt, provider, selectionMode, recentTools,
+    projectDir, projectKey, chatId, permissionManager, permissionsVersion, metaTools: LAZY_META_TOOLS,
+    catalogVersion: [catalog.getVersion(), externalVersion] });
+  const specFor = ({ alias: name, description, inputSchema }) => ({ name, description, inputSchema });
+  const allSpecs = selection.permitted.map(specFor);
+  const directSpecs = selection.direct.map(specFor);
+  const searchableSpecs = selection.searchable.map(specFor);
+  const lazyRouter = searchableSpecs.length > 0;
+  const exposedSpecs = lazyRouter ? [...directSpecs, ...LAZY_META_TOOLS] : directSpecs;
+  const permitted = new Map(selection.permitted.map(r => [r.alias, r]));
+  const permittedIds = new Set(selection.permitted.map(r => r.id));
+  const direct = new Set(selection.direct.map(r => r.alias));
+  const signature = schemaHash({ projectKey, permissionsVersion, externalVersion, exposedSpecs,
+    allowed: selection.permitted.map(r => [r.id, r.alias, r.schemaHash, r.serverFingerprint]) });
+  const promptIds = activeIds.filter(id => !ENGINES[id] || selection.permitted.some(r => r.extensionId === id));
+  const disabled = untrusted || selection.chatOnly ? [] : Object.keys(EXTENSION_TO_SERVICE)
+    .filter(id => !activeSet.has(id) && new RegExp('\\b' + id.replaceAll('_','[ _-]?') + '\\b', 'i').test(prompt)
+      && !/kullanma|hariç|don't use|do not use/i.test(prompt));
 
   // Optional auto-injected compact RepoMap for zero-turn codebase orientation
   let repoMapBlock = '';
-  if (activeSet.has('repomap') && projectDir && registry.getConfig('repomap').autoInject !== false) {
+  if ((permitted.has('get_repo_map') || (provider === 'abacus' && !permissionManager && activeSet.has('repomap') && !selection.chatOnly)) &&
+      effectiveDir && registry.getConfig('repomap').autoInject !== false) {
     try {
       const cfg = registry.getConfig('repomap');
       const { text: mapText } = await scan('get_repo_map', { maxChars: cfg.maxChars || 4000 }, {
-        projectDir, folders, reach, access,
+        projectDir: effectiveDir, folders, reach, access,
       });
       if (mapText) {
         repoMapBlock =
@@ -191,23 +208,49 @@ async function prepareTurn({
 
   // Optional auto-summary of project_memory decisions so the model remembers across chats
   let memoryHint = '';
-  if (activeSet.has('project_memory') && projectDir && dataDir) {
+  if (permitted.has('project_notes_read') && effectiveDir && dataDir) {
     try {
-      const brief = projectMemory.compactSummary(dataDir, projectDir);
+      const brief = projectMemory.compactSummary(dataDir, effectiveDir);
       if (brief) memoryHint = brief + '\n';
     } catch {}
   }
 
-  const instructionsWith = (blocks) => (activeSet.has('cli_anything') ? ENGINES.cli_anything.instructions(false, reach?.commands) : '') + buildInstructions({
-    activeIds: activeIds.filter((id) => id !== 'verify_gate' || toolOwner.has('verify_project')),
+  // v1.2.6: an enabled Graphify builds and refreshes the project graph by itself (in the background)
+  let graphHint = '';
+  const graphDir = projectDir || (effectiveDir && graphify.isProjectDir(effectiveDir) ? effectiveDir : '');
+  if (graphDir && !(Number(depth) > 0) && (permitted.has('query_knowledge_graph') || permitted.has('graph_impact_analysis'))) {
+    try {
+      const buildRec = permitted.get('build_knowledge_graph');
+      const level = buildRec && permissionManager?.getLevel?.({
+        projectKey, chatId, serverId: buildRec.serverId, toolName: 'build_knowledge_graph',
+      });
+      const mayBuild = Boolean(buildRec) && registry.getConfig('graphify')?.autoBuild !== false &&
+        (!permissionManager || ['session', 'project', 'always'].includes(level));
+      const bin = mayBuild ? installer?.binaryPath?.('graphify') || '' : '';
+      const state = graphify.ensureGraph(graphDir, bin);
+      const errDetail = state === 'failed' ? graphify.lastError(graphDir) : '';
+      graphHint = {
+        building: 'Graphify bilgi grafiği bu projede arka planda ilk kez oluşturuluyor; hazır olana kadar kod haritası ve sembol araçlarını kullan.',
+        refreshing: 'Graphify grafiği arka planda güncelleniyor; mevcut graphify-out/graph.json sorgulanabilir.',
+        ready: 'Graphify bilgi grafiği hazır (graphify-out/graph.json).',
+        failed: 'Graphify grafiği otomatik oluşturulamadı' + (errDetail ? ` (${errDetail})` : '') + '; gerekirse build_knowledge_graph ile yeniden dene ve hatayı kullanıcıya bildir.',
+        missing: buildRec
+          ? 'Bu projede henüz graphify-out/graph.json yok; kod tabanını anlaman gereken ilk işte build_knowledge_graph çalıştır.'
+          : 'Bu projede henüz graphify-out/graph.json yok; grafiği oluşturmak yazma izni ister.',
+      }[state] || '';
+    } catch {}
+  }
+
+  const instructionsWith = (blocks) => (permitted.has('cli_anything') ? ENGINES.cli_anything.instructions(false, reach?.commands) : '') + buildInstructions({
+    activeIds: promptIds, disabled,
     registry,
     lazyRouter,
-    toolNames: allSpecs.map((s) => s.name),
+    toolNames: directSpecs.map(s => s.name), searchableNames: searchableSpecs.map(s => s.name),
     ...blocks,
   });
-  const instructions = instructionsWith({ repoMapBlock, memoryHint });
+  const instructions = instructionsWith({ repoMapBlock, memoryHint, graphHint });
   // v1.2.4: the same text without the parts that change whenever a project file does (main.cjs compares it)
-  const stableInstructions = instructionsWith({ repoMapBlock: '', memoryHint: '' });
+  const stableInstructions = instructionsWith({ repoMapBlock: '', memoryHint: '', graphHint: '' });
 
   const turnCtx = {
     registry,
@@ -242,63 +285,62 @@ async function prepareTurn({
     }
   }
 
-  async function execute(name, rawArgs, signal) {
-    const toolName = String(name || '').trim();
-    let args = {};
-    try {
-      args = typeof rawArgs === 'string' ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs || {};
-    } catch {
-      return { ok: false, text: 'Hata: araç argümanları geçerli JSON değil.' };
+  const current = r => (r.builtin || externalVersion === externalManager?.getVersion?.()) &&
+    catalog.resolve(r.alias) === r && !permissionManager?.isToolDenied?.({ projectKey, chatId, serverId: r.serverId, toolName: r.originalName }) &&
+    permissionManager?.getLevel?.({ projectKey, chatId, serverId: r.serverId, toolName: r.originalName }) !== 'deny';
+  const denied = () => createToolError({ code: E.PERMISSION_DENIED, message: 'Araç bu turda kullanılamıyor.' });
+  const allowedDirs = [projectDir, ...(Array.isArray(folders) ? folders : []), ...(Array.isArray(reach?.dirs) ? reach.dirs : [])].filter(Boolean);
+  async function execute(name, rawArgs, options) {
+    const signal = options?.signal ?? (options?.addEventListener ? options : undefined);
+    const invoke = (record, args, direct) => executeCatalogTool(record, args, {
+      permittedIds, maxChars: options?.maxChars, signal, provider, caller, agentRole, depth,
+      projectKey, projectDir, allowedDirs, access, mode, untrusted, chatId, turnId, temporary,
+      permissionManager, metrics, direct, isCurrent: current,
+    });
+    if (direct.has(name)) return invoke(permitted.get(name), rawArgs, true);
+    const meta = lazyRouter && LAZY_META_TOOLS.find(t => t.name === name);
+    if (!meta) return denied();
+    let args;
+    try { args = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs === undefined ? {} : rawArgs; }
+    catch { return createToolError({ code: E.SCHEMA_INVALID, message: 'Geçersiz JSON.' }); }
+    const validation = validateToolInput(meta.inputSchema, args);
+    if (!validation.ok) return validation;
+    if (name === 'charles_search_tools') {
+      const tools = searchCatalogTools([...permitted.values()].filter(current), args);
+      return { ok: true, isError: false, text: JSON.stringify({ tools }) };
     }
-    if (!args || typeof args !== 'object') args = {};
+    return invoke(permitted.get(args.name), args.arguments, false);
+  }
 
-    if (lazyRouter && toolName === 'charles_search_tools') {
-      const q = String(args.query || '').trim().toLowerCase();
-      const matched = q
-        ? allSpecs.filter((s) => (s.name + ' ' + s.description).toLowerCase().includes(q))
-        : allSpecs;
-      return {
-        ok: true,
-        text: JSON.stringify(
-          {
-            activeExtensions: activeIds,
-            tools: matched.map((s) => ({
-              name: s.name,
-              description: s.description,
-              inputSchema: s.inputSchema,
-            })),
-          },
-          null,
-          2,
-        ),
-      };
-    }
-
-    if (lazyRouter && toolName === 'charles_call_tool') {
-      const targetName = String(args.name || '').trim();
-      const targetArgs = args.arguments && typeof args.arguments === 'object' ? args.arguments : {};
-      if (!targetName) return { ok: false, text: 'Hata: çağrılacak araç adı (`name`) gerekli.' };
-      return runDirect(targetName, targetArgs, signal);
-    }
-
-    return runDirect(toolName, args, signal);
+  const serviceGroups = {};
+  for (const id of [S.CODE, S.WEB, S.MEMORY, S.EXTERNAL]) {
+    const tools = exposedSpecs.filter(s => (permitted.get(s.name)?.serviceGroup || S.CODE) === id);
+    const names = new Set(tools.map(t => t.name));
+    serviceGroups[id] = { tools, specs: tools, execute: async (name, ...rest) =>
+      names.has(name) ? execute(name, ...rest) : denied() };
   }
 
   return {
-    activeIds,
+    activeIds, catalog, selection, directSpecs, searchableSpecs, serviceGroups, signature,
+    webToolsManaged: Boolean(!untrusted && includeWebTools),
+    selectionMode: selection.selectionMode, fallbackReason: selection.fallbackReason, schemaTokens: selection.schemaTokens,
+    activityLabel(name, args) {
+      const record = permitted.get(name === 'charles_call_tool' ? args?.name : name);
+      return record && !record.builtin ? '[' + record.serverName + '] ' + record.originalName : activityLabel(name, args);
+    },
     lazyRouter,
     specs: allSpecs,
     exposedSpecs,
     instructions,
     stableInstructions,
-    compactorActive: activeSet.has('output_compactor'),
-    compactMaxLines: registry.getConfig('output_compactor').maxLines,
+    compactorActive: activeSet.has('output_compactor') && !selection.chatOnly,
+    compactMaxLines: registry?.getConfig?.('output_compactor')?.maxLines,
     mcpTools: () => exposedSpecs.map((s) => ({ name: s.name, description: s.description, inputSchema: s.inputSchema })),
     codexDynamicTools: () =>
       exposedSpecs.map((s) => ({ type: 'function', name: s.name, description: s.description, inputSchema: s.inputSchema })),
     openaiFunctionTools: () =>
       exposedSpecs.map((s) => ({ type: 'function', function: { name: s.name, description: s.description, parameters: s.inputSchema } })),
-    hasTool: (toolName) => exposedSpecs.some((s) => s.name === toolName) || toolOwner.has(toolName),
+    hasTool: name => exposedSpecs.some(s => s.name === name),
     execute,
   };
 }

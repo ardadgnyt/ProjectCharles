@@ -206,6 +206,103 @@ body.workspace #workspace .ws-settings:hover {
   background: var(--pn-hover);
   color: var(--ws-text);
 }
+body.workspace #workspace .ws-usage-btn {
+  margin-top: 8px;
+}
+body.workspace #workspace .ws-usage-btn + .ws-settings {
+  margin-top: 2px;
+}
+body.workspace #workspace .ws-usage-btn.on {
+  background: var(--pn-hover);
+  color: var(--ws-text);
+}
+body.workspace #workspace .ws-usage-flyout {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--ws-line-2);
+  background: var(--pn-raised);
+  color: var(--ws-text);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+body.workspace #workspace .ws-usage-flyout[hidden] {
+  display: none;
+}
+body.workspace #workspace .ws-usage-flyout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+body.workspace #workspace .ws-usage-flyout-title {
+  font-size: var(--fs-a1);
+  font-weight: var(--fw-strong);
+  color: var(--ws-text);
+  min-width: 0;
+}
+body.workspace #workspace .ws-usage-flyout-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+body.workspace #workspace .ws-usage-flyout .ws-usage-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 0;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--ws-line);
+  background: var(--pn-main);
+  font-size: var(--fs-a1);
+  line-height: 1.35;
+}
+body.workspace #workspace .ws-usage-flyout .ws-usage-prov {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ws-text);
+  font-weight: var(--fw-strong);
+}
+body.workspace #workspace .ws-usage-flyout .ws-usage-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  flex: none;
+  box-shadow: none !important;
+  filter: none !important;
+}
+body.workspace #workspace .ws-usage-flyout .ws-usage-name {
+  white-space: nowrap;
+}
+body.workspace #workspace .ws-usage-flyout .ws-usage-val {
+  color: var(--ws-body);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+body.workspace #workspace .ws-usage-flyout .ws-usage-row.is-off .ws-usage-val {
+  color: var(--ws-muted);
+}
+body.workspace #workspace .ws-usage-flyout .ws-usage-row.is-low .ws-usage-val {
+  color: var(--warn);
+}
+body.workspace #workspace .ws-usage-flyout-empty {
+  margin: 4px 0 0;
+  font-size: var(--fs-a1);
+  color: var(--ws-muted);
+}
 body.workspace #workspace .ws-card,
 body.workspace #workspace .ws-side .ws-card {
   border-radius: var(--r-md);
@@ -262,6 +359,15 @@ body.workspace #workspace .ws-icon svg {
 }
 body.workspace #workspace .ws-icon:hover:not(:disabled),
 body.workspace #workspace .ws-icon.on {
+  background: var(--pn-hover);
+  color: var(--ws-text);
+}
+/* v1.2.6: top bar panel icons highlight only when opened, never on pointer hover */
+body.workspace #workspace :is(.ws-chat-head, .ws-titlebar) .ws-icon:hover:not(:disabled):not(.on):not([aria-pressed="true"]):not([aria-expanded="true"]) {
+  background: transparent;
+  color: var(--ws-muted);
+}
+body.workspace #workspace :is(.ws-chat-head, .ws-titlebar) .ws-icon:is(.on, [aria-pressed="true"], [aria-expanded="true"]) {
   background: var(--pn-hover);
   color: var(--ws-text);
 }

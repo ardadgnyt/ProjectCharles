@@ -43,6 +43,7 @@ export function settingsPages(api: any) {
     ['account', 'AI Modelleri'], // v0.7.1: was "Hesap"
     ['voice-assistant', 'Sesli Asistan'], // v1.2.3: local Whisper + multi-engine TTS voice assistant
     ['ai-extensions', 'AI Eklentileri'], // v1.1.8: built-in AI extensions (default OFF)
+    ['mcp-servers', 'MCP Sunucuları'], // v1.2.6: internal & external MCP servers, permissions, stats
     ['look', 'Görünüm'],
     ['memory', 'Hafıza'],
     ['access', 'Erişim'],

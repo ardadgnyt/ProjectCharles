@@ -1,8 +1,16 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.2.5 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.2.6 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#download). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.2.6
+
+- **Settings → MCP Servers**: connect local `stdio` executables or remote `Streamable HTTP` MCP servers once in Charles and use approved tools across supported AI connections.
+- **Dynamic tool selection**: replaces the fixed 4-tool cutoff with budget-aware **Auto**, **Direct**, and **Search-based** modes, keeping subagent tools protected while exposing the most relevant tools directly and leaving remaining permitted tools discoverable on demand.
+- **Per-tool permissions and approval cards**: choose **Block**, **Ask every time**, **Allow for this session**, or **Always allow** in **Settings → MCP Servers** (and **Allow in this project** on live chat approval cards), with approval cards showing the requesting agent, provider, source server, side-effect class, and redacted arguments.
+- **Independent internal MCP services & local statistics**: splits subagents, code analysis, web/docs, project memory, and external MCP into separate lifecycle services, and adds local-only per-server, per-provider, and per-tool call statistics under **Settings → MCP Servers → Statistics**.
+- **EVREN reliability**: recovers from transient empty SSE responses and reasoning token-limit exhaustion, and avoids duplicate streamed tool-call arguments.
 
 ## New in 1.2.5
 
@@ -53,7 +61,7 @@ Click the Spotify card or the playing track in the notch. The expanded view foll
 
 - **AI Extensions (`Settings → AI Extensions`):** 13 built-in tools for token saving (RepoMap, Graphify knowledge graph, Command & Log Compactor, Concise Reply), code quality (Context7 live docs, Symbolic Code Navigation, ast-grep, Plan/Grill-Me & TDD disciplines, Auto Code Verification, Project Decision & Task Ledger), and UI/UX design (Visual UI Inspector, Design System / `DESIGN.md`, shadcn/ui component catalog). All start off with zero overhead; optional external tools download on demand with SHA-256 verification.
 - **Per-chat extensions picker:** In panel mode, click the puzzle icon beside `@` in the message box to enable or disable ready extensions for that specific chat.
-- **Permissions:** Project tools normally activate when a folder is open. Running project checks or building a graph requires command access. You can still query an existing graph with read access. Temporary chats skip the project ledger.
+- **Permissions:** Project tools normally activate when a folder is open. Running project checks requires command access; building or refreshing a Graphify graph runs automatically when write access is available, and querying an existing graph works with read access. Temporary chats skip the project ledger.
 - **Services:** The external integrations page (`Gmail`, `Outlook`, `Home Assistant`, `WhatsApp`) is now named **Services** to stay distinct from **AI Extensions**.
 - **Smooth panel dragging & Windows 11 Snap Layouts:** Dragging the app window during long streamed replies stays smooth and opens the Windows 11 top-edge Snap Layouts bar reliably.
 
@@ -630,3 +638,34 @@ Select text in a message, a code block or a text box and right-click. **Copy** c
 ## After an update
 
 A card says Charles was updated. Click it (**See what’s new**) to read what changed; the notes are in English and come from your computer, so they work with no AI or quota. **Let Charles explain** sends them to your AI once. The card appears once after an update, and not after a first install or an ordinary start.
+
+## MCP servers, tool selection and permissions
+
+Open **Settings → MCP Servers** to manage Charles’s built-in internal MCP services (Subagents, Code & UI Analysis, Web & Docs, Project Memory) and any external MCP servers you add yourself. Configure a server once in Charles and its approved tools become available across compatible AI connections without copying external credentials into provider CLI configs.
+
+### Adding a server
+
+- **Local (`stdio`)**: enter the executable path, one argument per line (arguments are never passed through a shell), optional working directory (Windows paths with spaces and Unicode characters are supported), and explicit environment variables. Only minimal Windows system variables plus the variables you list are passed to the child process. Local programs run with your Windows account permissions.
+- **Remote (`Streamable HTTP`)**: requires `https://`. Plain `http://` is permitted only for explicitly enabled loopback addresses (`127.0.0.1`, `[::1]`, or `localhost`) during local development. Secrets (Bearer tokens or custom headers) are stored encrypted with Windows `safeStorage`; if secure storage is unavailable, Charles refuses to write plaintext secrets.
+- **Test connection**: for local servers, Charles displays the exact command and working directory for confirmation before launch. Testing performs only handshake (`initialize`) and read-only tool discovery (`tools/list`) and stops child processes if cancelled.
+- **Example configurations**: services such as GitHub, Figma, Notion, Blender, Home Assistant, Google Drive, PostgreSQL, Playwright, or MATLAB can be connected if you run or host an MCP server for them; Charles ships no pre-connected third-party credentials or untested integrations.
+
+### Tool selection modes
+
+Under **Settings → MCP Servers → Tool Selection**, choose how permitted tools are offered:
+
+- **Auto (default)**: selects the most relevant tools for your request within the provider’s tool and schema budget, while keeping remaining permitted tools discoverable through `charles_search_tools` and `charles_call_tool`. Subagent tools are protected from plugin budget eviction.
+- **Direct**: exposes permitted tools directly up to the provider’s limit, falling back to search for overflow tools with an explicit reason.
+- **Search-based**: minimizes prompt schema size by exposing only the search/call router (plus active subagent tools).
+
+### Per-tool permissions, approvals and cancellation
+
+Every tool on each server has its own permission level in **Settings → MCP Servers**: **Block**, **Ask every time**, **Allow for this session**, or **Always allow** (applied globally across projects). On live approval cards inside a chat you can also grant **Allow once** or **Allow in this project**. New external tools default to **Ask every time**; Charles built-in services default to **Always allow**. Permissions never leak between two servers that expose identically named tools.
+
+When a tool requires approval, Charles shows an approval card listing the requesting agent, provider, source server, tool name, side-effect class (`Read`, `Write`, `Delete`, `Command`, `Network`, `Exfiltration`), target, and redacted argument summary. Closing or dismissing the card immediately cancels the call. Revoking a permission takes effect immediately on the server side.
+
+### Local statistics and troubleshooting
+
+**Settings → MCP Servers → Statistics** records local-only call counts, successes, errors, user cancellations (tracked separately from server errors), timeouts, retries, queue time, median (p50) and p95 latency, measured tokens, and estimated schema cost by server, provider, and tool. Temporary chats are excluded and no telemetry leaves your computer.
+
+If a server fails, Charles distinguishes connection refused, authentication required, protocol mismatch, timeout, malformed response, paused (circuit breaker after repeated crashes), and uncertain write outcomes (when a connection drops after a mutating request was sent — Charles never automatically replays writes). Use **Copy details** on an error card to copy diagnostics with secrets and user paths redacted.

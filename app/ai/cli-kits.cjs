@@ -228,7 +228,7 @@ const copilot = {
     delete out.COPILOT_ALLOW_ALL; // never the mode that approves everything
     return out;
   },
-  plan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, effort = '', folders = [], subagentMcpFile = null, internet = false }) {
+  plan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, effort = '', folders = [], subagentMcpFile = null, mcpServerNames = [], internet = false }) {
     const tools = mode === 'project' && !!projectDir;
     checkPrompt(prompt, 'GitHub Copilot');
     // v1.2.4: "İnternet erişimi": its own page reading; a headless run cannot ask for each address
@@ -259,7 +259,10 @@ const copilot = {
             ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-paths', '--allow-tool=read', '--deny-tool=write', '--deny-tool=shell', url]
             : ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--deny-tool=shell', url];
     if (subagentMcpFile) {
-      cli.push('--additional-mcp-config=@' + subagentMcpFile, '--disable-builtin-mcps', '--allow-tool=charles_subagents');
+      const active = Array.isArray(mcpServerNames) && mcpServerNames.length ? mcpServerNames : ['charles_subagents'];
+      const ids = Object.values(require('./mcp/contracts.cjs').INTERNAL_SERVERS);
+      cli.push('--additional-mcp-config=@' + subagentMcpFile, '--disable-builtin-mcps',
+        ...[...new Set(active)].filter(id => ids.includes(id)).map(id => '--allow-tool=' + id));
     }
     // v1.0.7: the folders named in the chat (--add-dir again for each)
     const named = reach.everywhere ? [] : reach.dirs.filter((d) => !same(d, cwd));

@@ -33,6 +33,7 @@ const MAX_LOGS_PER_TASK = 50;
 const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_TASK_DURATION_MS = 6 * 60 * 60 * 1000;
 const MAX_STORED_BATCHES = 60;
+const MAX_AGENT_EVENTS = 400;
 const RESTART_CANCEL_REASON = 'Uygulama yeniden başlatıldığı için durduruldu';
 const SHUTDOWN_CANCEL_REASON = 'Uygulama kapatıldığı için durduruldu';
 
@@ -275,6 +276,32 @@ function formatSubagentSummary(tasks) {
   return fence('alt_ajan_sonuclari', blocks.join('\n\n---\n\n'), { max: 70000 });
 }
 
+/** The files a finished fileChange item names; relative where they lie inside `root`. */
+function changedFiles(item, root) {
+  if (item?.type !== 'fileChange' || ['failed', 'declined'].includes(item.status)) return [];
+  const names = (Array.isArray(item.changes) ? item.changes : [])
+    .flatMap((c) => [c?.path, c?.kind?.move_path, c?.kind?.movePath])
+    .filter((name) => typeof name === 'string' && name.trim())
+    .map((name) => {
+      const inside = path.relative(root, path.resolve(root, name));
+      return inside && !inside.startsWith('..') && !path.isAbsolute(inside) ? inside : name;
+    });
+  return [...new Set(names)];
+}
+
+/** What a subagent asked for and did not get; the main AI or the user can take care of it. */
+function declinedRequest({ method = '', params, item }) {
+  const command = params?.command ?? item?.command;
+  const what =
+    command || /command/i.test(method)
+      ? 'Komut çalıştırmak istedi'
+      : /file|patch/i.test(method)
+        ? 'İzni olmayan bir dosyayı değiştirmek istedi'
+        : 'Kullanıcıdan yanıt veya izin istedi';
+  const detail = stripSensitiveContext([command ?? params?.reason ?? ''].flat().join(' ')).trim();
+  return `${what}; alt ajan olduğu için kabul edilmedi${detail ? `: ${detail}` : '.'}`;
+}
+
 class SubagentManager extends EventEmitter {
   constructor({
     root = path.resolve(__dirname, '..', '..'),
@@ -285,6 +312,7 @@ class SubagentManager extends EventEmitter {
     runner = null,
     now = Date.now,
     onUpdate = null,
+    onAgentEvent = null,
   } = {}) {
     super();
     this.root = root;
@@ -296,6 +324,10 @@ class SubagentManager extends EventEmitter {
     this.runner = runner;
     this.now = now;
     this.onUpdate = onUpdate;
+    this.onAgentEvent = onAgentEvent;
+    this.agentLog = []; // the latest agent events, oldest first (agentEvents)
+    this.agentSeq = 0;
+    this.traces = new WeakMap(); // task -> { batchId, started, ended, step }: the events it has had
     this.tasks = new Map();
     this.batches = new Map(); // batchId -> { id, parentId, taskIds, promise, createdAt, delivered, ended, watchers }
     this.wakers = new Map(); // parentId -> Set of functions that end a running wait (wake)
@@ -412,6 +444,72 @@ class SubagentManager extends EventEmitter {
       this.onUpdate?.(snapshot, copy);
     } catch {}
     this.emit('update', snapshot, copy);
+    if (changedTask) this.traceTask(changedTask);
+  }
+
+  /** v1.2.6: tells a change of a task as an event. A task starts once and ends once, however often it is saved. */
+  traceTask(task) {
+    const trace = this.traces.get(task);
+    if (!trace || trace.ended) return;
+    if (TERMINAL_STATUSES.has(task.status)) {
+      trace.ended = true;
+      this.agentEvent(task, `agent.${task.status}`, { text: task.status === 'completed' ? task.result : task.error });
+    } else if (task.status === 'running' && trace.step !== task.lastAction) {
+      const type = trace.started ? 'agent.progress' : 'agent.started';
+      trace.started = true;
+      trace.step = task.lastAction;
+      this.agentEvent(task, type, { text: task.lastAction });
+    }
+  }
+
+  /**
+   * One structured event (AGENT_EVENT_TYPES in mcp/contracts.cjs), for onAgentEvent, for 'agent-event'
+   * listeners and later for agentEvents(). `text` and `files` are the subagent's words: data, never an
+   * instruction.
+   */
+  agentEvent(task, type, { text = '', ...more } = {}) {
+    const event = Object.freeze({
+      seq: ++this.agentSeq,
+      type,
+      at: this.now(),
+      parentId: task.parentId,
+      batchId: this.traces.get(task)?.batchId || '',
+      taskId: task.id,
+      role: task.role,
+      title: task.title,
+      provider: task.provider,
+      model: task.model,
+      status: task.status,
+      temporary: task.privateTurn === true, // of a temporary chat: nothing of it may be stored
+      text: defuse(text, 500),
+      ...more,
+    });
+    // A step replaces the one before it, so that a long task cannot push out what others reported.
+    if (type === 'agent.progress') {
+      this.agentLog = this.agentLog.filter((e) => e.type !== type || e.taskId !== task.id);
+    }
+    this.agentLog.push(event);
+    if (this.agentLog.length > MAX_AGENT_EVENTS) this.agentLog.shift();
+    for (const tell of [this.onAgentEvent, (e) => this.emit('agent-event', e)]) {
+      try {
+        tell?.(event);
+      } catch {}
+    }
+  }
+
+  filesChanged(task, files, count = files.length) {
+    this.agentEvent(task, 'agent.file_changed', {
+      text: `${count} dosya değişti`,
+      count,
+      files: Object.freeze(files.slice(0, 50).map((name) => defuse(name, 300))),
+    });
+  }
+
+  /** The events of a chat or a batch after `sinceSeq`, oldest first; of a task's steps only the latest. */
+  agentEvents({ parentId = '', batchId = '', sinceSeq = 0 } = {}) {
+    return this.agentLog.filter(
+      (e) => e.seq > sinceSeq && (!parentId || e.parentId === String(parentId)) && (!batchId || e.batchId === batchId),
+    );
   }
 
   list(parentId = null) {
@@ -528,6 +626,7 @@ class SubagentManager extends EventEmitter {
     const allowedRetries = Math.max(0, Math.min(MAX_RETRIES, Number(retries) || 0));
     const providers = this.resolveProviders();
 
+    const batchId = randomUUID();
     const createdIds = [];
     const batchWaiters = [];
     const validSpecs = tasks.filter((s) => s && typeof s === 'object');
@@ -633,6 +732,7 @@ class SubagentManager extends EventEmitter {
         finishedAt: null,
       };
       if(this.temporary?.(task.parentId)) task.privateTurn=true;
+      this.traces.set(task, { batchId, started: false, ended: false, step: '' });
       this.tasks.set(id, task);
       createdIds.push(id);
       this.notify(task);
@@ -688,7 +788,6 @@ class SubagentManager extends EventEmitter {
 
     this.pump();
 
-    const batchId = randomUUID();
     const allDone = Promise.all(batchWaiters).then((settled) => {
       const list = settled.map(cloneTask);
       Object.defineProperty(list, 'tasks', { value: list, enumerable: false });
@@ -969,6 +1068,12 @@ class SubagentManager extends EventEmitter {
       };
       this.active.set(task.id, handle);
       let tree = null, keep = false;
+      // In a worktree nothing of the project has changed until the files are taken over (integrate).
+      const files = new Set();
+      const onFiles = (names) => {
+        for (const name of names) files.add(name);
+        if (names.length && !tree) this.filesChanged(task, names);
+      };
       try {
         if (task.canWrite && mode === 'project') {
           tree = await require('./project-worktree.cjs').isolate(project,controller.signal);
@@ -1028,6 +1133,7 @@ class SubagentManager extends EventEmitter {
             },
             onAction: stepLogger,
             onActivity: touchActivity,
+            onFiles,
           }));
         }
 
@@ -1044,6 +1150,7 @@ class SubagentManager extends EventEmitter {
           try {
             const count = await tree.integrate();
             stepLogger('Git worktree · projeye aktarılan dosya: '+count);
+            if (count) this.filesChanged(task, [...files], count);
           } catch (err) {
             if (controller.signal.aborted) throw controller.signal.reason;
             keep = true;
@@ -1106,7 +1213,7 @@ class SubagentManager extends EventEmitter {
     this.pump();
   }
 
-  async executeWithProvider({ imageTools, task, prompt, cwd, mode, access, folders = [], attachments = [], signal, setAgent, onAction, onActivity }) {
+  async executeWithProvider({ imageTools, task, prompt, cwd, mode, access, folders = [], attachments = [], signal, setAgent, onAction, onActivity, onFiles }) {
     const agent = this.makeAgent(this.root);
     const providers = this.resolveProviders();
     setAgent(agent);
@@ -1181,6 +1288,7 @@ class SubagentManager extends EventEmitter {
           try {
             agent.reply?.({ id: e.data?.id, decision });
           } catch {}
+          if (decision === 'decline') this.agentEvent(task, 'agent.needs_input', { text: declinedRequest(e.data || {}) });
           return;
         }
         if (e.type !== 'agent') return;
@@ -1199,6 +1307,7 @@ class SubagentManager extends EventEmitter {
           }
         }
         if (method === 'item/started' || method === 'item/completed') onActivity?.();
+        if (method === 'item/completed') onFiles?.(changedFiles(params?.item, cwd));
         if (method === 'item/started' && params?.item) {
           const desc = describeAgentItem(params.item);
           if (desc) onAction(desc, 'step');
@@ -1366,6 +1475,7 @@ function runSubagents(options = {}) {
           runner: rest.runner,
           now: rest.now,
           onUpdate: rest.onUpdate,
+          onAgentEvent: rest.onAgentEvent,
         });
   return instance.run(rest);
 }

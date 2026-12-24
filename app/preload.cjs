@@ -546,6 +546,45 @@ contextBridge.exposeInMainWorld('charles', {
     ipcRenderer.on('ai-ext-changed', fn);
     return () => ipcRenderer.removeListener('ai-ext-changed', fn);
   },
+  // v1.2.6: MCP Servers, dynamic tool selection, per-tool permissions, live approvals & local metrics
+  mcpState: () => invoke('mcp-state'),
+  mcpSetSelectionMode: (mode) => invoke('mcp-set-selection-mode', mode),
+  mcpSaveServer: (input) => invoke('mcp-save-server', input),
+  mcpDeleteServer: (id) => invoke('mcp-delete-server', id),
+  mcpToggleServer: (id, enabled) => invoke('mcp-toggle-server', { id, enabled }),
+  mcpPreviewCommand: (input) => invoke('mcp-preview-command', input),
+  mcpTestServer: (input, opts) => invoke('mcp-test-server', { input, ...(opts || {}) }),
+  mcpCancelTest: (testId) => invoke('mcp-cancel-test', testId),
+  mcpReconnectServer: (id) => invoke('mcp-reconnect-server', id),
+  mcpRefreshTools: (id) => invoke('mcp-refresh-tools', id),
+  mcpSetToolEnabled: (serverId, toolName, enabled) => invoke('mcp-set-tool-enabled', { serverId, toolName, enabled }),
+  mcpSetPermission: (args) => invoke('mcp-set-permission', args),
+  mcpMetricsRead: () => invoke('mcp-metrics-read'),
+  mcpMetricsToggle: (enabled) => invoke('mcp-metrics-toggle', enabled),
+  mcpMetricsClear: () => invoke('mcp-metrics-clear'),
+  mcpApprovalReply: (callId, decision) => invoke('mcp-approval-reply', { callId, decision }),
+  mcpPendingApprovals: () => invoke('mcp-pending-approvals'),
+  subagentsEvents: (opts) => invoke('subagents-events', opts),
+  onMcpChanged: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('mcp-changed', fn);
+    return () => ipcRenderer.removeListener('mcp-changed', fn);
+  },
+  onMcpApproval: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('mcp-approval', fn);
+    return () => ipcRenderer.removeListener('mcp-approval', fn);
+  },
+  onMcpApprovalResolved: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('mcp-approval-resolved', fn);
+    return () => ipcRenderer.removeListener('mcp-approval-resolved', fn);
+  },
+  onSubagentEvent: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('subagents-event', fn);
+    return () => ipcRenderer.removeListener('subagents-event', fn);
+  },
   onDrag: (callback) => {
     const fn = (_e, value) => callback(Boolean(value));
     ipcRenderer.on('ui-drag', fn);

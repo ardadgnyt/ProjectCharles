@@ -11,6 +11,7 @@
 import { el, icon, iconButton } from './icons';
 import { workspaceSidebar } from './sidebar';
 import { workspaceDashboard } from './dashboard';
+import { sidebarUsageFlyout } from './usage-flyout';
 import { sidePanel } from './side-panel';
 import { reviewScreen } from './review';
 import { dropSlime } from './drop-slime';
@@ -31,6 +32,7 @@ const SETTINGS_ICONS: Record<string, string> = {
   memory: 'bulb',
   access: 'lock',
   'ai-extensions': 'puzzle',
+  'mcp-servers': 'server',
   connections: 'globe',
   modules: 'blocks',
   shortcuts: 'keyboard',
@@ -146,12 +148,13 @@ export function workspaceUI(d: WorkspaceDeps) {
     el('div', 'ws-name', 'Charles'), el('div', 'ws-version', d.version));
   const sidebar = workspaceSidebar({ api, notice: d.notice, opened: () => showChat(), refreshed: () => on && chatInfo() });
   // Settings stays reachable when the chat list scrolls.
+  const usageFlyout = sidebarUsageFlyout(api);
   const settingsB = el('button', 'ws-settings', icon('gear'), el('span', '', 'Ayarlar'));
   settingsB.type = 'button';
   settingsB.setAttribute('aria-haspopup', 'dialog');
   settingsB.setAttribute('aria-controls', 'settings-panel');
   settingsB.onclick = () => openSettings();
-  const side = el('aside', 'ws-side', profile, sidebar.element, settingsB);
+  const side = el('aside', 'ws-side', profile, sidebar.element, usageFlyout.button, settingsB);
 
   // main area
   const main = el('main', 'ws-main');
@@ -179,11 +182,18 @@ export function workspaceUI(d: WorkspaceDeps) {
   findBox.placeholder = 'Bu sohbette ara';
   findBox.setAttribute('aria-label', 'Bu sohbette ara');
   findBox.hidden = true;
+  const syncFindBtn = () => {
+    const active = !findBox.hidden;
+    findB.classList.toggle('on', active);
+    findB.setAttribute('aria-pressed', String(active));
+  };
   const findB = iconButton('search', 'Bu sohbette ara', () => {
     findBox.hidden = !findBox.hidden;
     if (!findBox.hidden) findBox.focus();
     else clearFind();
+    syncFindBtn();
   });
+  findB.setAttribute('aria-pressed', 'false');
   const moreB = iconButton('dots', 'Sohbet işlemleri', () =>
     sidebar.popup(moreB, [
       ['pencil', 'Adlandır', () => renameChat()],
@@ -328,11 +338,23 @@ export function workspaceUI(d: WorkspaceDeps) {
   );
   const chatBody = el('div', 'ws-chat-body');
   const chat = el('div', 'ws-view ws-chat-view', chatHead, chatBody, panelSide.element, subagentsPane);
+  const syncTopBarStates = () => {
+    const sideOpen = !panelSide.element.hidden;
+    panelB.classList.toggle('on', sideOpen);
+    panelB.setAttribute('aria-pressed', String(sideOpen));
+    const reviewPane = chat.querySelector<HTMLElement>(':scope > .ws-review-pane');
+    const reviewOpen = Boolean(reviewPane && !reviewPane.hidden);
+    reviewB.classList.toggle('on', reviewOpen);
+    reviewB.setAttribute('aria-pressed', String(reviewOpen));
+    syncFindBtn();
+  };
+  new MutationObserver(syncTopBarStates).observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  syncTopBarStates();
   setSubagentsWidth(subagentsWidth);
   chat.hidden = true;
   main.append(home, chat);
   const body = el('div', 'ws-body', side, main);
-  root.append(titlebar, body);
+  root.append(titlebar, body, usageFlyout.panel);
 
   // v0.9.8: moving the window. Windows drags it through the title bar's drag region; when it
   // does not (the press then reaches the page), Charles moves it himself. The empty margins
@@ -656,6 +678,7 @@ export function workspaceUI(d: WorkspaceDeps) {
       panelSide.hide();
       dashboard.hide();
       sidebar.closeMenu();
+      usageFlyout.close();
       hideSubagentsPane();
       clearFind();
       returnModes();

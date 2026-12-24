@@ -540,7 +540,7 @@ export function sidePanel(d: SidePanelDeps) {
     getSelection()?.removeAllRanges();
     (document.getElementById('composer') as HTMLFormElement | null)?.requestSubmit();
   };
-  async function loadFile(file: string, note = '') {
+  async function loadFile(file: string, note = '', { silent = false } = {}) {
     const room = generation;
     try {
       const f = await api.filePreview(file);
@@ -562,7 +562,9 @@ export function sidePanel(d: SidePanelDeps) {
       }, interactive && d.isOpen() && !current()?.question);
     } catch (e) {
       // the file may be outside the allowed folders or deleted again
-      if (d.isOpen()) d.notice((e as Error).message);
+      const msg = String((e as Error)?.message || '');
+      if (silent || /çalışma klasörünün veya seçili projenin dışında/i.test(msg)) return;
+      if (d.isOpen()) d.notice(msg);
     }
   }
   async function reload() {
@@ -612,7 +614,7 @@ export function sidePanel(d: SidePanelDeps) {
     if (!item || replaying || !d.isOpen()) return;
     if (item.type === 'fileChange' && item.status === 'completed') {
       for (const c of (item.changes || []).slice(0, 4))
-        if (c?.path && c.kind?.type !== 'delete' && (!internal(c.path) || /\.(?:html?|svg)$/i.test(c.path))) void loadFile(c.path);
+        if (c?.path && c.kind?.type !== 'delete' && (!internal(c.path) || /\.(?:html?|svg)$/i.test(c.path))) void loadFile(c.path, '', { silent: true });
     }
     if (item.type === 'commandExecution') {
       if (!item.cwd || internal(item.cwd) || internal(item.command || '')) return;
