@@ -19,6 +19,10 @@ export type ProposalAction = {
   short?: string;
   // Local proposals run in the renderer; remote ones are answered through the main process.
   run?: () => string | Promise<string>;
+  // v1.2.4: an action beside the question ("İşi aktar"): the question stays open while and after it
+  // runs, its button shows `busy` meanwhile, and what it returns stands under the buttons.
+  keep?: boolean;
+  busy?: string;
 };
 
 type Deps = {
@@ -48,9 +52,12 @@ const fold = (s: string) =>
     .trim();
 
 // Maps a short typed reply to one of the open question's buttons (or null: not an answer).
-export function typedChoice(text: string, actions: { id: string; primary?: boolean }[]) {
+export function typedChoice(text: string, all: { id: string; primary?: boolean; keep?: boolean }[]) {
   const t = fold(text);
   if (!t || t.length > 40) return null;
+  // an action beside the question has its own words and is never what "evet" or "hayır" means
+  if (all.some((a) => a.id === 'handoff') && /^(bu )?(işi|isi) (aktar|devret)$/.test(t)) return 'handoff';
+  const actions = all.filter((a) => !a.keep);
   const has = (id: string) => actions.some((a) => a.id === id);
   if (has('stay') && t === 'aynı modelle devam') return 'stay';
   const no =
@@ -95,12 +102,19 @@ export function proposalsUI({ api, row, ask, settle, notice, quotaCard, quotaAct
     const current: Open = {
       actions,
       at: Date.now(), el,
-      choose: async (id, said) => {
+      choose: async (id, userText) => {
+        const beside = actions.find((a) => a.id === id && a.keep);
+        if (beside) {
+          const b = bar.querySelector<HTMLButtonElement>('button[data-kind="' + id + '"]');
+          if (b) void aside(beside, b);
+          return '';
+        }
         if (open === current) open = null;
+        said.remove();
         for (const x of bar.querySelectorAll('button')) x.disabled = true;
         const label = actions.find((a) => a.id === id)?.label || '';
         try {
-          const reply = await answer(id, said || label);
+          const reply = await answer(id, userText || label);
           bar.replaceChildren();
           if (quota && !reply) { bar.remove(); return ''; }
           const done = document.createElement('div');
@@ -117,10 +131,39 @@ export function proposalsUI({ api, row, ask, settle, notice, quotaCard, quotaAct
         }
       },
     };
+    const aside = async (action: ProposalAction, b: HTMLButtonElement) => {
+      if (b.disabled) return '';
+      b.disabled = true;
+      b.setAttribute('aria-busy', 'true');
+      if (action.busy) b.textContent = action.busy;
+      said.textContent = '';
+      try {
+        const reply = (await action.run?.()) || '';
+        said.textContent = reply;
+        if (reply && !said.isConnected) bar.after(said);
+        return reply;
+      } catch (e) {
+        notice((e as Error).message);
+        return '';
+      } finally {
+        b.disabled = false;
+        b.removeAttribute('aria-busy');
+        b.textContent = action.label;
+      }
+    };
+    const said = document.createElement('div');
+    said.className = 'proposal-reply';
+    said.setAttribute('role', 'status');
     for (const action of actions) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = action.short || action.label;
+      if (action.keep) {
+        b.dataset.kind = action.id;
+        b.onclick = () => void aside(action, b);
+        bar.append(b);
+        continue;
+      }
       if (action.short) b.setAttribute('aria-label',action.label);
       if (action.provider) b.dataset.provider = action.provider;
       if (!quota && action.primary) b.className = 'primary';

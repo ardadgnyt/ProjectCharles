@@ -65,7 +65,6 @@ export const englishSpecial: Record<string, string> = {
   'Sohbet işlemleri': 'Chat actions',
   'Sabitle / ayır': 'Pin / unpin',
   'Sohbeti sil': 'Delete chat',
-  'Enter ile gönder · Shift + Enter ile yeni satır': 'Enter to send · Shift + Enter for a new line',
   // dashboard
   Çalıyor: 'Playing',
   'Spotify’da bir parça başlat.': 'Start a track in Spotify.',

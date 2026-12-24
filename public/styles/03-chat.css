@@ -1273,72 +1273,37 @@ body.steering #composer #send:not(:disabled) {
 /* ── Questions from the AI (chat/ai-questions.ts): calm, one at a time ─────────── */
 #feed .ai-questions {
   margin: 12px 0 4px;
-  padding: 14px 14px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 16px;
+  border: 1px solid var(--cream-12);
   border-radius: var(--r-lg);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015)),
-    rgba(20, 20, 25, 0.6);
-  box-shadow: 0 10px 30px -18px rgba(0, 0, 0, 0.7);
+  background: var(--cream-04);
   outline: none;
 }
 #feed .ai-q-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 8px; color: var(--cream-70); font-size: var(--fs-a1);
 }
-#feed .ai-q-label {
-  font-size: var(--fs-i3);
-  font-weight: var(--fw-strong);
-  color: var(--sb-muted);
-}
-#feed .ai-q-steps {
-  display: flex;
-  gap: 4px;
-}
-#feed .ai-q-steps i {
-  width: 14px;
-  height: 3px;
-  border-radius: var(--r-sm);
-  background: rgba(255, 255, 255, 0.14);
-}
-#feed .ai-q-steps i.done {
-  background: var(--cream-45);
-}
-#feed .ai-q-steps i.on {
-  background: var(--sb-accent);
-}
+#feed .ai-q-label { font-weight: var(--fw-strong); }
+#feed .ai-q-steps { font-variant-numeric: tabular-nums; }
 #feed .ai-q-question {
-  margin: 0 0 10px;
-  font-size: var(--fs-i4);
-  font-weight: var(--fw-strong);
-  line-height: 1.45;
-  color: var(--sb-text);
+  margin: 0 0 12px; font-size: var(--fs-a4); font-weight: var(--fw-strong);
+  line-height: 1.4; color: var(--cream-strong);
 }
-#feed .ai-q-options {
-  display: grid;
-  gap: 6px;
+#feed .ai-q-note {
+  display: block; margin-top: 4px; font-size: var(--fs-a2);
+  font-weight: var(--fw-regular); color: var(--cream-70);
 }
+#feed .ai-q-options { display: grid; gap: 4px; }
 #feed .ai-q-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 9px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.025);
-  color: var(--sb-text);
-  font: inherit;
-  font-size: var(--fs-i4);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 0.12s,
-    border-color 0.12s;
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; margin: 0; padding: 12px 8px;
+  border: 1px solid transparent; border-radius: var(--r-md);
+  background: transparent; color: var(--cream);
+  font: inherit; font-size: var(--fs-a3); line-height: 1.45;
+  text-align: left; cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
 }
+#feed .ai-q-option span { min-width: 0; overflow-wrap: anywhere; }
 #feed .ai-q-option:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.14);
@@ -1366,20 +1331,22 @@ body.steering #composer #send:not(:disabled) {
 }
 #feed .ai-q-other {
   display: block;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 #feed .ai-q-other input {
   width: 100%;
   box-sizing: border-box;
   margin: 0;
   padding: 9px 12px;
-  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--cream-18);
   border-radius: var(--r-md);
   background: transparent;
   color: var(--sb-text);
   font: inherit;
   font-size: var(--fs-i4);
 }
+#feed .ai-q-other input::placeholder { color: var(--cream-70); }
+#feed .ai-q-foot:empty { display: none; }
 #feed .ai-q-other input:focus {
   outline: none;
   border-style: solid;
@@ -2320,7 +2287,12 @@ body #feed .message.user.editing > .branch-switch {
   font-weight: var(--fw-strong);
   white-space: nowrap;
 }
-#feed .steps-preview,
+#feed .steps-head .steps-title {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #feed .step-preview {
   flex: 1 1 0;
   min-width: 0;
@@ -2332,11 +2304,13 @@ body #feed .message.user.editing > .branch-switch {
 }
 #feed .steps-count,
 #feed .steps-state,
+#feed .steps-tally,
 #feed .step-state {
   flex: none;
   font-size: var(--fs-i2);
   color: var(--sb-muted, #9d9d9d);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 #feed .steps-count {
   padding: 1px 7px;
@@ -2362,7 +2336,14 @@ body #feed .message.user.editing > .branch-switch {
   margin-bottom: -2px;
   transform: rotate(225deg);
 }
-/* the state mark: a ring that turns while it runs, a tick, an exclamation mark, a bar */
+/* v1.2.4: the state mark is a dot: green worked, red failed, yellow some of both (or it worked the second
+   time), grey stopped. Only a step that is running keeps the turning ring. The words stay beside it. */
+#feed .steps {
+  --step-ok: #5fd39a;
+  --step-bad: #ff6b5e;
+  --step-mixed: #f6c945;
+  --step-off: #8a8a8a;
+}
 #feed .step-icon {
   position: relative;
   flex: none;
@@ -2379,69 +2360,54 @@ body #feed .message.user.editing > .branch-switch {
 }
 #feed [data-status='done'] > .steps-head > .step-icon,
 #feed .step[data-status='done'] > .step-line > .step-icon {
-  background: color-mix(in srgb, var(--ok) 12%, transparent);
-}
-#feed [data-status='done'] > .steps-head > .step-icon::after,
-#feed .step[data-status='done'] > .step-line > .step-icon::after {
-  content: '';
-  position: absolute;
-  left: 4.5px;
-  top: 2.5px;
-  width: 3px;
-  height: 6px;
-  border-right: 1.5px solid var(--sb-ok, var(--ok));
-  border-bottom: 1.5px solid var(--sb-ok, var(--ok));
-  transform: rotate(45deg);
+  --dot: var(--step-ok);
 }
 #feed [data-status='failed'] > .steps-head > .step-icon,
 #feed .step[data-status='failed'] > .step-line > .step-icon {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-}
-#feed [data-status='failed'] > .steps-head > .step-icon::after,
-#feed .step[data-status='failed'] > .step-line > .step-icon::after {
-  content: '!';
-  position: absolute;
-  inset: 0;
-  color: var(--sb-danger, var(--danger));
-  font: 700 10px/14px system-ui, sans-serif;
-  text-align: center;
+  --dot: var(--step-bad);
 }
 #feed [data-status='cancelled'] > .steps-head > .step-icon,
 #feed .step[data-status='cancelled'] > .step-line > .step-icon {
-  background: rgba(255, 255, 255, 0.07);
+  --dot: var(--step-off);
 }
-#feed [data-status='cancelled'] > .steps-head > .step-icon::after,
-#feed .step[data-status='cancelled'] > .step-line > .step-icon::after {
+#feed .steps[data-status='warning'] > .steps-head > .step-icon,
+#feed .step[data-status='failed'][data-retried] > .step-line > .step-icon {
+  --dot: var(--step-mixed);
+}
+#feed .steps:not([data-status='running']) > .steps-head > .step-icon::after,
+#feed .step:not([data-status='running']) > .step-line > .step-icon::after {
   content: '';
   position: absolute;
-  left: 4px;
-  top: 6px;
-  width: 6px;
-  height: 1.5px;
-  background: var(--sb-muted, #9d9d9d);
+  inset: 3.5px;
+  border-radius: 50%;
+  background: var(--dot);
 }
-/* v1.0.1: a completed turn with a failed step that nothing after it made up for ("partly done") */
-#feed .steps[data-status='warning'] > .steps-head > .step-icon {
-  background: color-mix(in srgb, var(--warn) 16%, transparent);
+/* v1.2.4: green when every step worked; the word gives way before the counts do in a narrow window */
+#feed .steps[data-status='done'] > .steps-head .steps-state {
+  color: var(--step-ok);
 }
-#feed .steps[data-status='warning'] > .steps-head > .step-icon::after {
-  content: '!';
-  position: absolute;
-  inset: 0;
-  color: var(--sb-warn, var(--warn));
-  font: 700 10px/14px system-ui, sans-serif;
-  text-align: center;
+#feed .steps-head > .steps-state {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-#feed .steps[data-status='warning'] > .steps-head .steps-state {
-  color: var(--sb-warn, var(--warn));
+/* how many steps worked and how many did not, each in its own colour */
+#feed .steps-tally > .tally-done {
+  color: var(--step-ok);
 }
-/* a failed row that worked when it was run again: still marked, no longer in alarm red */
-#feed .step[data-status='failed'][data-retried] > .step-line > .step-icon {
-  background: rgba(255, 255, 255, 0.07);
+#feed .steps-tally > .tally-failed {
+  color: var(--step-bad);
 }
-#feed .step[data-status='failed'][data-retried] > .step-line > .step-icon::after {
+#feed .steps-tally > span + span::before {
+  content: '·';
+  margin: 0 5px;
   color: var(--sb-muted, #9d9d9d);
 }
+#feed .steps[data-status='warning'] > .steps-head .steps-state {
+  color: var(--step-mixed);
+}
+/* a failed row that worked when it was run again: still marked, no longer in alarm red */
 #feed .step[data-status='failed'][data-retried] > .step-line > .step-state {
   color: var(--sb-muted, #9d9d9d);
 }
@@ -2452,12 +2418,12 @@ body #feed .message.user.editing > .branch-switch {
 }
 #feed .steps[data-status='failed'] > .steps-head .steps-state,
 #feed .step[data-status='failed'] > .step-line > .step-state {
-  color: var(--sb-danger, var(--danger));
+  color: var(--step-bad);
 }
 #feed .step[data-status='failed'] > .step-line > .step-preview {
   color: var(--sb-text, #efefef);
 }
-/* a finished row says so with its tick alone; the word is for what needs a word */
+/* a finished row says so with its dot alone; the word is for what needs a word */
 #feed .step[data-status='done'] > .step-line > .step-state {
   display: none;
 }
@@ -3270,6 +3236,52 @@ body:not(.workspace) :is(.ws-subagents-pane,#subagents-panel,.sa-view,.link-chip
 #feed .quota-card .qc-list button { justify-content:flex-start; text-align:left; border:0; }
 .quota-card .qc-dot { width:7px; height:7px; flex:none; border-radius:50%; }
 #feed .quota-card .proposal-reply { color:var(--qc-quiet); overflow-wrap:anywhere; font-size:var(--fs-i3); }
+#feed .quota-card > .proposal-reply { margin-top:8px; }
+#feed .quota-card > .proposal-reply:empty { display:none; }
+#feed .quota-card .proposal-actions button[aria-busy=true] { cursor:progress; color:var(--qc-quiet); }
 @container (max-width:290px) {
   #feed .quota-card .proposal-actions > button { flex-basis:100%; }
+}
+
+#composer #composer-menu button[hidden] { display: none; }
+#composer-menu { max-height: min(60vh, 360px); overflow-y: auto; }
+#feed .message.generated-video {
+  width: min(100%, 500px);
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--cream-04);
+  border: 1px solid var(--cream-12);
+  padding: 0;
+  box-sizing: border-box;
+}
+#feed .clip-frame {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  position: relative;
+  background: var(--cream-ink);
+}
+#feed .clip-frame.portrait { aspect-ratio: 9 / 16; max-height: 48vh; margin: auto; }
+#feed .clip-frame :is(video,img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#feed .clip-frame img:not([src]) { visibility: hidden; }
+#feed .clip-footer { display:flex; gap: 12px; align-items:center; padding: 12px 16px; }
+#feed .clip-footer div { min-width: 0; flex: 1; }
+#feed .clip-footer strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size: var(--fs-a3); }
+#feed .clip-footer span { color: var(--cream-70); font-size: var(--fs-a1); }
+#feed .generated-video button {
+  display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
+  background: var(--cream-08); border: 0; color: var(--cream); border-radius: var(--r-md);
+}
+#feed .generated-video .clip-play {
+  position: relative; width: 52px; height: 52px; border-radius: 50%; background: var(--cream-strong);
+  color: var(--cream-ink); box-shadow: 0 2px 16px #0004;
+}
+#feed .generated-video svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#feed .clip-play svg { fill: currentColor; }
+#feed .generated-video button:hover { background: var(--cream); color: var(--cream-ink); }
+#feed .generated-video button:disabled { opacity: .65; cursor: progress; }
+#feed .generated-video[role=status] { padding: 16px; font-size: var(--fs-a2); }
+#feed .generated-video button:focus-visible, #feed .ai-q-option:focus-visible {
+  outline: 2px solid var(--cream); outline-offset: 2px;
 }

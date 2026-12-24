@@ -42,7 +42,7 @@ function buildInstructions({
     const rules = [];
     if (cfg.grillMe !== false) {
       rules.push(
-        'Planla ve Sorgula disiplini: Belirsiz veya yüksek etkili değişikliklerde doğrudan kod yazmaya atlama; önce 2–4 net soruyla sınır durumlarını netleştir ve kısa bir uygulama planı sun.',
+        'Planla ve Sorgula disiplini: Belirsiz veya yüksek etkili değişikliklerde doğrudan kod yazmaya atlama; önce kısa bir uygulama planı sun. Karar gerekiyorsa Charles soru kartında 1–3 net soru sor, seçenekleri liste olarak yazma.',
       );
     }
     if (cfg.tdd) {

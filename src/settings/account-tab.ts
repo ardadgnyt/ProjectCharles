@@ -11,6 +11,7 @@ const PROVIDERS: [string, string][] = [
   ['abacus', 'Abacus AI'],
   ['evren', 'EVREN'],
   ['copilot', 'GitHub Copilot'],
+  ['local', 'Local'],
 ];
 
 export function accountTab(api: any, notice: (s: string) => void) {

@@ -47,7 +47,7 @@ Reading accessories are vector code inspired by the user-provided Charles-okuyor
 Local document extraction: pdf-parse 1.1.1 (MIT, including its bundled PDF.js notices) and fflate 0.8.3 (MIT). Original package licenses remain in node_modules.
 
 ## v3.0
-Bundled official clients: @google/gemini-cli 0.63.0, @google/genai 2.28.0 and @anthropic-ai/claude-code 2.1.296. Their license notices remain in node_modules. Authentication uses the official clients, not a shared account or redistributed credentials.
+Bundled official clients: @google/gemini-cli 0.63.0, @google/genai 2.28.0 and @anthropic-ai/claude-code 2.1.357. Their license notices remain in node_modules. Authentication uses the official clients, not a shared account or redistributed credentials.
 
 Wake model: Whisper multilingual tiny, same MIT model license. SHA-256: be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21.
 
@@ -55,11 +55,11 @@ Wake model: Whisper multilingual tiny, same MIT model license. SHA-256: be07e048
 Node.js 24.21.0 Windows x64 runtime is bundled for the interactive Gemini CLI. Its complete license is retained in tools/node/LICENSE.
 
 ## v3.1 R2
-Official Google Antigravity CLI 1.3.3 replaces the Gemini CLI consumer account connection. Origin and checksum: tools/antigravity/NOTICE.txt. Google service terms apply to account use.
+Official Google Antigravity CLI (now 1.6.3) replaces the Gemini CLI consumer account connection. Origin and checksum: tools/antigravity/NOTICE.txt. Google service terms apply to account use.
 
 ## v3.2 additions
 
-- Cursor Agent CLI, Windows x64 package 2026.10.01-e373342, downloaded from https://downloads.cursor.com/lab/2026.10.01-e373342/windows/x64/agent-cli-package.zip . Bundled upstream notices are preserved in tools/cursor. Cursor is an independent service and requires its own account/terms.
+- Cursor Agent CLI, Windows x64 package 2026.12.23-045d656, downloaded from https://downloads.cursor.com/lab/2026.12.23-045d656/windows/x64/agent-cli-package.zip . Bundled upstream notices are preserved in tools/cursor. Cursor is an independent service and requires its own account/terms.
 - ImapFlow and mailparser (npm): upstream licenses and dependencies are preserved under node_modules. Used for user-configured TLS IMAP access.
 
 
@@ -86,6 +86,18 @@ It is not shipped with Charles: when the user turns the feature on, Charles down
 Windows build from GOWA's GitHub release, checks it against the SHA-256 GOWA publishes, keeps it
 in %APPDATA%\Charles\whatsapp\gateway and runs it as a separate program on 127.0.0.1 only.
 WhatsApp is a trademark of WhatsApp LLC; Charles is not affiliated with or endorsed by it.
+
+## Models on this computer (v1.2.4)
+Not shipped with Charles. When the user presses Download in Settings → AI Models, Charles fetches these
+files from the addresses fixed in `app/ai/local-models.cjs` and checks their size and SHA-256:
+
+- **llama.cpp** b13665, Windows x64 Vulkan build (MIT License, Copyright (c) 2023-2026 The ggml authors):
+  https://github.com/ggml-org/llama.cpp . `llama-server.exe` runs as a separate program on 127.0.0.1 only.
+- **Qwen3.5 4B / 9B, Qwen3.6 35B A3B and Qwen3.8 27B**, abliterated by huihui-ai, GGUF conversions by
+  mradermacher (Apache License 2.0): https://huggingface.co/mradermacher . Base models: Qwen team, Alibaba Cloud.
+  These modified models are not made, supported or endorsed by the Qwen team or by Charles.
+
+The Apache License 2.0 text is in `licenses/APACHE-2.0.txt`.
 
 ## Voice Assistant (v1.2.3)
 

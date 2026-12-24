@@ -11,6 +11,10 @@ const { MCP_SERVER_NAME, mcpTools, executeSubagentTool } = require('./subagent-t
 
 const MAX_BODY_BYTES = 256 * 1024;
 const PROTOCOL_VERSION = '2025-03-26';
+// v1.2.4: a call that waits for subagents may take hours. After a few seconds without an answer it becomes an
+// event stream (the MCP rules allow both) with a comment now and then, so no client takes the connection for dead.
+const STREAM_AFTER_MS = 10 * 1000;
+const BEAT_MS = 15 * 1000;
 
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a || ''), 'utf8');
@@ -20,8 +24,10 @@ function safeEqual(a, b) {
 }
 
 class SubagentMcpServer {
-  constructor({ version = '1.1.2' } = {}) {
+  constructor({ version = '1.1.2', streamAfterMs = STREAM_AFTER_MS, beatMs = BEAT_MS } = {}) {
     this.version = version;
+    this.streamAfterMs = streamAfterMs;
+    this.beatMs = beatMs;
     this.server = null;
     this.port = 0;
     this.starting = null;
@@ -142,6 +148,43 @@ class SubagentMcpServer {
     }
 
     const headers = { 'Mcp-Session-Id': turn.sessionId };
+    // v1.2.4: subagent results are handed over once; an answer that never arrived does not count, and a wait
+    // whose client is gone ends here so that it cannot take the news from the next one
+    const undos = [];
+    const gone = new AbortController();
+    const timers = [];
+    res.once('close', () => {
+      timers.splice(0).forEach((t) => clearInterval(t));
+      if (!res.writableFinished) gone.abort();
+    });
+    let stream = false;
+    const beat = () => {
+      if (res.destroyed || res.writableEnded) return;
+      if (!stream) {
+        stream = true;
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', ...headers });
+      }
+      res.write(': wait\n\n');
+    };
+    const waits = (Array.isArray(msg) ? msg : [msg]).some((m) => ['run_subagents', 'wait_subagents'].includes(m?.params?.name));
+    if (waits) {
+      // the provider run counts as working while it waits (providers.cjs)
+      timers.push(setInterval(() => turn.ctx?.alive?.(), 60 * 1000));
+      if (/text\/event-stream/i.test(String(req.headers.accept || '')))
+        timers.push(setTimeout(() => {
+          beat();
+          timers.push(setInterval(beat, this.beatMs));
+        }, this.streamAfterMs));
+      for (const t of timers) t.unref?.();
+    }
+    const reply = (payload) => {
+      timers.splice(0).forEach((t) => clearInterval(t));
+      const lost = () => undos.splice(0).forEach((fn) => fn());
+      if (res.destroyed) return lost();
+      res.once('close', () => { if (!res.writableFinished) lost(); });
+      if (stream) res.end('event: message\ndata: ' + JSON.stringify(payload) + '\n\n');
+      else this.sendJson(res, 200, payload, headers);
+    };
     const handleOne = async (item) => {
       if (!item || typeof item !== 'object') {
         return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
@@ -201,7 +244,8 @@ class SubagentMcpServer {
           const result =
             !isSubagent && typeof turn.ctx?.extraExecute === 'function'
               ? await turn.ctx.extraExecute(name, args, turn.ctx.signal)
-              : await executeSubagentTool(name, args, { ...turn.ctx, viaMcp: true });
+              : await executeSubagentTool(name, args, { ...turn.ctx, viaMcp: true, gone: gone.signal });
+          if (typeof result.undo === 'function') undos.push(result.undo);
           return {
             jsonrpc: '2.0',
             id: item.id,
@@ -240,7 +284,7 @@ class SubagentMcpServer {
         res.end();
         return;
       }
-      this.sendJson(res, 200, results, headers);
+      reply(results);
       return;
     }
 
@@ -250,7 +294,7 @@ class SubagentMcpServer {
       res.end();
       return;
     }
-    this.sendJson(res, 200, single, headers);
+    reply(single);
   }
 
   close() {

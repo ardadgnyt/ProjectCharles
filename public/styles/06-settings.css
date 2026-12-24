@@ -3797,3 +3797,38 @@ body.keyboard-nav #settings-panel .cs-option.cs-active {
 #settings-panel .ai-ext-config .ai-ext-field { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
 #settings-panel .ai-ext-field input { box-sizing: border-box; width: 100%; min-width: 0; }
 
+/* v1.2.4: Settings -> AI Modelleri -> Sansürsüz Qwen modelleri */
+#settings-panel .local-models-card .hint { margin: 0 0 8px; line-height: 1.5; }
+#settings-panel .local-models-card .card-state { margin: 12px 0; }
+.local-models {
+  border: 1px solid var(--sb-line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.local-model { padding: 16px; min-width: 0; overflow-wrap: anywhere; }
+#settings-panel .local-model-search { width: 100%; min-width: 0; box-sizing: border-box; margin: 0 0 12px; }
+.local-models[hidden], .local-model[hidden] { display: none; }
+.local-model + .local-model { border-top: 1px solid var(--sb-line); }
+.local-model-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.local-model-head strong { min-width: 0; color: var(--sb-text); font-size: var(--fs-i4); font-weight: var(--fw-strong); }
+.local-model-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#settings-panel .settings-body .local-model-actions button { min-height: 32px; padding: 4px 12px; }
+#settings-panel .local-model .hint { margin: 4px 0 12px; }
+.local-model-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+  color: var(--sb-text);
+  font-size: var(--fs-i3);
+  line-height: 1.5;
+}
+.local-model-facts dt { color: var(--sb-muted); }
+.local-model-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#settings-panel .local-model .local-model-fit { margin: 8px 0 0; color: var(--sb-muted); font-size: var(--fs-i3); line-height: 1.5; }
+#settings-panel .local-model .local-model-fit[data-fit="good"] { color: var(--ok); }
+#settings-panel .local-model .local-model-fit[data-fit="low"] { color: var(--warn); }
+#settings-panel .local-model .local-model-status { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+#settings-panel .local-model .local-model-error { margin: 8px 0 0; color: var(--bad, #ff8f8f); font-size: var(--fs-i3); line-height: 1.5; }
+.local-model :is(p, .ai-ext-bar)[hidden] { display: none; }
+#settings-panel .settings-body .local-models-source { margin-top: 12px; }

@@ -15,7 +15,6 @@ import { sidePanel } from './side-panel';
 import { reviewScreen } from './review';
 import { dropSlime } from './drop-slime';
 import { roomActions } from './bridge';
-import { t } from '../settings/i18n';
 import { restore as restoreFeed, hold as holdFeed, release as releaseFeed } from '../chat/follow';
 
 export type WorkspaceDeps = {
@@ -26,6 +25,7 @@ export type WorkspaceDeps = {
 
 const SETTINGS_ICONS: Record<string, string> = {
   general: 'sliders',
+  'voice-assistant': 'mic',
   account: 'brain',
   look: 'palette',
   memory: 'bulb',
@@ -46,6 +46,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   abacus: 'Abacus AI',
   evren: 'EVREN',
   copilot: 'GitHub Copilot',
+  local: 'Local',
 };
 const clock = (d: Date) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 
@@ -54,7 +55,7 @@ export function modelLabel(model: string) {
   if (!model) return '';
   const option = [...((document.getElementById('model') as HTMLSelectElement | null)?.options || [])].find((o) => o.value === model);
   if (option && option.dataset.auto !== '1') {
-    const text = option.text.replace(/^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|OpenAI)\s*·\s*/, '').trim();
+    const text = option.text.replace(/^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|Local|Qwen|OpenAI)\s*·\s*/, '').trim();
     if (text) return text;
   }
   const id = model.replace(/^[a-z]+:/, '').replace(/@.*$/, '');
@@ -434,19 +435,6 @@ export function workspaceUI(d: WorkspaceDeps) {
     for (const [n, parent, next] of modesHome) parent.insertBefore(n, next?.parentNode === parent ? next : null);
     modesHome = [];
   }
-  // v1.0.0 (T22): no permanent key line under the message box. The page has no native tooltips
-  // (ui/no-native-tooltips.ts turns every title into an aria-label, which would rename the box and
-  // the send button), so the keys are the description of both while the app window is open.
-  const KEYS = 'Enter ile gönder · Shift + Enter ile yeni satır';
-  const keyTips = [$('prompt'), $('send')];
-  function keyTip() {
-    for (const e of keyTips) {
-      if (on) e.setAttribute('aria-description', t(KEYS));
-      else e.removeAttribute('aria-description');
-    }
-  }
-  document.addEventListener('charles-language', () => on && keyTip());
-
   function chatInfo() {
     const { room, path } = sidebar.active();
     chatTitle.textContent = room?.name || 'Yeni sohbet';
@@ -658,7 +646,6 @@ export function workspaceUI(d: WorkspaceDeps) {
       petSlot.append(pet);
       chatBody.append(content);
       borrowModes();
-      keyTip();
       void sidebar.refresh();
       // v0.9.25: an approval or a question that waits is shown, not hidden behind the home page
       if(returnToAgents) {returnToAgents=false; showChat(); showSubagentsPane(false);}
@@ -672,7 +659,6 @@ export function workspaceUI(d: WorkspaceDeps) {
       hideSubagentsPane();
       clearFind();
       returnModes();
-      keyTip();
       contentHome.parent.insertBefore(content, contentHome.next);
       petHome.parent.insertBefore(pet, petHome.next);
     }

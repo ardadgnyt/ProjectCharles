@@ -51,7 +51,7 @@ export function dictationUI(api: any) {
       stream = acquired;
       context = new AudioContext({ sampleRate: 16000 });
       await context.resume();
-      if (ticket !== current) return close();
+      if (ticket !== current) return;
       source = context.createMediaStreamSource(stream);
       processor = context.createScriptProcessor(4096, 1, 1);
       gain = context.createGain();

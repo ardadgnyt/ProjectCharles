@@ -11,15 +11,17 @@ const abacus = require('./abacus.cjs');
 const imagesKit = require('./provider-images.cjs');
 const drawing = require('./provider-drawing.cjs');
 const { Evren } = require('./evren.cjs');
+// v1.2.4: uncensored local models on this computer (llama.cpp), downloaded only when asked for
+const { LocalModels } = require('./local-models.cjs');
 // v0.9.27: GitHub Copilot through its own command line tool (cli-kits.cjs)
 const { KITS } = require('./cli-kits.cjs');
 // v1.1.2: Agent-controlled subagent tools (native HTTP function calls for EVREN + loopback MCP for CLIs)
 const { SubagentMcpServer } = require('./subagent-mcp.cjs');
-const { SUBAGENT_TOOL_INSTRUCTION, executeSubagentTool } = require('./subagent-tool.cjs');
+const { SUBAGENT_TOOL_INSTRUCTION, executeSubagentTool, mcpWaitSlice, batchReply } = require('./subagent-tool.cjs');
 const KIT_IDS = Object.keys(KITS);
 // v0.8.0: every provider Charles can sign in to besides GPT
 // v0.9.6: EVREN - an OpenAI-compatible HTTP API reached with the user's own API key.
-const PROVIDERS = ['gemini', 'claude', 'cursor', 'abacus', 'evren', ...KIT_IDS];
+const PROVIDERS = ['gemini', 'claude', 'cursor', 'abacus', 'evren', ...KIT_IDS, 'local'];
 // Runs a CLI in a worker thread; resolves { error, out, err } like execFile's callback.
 function runOffThread(exe, args, options) {
   return new Promise((resolve) => {
@@ -45,13 +47,32 @@ function runOffThread(exe, args, options) {
     }
   });
 }
+/** The answer of a Cursor run and its conversation ('' = it named none), or null when it is no usable answer. */
+function cursorResult(stdout) {
+  try {
+    const r = JSON.parse(stdout);
+    if (!r || r.error || r.is_error || typeof r.result !== 'string') return null;
+    return { result: r.result, session: /^[A-Za-z0-9-]{8,80}$/.test(r.session_id || '') ? r.session_id : '' };
+  } catch {
+    return null;
+  }
+}
+/** v1.2.4: why a run stops when it only restarts with an extra instruction (subagent-tool.cjs steered). */
+const steerReason = () => Object.assign(Error('Ek talimat'), { name: 'AbortError', steer: true });
 // Account checks are re-run in the background at most this often.
 const AUTH_TTL = 10 * 60 * 1000;
+/**
+ * v1.2.4: how long a CLI may wait for one call to Charles' own server. A wait for subagents ends when they do
+ * (subagent-tool.cjs), so this is only the longest a run may take. Without it agy gives up after 3 minutes and
+ * Copilot after 1; Claude Code reads it from its environment (subscriptionEnv).
+ */
+const MCP_CALL_MS = MAX_WORK_MS;
+// v1.2.4: Antigravity had a "Pro" and a "Flash" row here, each tied to one model written in the code. The list
+// of the account is read again at every start, but these two were always added to it, also after Google had
+// taken both models away. Only "Otomatik" and what the account really lists are left.
 const MODELS = [
   ['cursor:auto', 'Cursor · Auto'],
   ['gemini:auto', 'Antigravity · Otomatik'],
-  ['gemini:pro', 'Antigravity · Pro'],
-  ['gemini:flash', 'Antigravity · Flash'],
   ['claude:sonnet', 'Claude · Sonnet'],
   ['claude:opus', 'Claude · Opus'],
   ['claude:haiku', 'Claude · Haiku'],
@@ -149,7 +170,7 @@ const EFFORT_LEVELS = {
 };
 // Providers that take the level as a request parameter (the model id stays as it is). The
 // others carry the level inside the model id itself ("gemini-4-argon-high", "grok-4.7-xhigh").
-const EFFORT_BY_PARAM = new Set(['claude', 'evren', 'copilot']);
+const EFFORT_BY_PARAM = new Set(['claude', 'evren', 'copilot', 'local']);
 // Models that take no level even though their provider does: Claude Haiku and the Claude
 // models before Opus/Sonnet 4.5 have no effort setting.
 const NO_EFFORT = new Set(['claude:haiku']);
@@ -238,7 +259,12 @@ function subscriptionEnv(env, dir) {
     GEMINI_CLI_SYSTEM_SETTINGS_PATH: path.join(dir, 'gemini-system.json'),
     // Remove Claude Code's short MCP tool call timeout so long-running subagents can finish cleanly.
     MCP_TOOL_TIMEOUT: '21600000',
-    MCP_TOOL_IDLE_TIMEOUT: '21600000',
+    CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: '21600000',
+    // v1.2.4: a call that runs over two minutes would go to the background and the AI would go on without it
+    CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0',
+    // v1.2.4: Claude Code shortens a conversation only near 400 000 tokens, and every step reads all of
+    // it again: long jobs used up the quota with that alone. A choice of the user's own stays.
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: result.CLAUDE_CODE_AUTO_COMPACT_WINDOW || '200000',
   };
 }
 // Emits an answer as item/started + agentMessage deltas over at most ~2 seconds.
@@ -361,6 +387,7 @@ class Providers {
     this.jobs = new Map();
     this.subagentMcp = new SubagentMcpServer();
     this.geminiMainConfig = null;
+    this.sweepIsolatedGemini();
     // Claude quota is read with the CLI's own claude.ai session; the CLI renews it if needed.
     this.claudeUsage = new ClaudeUsage(path.join(this.dir, 'claude'), {
       refreshSession: () => this.renewClaude(),
@@ -387,6 +414,8 @@ class Providers {
     this.evren = new Evren(dir);
     this.evrenQuotaCache = null;
     this.evrenQuotaPending = null;
+    this.local = new LocalModels(dir);
+    this.local.on('change', () => this.localChanged());
     const { CopilotUsage } = require('../usage/copilot-usage.cjs');
     this.copilotUsageReader = new CopilotUsage({
       cacheFile: path.join(this.dir, 'copilot-usage.json'),
@@ -425,7 +454,7 @@ class Providers {
   }
   spec(provider) {
     // v0.9.6: EVREN is a plain HTTP API - no executable to find or launch.
-    if (provider === 'evren') return { http: true };
+    if (provider === 'evren' || provider === 'local') return { http: true };
     if (provider === 'cursor')
       return {
         exe: path.join(this.root, 'tools/cursor/node.exe'),
@@ -468,7 +497,7 @@ class Providers {
    * nobody is watching switch that updater off for that one process (only the value "true"
    * works: agy ignores "1"). The user's own chats leave it on, so agy still updates itself.
    */
-  geminiEnv({ background = false } = {}) {
+  geminiEnv({ background = false, home = null } = {}) {
     void background;
     // v0.9.26: off for every agy Charles starts, chats too. The updater agy spawns by itself (at
     // most every 15 minutes, in a console of its own) is what flashed a black window while a
@@ -476,9 +505,47 @@ class Providers {
     // Updates are not dropped: updateAgy() runs `agy update` itself, hidden, while agy is idle.
     return {
       ...this.env,
-      USERPROFILE: path.join(this.dir, 'gemini'),
+      USERPROFILE: home || path.join(this.dir, 'gemini'),
       AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
     };
+  }
+  /**
+   * v1.2.4: a profile of its own for one agy run. agy reads its permissions and MCP servers from files
+   * in its profile, so two runs in one profile would share the last one's rules; that is why Antigravity
+   * subagents used to wait for each other. The sign-in is in the Windows credential store, not in the
+   * profile (checked: an empty profile is signed in), so nothing secret is copied here.
+   */
+  isolatedGemini(id) {
+    const home = path.join(this.dir, 'gemini-runs', String(id).replace(/[^a-z0-9-]/gi, ''));
+    const cli = path.join(home, '.gemini/antigravity-cli');
+    fs.mkdirSync(cli, { recursive: true });
+    fs.mkdirSync(path.join(home, '.gemini/config'), { recursive: true });
+    // the same installation, not a new one each time
+    for (const name of ['installation_id', 'jetski_state.pbtxt']) {
+      try {
+        fs.copyFileSync(path.join(this.dir, 'gemini/.gemini/antigravity-cli', name), path.join(cli, name));
+      } catch {}
+    }
+    return home;
+  }
+  /** Removes the profile of a finished run; agy can hold a file a moment longer, so it tries again later. */
+  dropIsolatedGemini(home) {
+    if (!home || path.dirname(home) !== path.join(this.dir, 'gemini-runs')) return;
+    fs.rm(home, { recursive: true, force: true, maxRetries: 6, retryDelay: 500 }, () => {});
+  }
+  /** At start-up: what a crash or a held file left in gemini-runs (older than a day). */
+  sweepIsolatedGemini(now = Date.now()) {
+    const base = path.join(this.dir, 'gemini-runs');
+    let names = [];
+    try {
+      names = fs.readdirSync(base);
+    } catch {}
+    for (const name of names) {
+      const dir = path.join(base, name);
+      try {
+        if (now - fs.statSync(dir).mtimeMs > 24 * 3600 * 1000) this.dropIsolatedGemini(dir);
+      } catch {}
+    }
   }
   /**
    * v0.9.26: keeps Antigravity up to date without a visible console: `agy update`, hidden, no shell,
@@ -614,6 +681,11 @@ class Providers {
           configured: this.evren.hasKey(),
           installed: true, // nothing to install: an API key is all EVREN needs
         };
+      if (id === 'local') {
+        // `models` makes a second download a change of this row, so the lists are read again
+        const models = (this.local?.ready() || []).map(([mid]) => mid);
+        return { id, enabled: models.length > 0, signedIn: models.length > 0, installed: true, models };
+      }
       const exe = this.spec(id).exe;
       return {
         id,
@@ -719,7 +791,18 @@ class Providers {
       ...abacusModels,
       ...evrenModels,
       ...this.kitModels(),
+      // v1.2.4: only what is on this computer; "Thinking" lets the model reason first (slower)
+      ...(this.local?.ready() || []).map(([id, name]) => ['local:' + id, 'Local · ' + name,
+        /^(qwen3|gemma-4-)/.test(id) ? { efforts: [['thinking', 'local:' + id, 'Thinking']] } : {}]),
     ];
+  }
+  /** v1.2.4: a model was downloaded or deleted: the account state and whoever lists models follow at once. */
+  localChanged() {
+    const now = this.local.ready().map(([id]) => id);
+    const before = this.localReady || [];
+    this.localReady = now;
+    this.auth.local = now.length > 0;
+    if (before.join() !== now.join()) this.emitModelsChanged('local', before, now);
   }
   /**
    * v0.9.27: the rows of the CLI kits. Each has an "Otomatik" row (the tool's own default model)
@@ -1312,6 +1395,7 @@ class Providers {
     // test proved (key saved + verified), so it never needs the network. "Bağlantıyı test et"
     // does the real GET /v1/models check (testEvren).
     if (id === 'evren') return Promise.resolve(this.evren.hasKey() && this.evren.verified === true);
+    if (id === 'local') return Promise.resolve(!!this.local?.hasAny());
     const spec = this.spec(id);
     if (!spec.exe || !fs.existsSync(spec.exe)) return Promise.resolve(false);
     // Abacus AI: the result of the user's last connection test (no status command to ask)
@@ -1491,6 +1575,8 @@ class Providers {
   async send(agent, args) {
     const signal = args.subagent || args.background ? args.signal : null;
     signal?.throwIfAborted();
+    // v1.2.4: a setting that still holds one of the two removed rows (MODELS) runs on the account's default
+    if (/^gemini:(pro|flash)$/.test(args.model)) args = { ...args, model: 'gemini:auto' };
     if (!this.allModels().some(([id]) => id === args.model)) throw Error('Model bulunamadı.');
     const cut = args.model.indexOf(':');
     const provider = args.model.slice(0, cut),
@@ -1518,6 +1604,10 @@ class Providers {
       return await this.startProviderTurn(agent, args, { provider, model, signal, id, pendingJob, clearPending });
     } finally {
       // Early validation, image reads and CLI preparation can reject before a process exists.
+      try {
+        pendingJob.undo?.(); // v1.2.4: its MCP registration and its own agy profile go too
+      } catch {}
+      if (!pendingJob.started) imagesKit.removeStaged(args.continued?.dir); // stopped before Cursor went on in it
       clearPending();
     }
   }
@@ -1579,7 +1669,8 @@ class Providers {
       ({ texts, images } = imagesKit.splitAttachments(provider, args.attachments));
       claudeImages = provider === 'claude' && images.length ? await imagesKit.loadImages(images, this.shrinkImage) : null;
       // v0.9.25: EVREN takes the pictures in the request itself (OpenAI-style image_url parts)
-      evrenImages = provider === 'evren' && images.length ? await imagesKit.loadImages(images, this.shrinkImage) : null;
+      evrenImages = ['evren', 'local'].includes(provider) && images.length
+        ? await imagesKit.loadImages(images, this.shrinkImage, { convertWebp: provider === 'local' }) : null;
     } catch (e) {
       clearPending();
       throw e;
@@ -1610,6 +1701,11 @@ class Providers {
       );
     }
     const isAbacus = provider === 'abacus';
+    // Local models use the same trusted, turn-scoped function tools as EVREN.
+    const isLocal = provider === 'local';
+    const noLocalTools = isLocal && this.local.toolsAvailable?.(model) === false;
+    // v1.2.4: Ayarlar → "İnternet erişimi" (main.cjs; never for a turn with outside content)
+    const internet = !noLocalTools && args.internet === true && !args.untrusted && args.background !== true;
     // v0.9.27: GitHub Copilot (cli-kits.cjs)
     const kit = KITS[provider] || null;
     let kitError = '';
@@ -1653,25 +1749,36 @@ class Providers {
       readEverywhere: isSubagent && !args.untrusted && args.fullRead === true && args.access === 'ask',
     });
     // v1.1.2 / v1.1.8: real agent-controlled subagent tools + built-in AI extension tools
-    // for top-level trusted turns (never for subagent child turns, untrusted content, or task runs).
+    // Child agents get a separate CLI-Anything planning interface only, never the parent tool set.
     const allowSubagentTools =
-      args.background !== true &&
+      !noLocalTools && args.background !== true &&
       !args.untrusted &&
       !task &&
       Boolean(args.subagentCtx) &&
-      !isAbacus;
-    const aiExt =
-      args.background !== true && !args.untrusted && !task && args.aiExt && typeof args.aiExt === 'object'
+      !isAbacus &&
+      !isSubagent;
+    const aiExt = noLocalTools ? null : isSubagent && args.cliAnythingChild === true && !args.untrusted && !task
+      ? require('./extensions/cli-anything.cjs').childTools()
+      : args.background !== true && !args.untrusted && !task && !isSubagent && args.aiExt && typeof args.aiExt === 'object'
         ? args.aiExt
         : null;
     const aiExtMcpTools = !isAbacus && aiExt && typeof aiExt.mcpTools === 'function' ? aiExt.mcpTools() : [];
-    const allowAnyMcp = allowSubagentTools || aiExtMcpTools.length > 0;
+    // v1.2.4: agy lists a page reader (read_url_content) but never gives it to the model in a run without
+    // a window, whatever its rules allow (checked live with 1.4.7): it could search and open nothing.
+    // Charles' own reader stands in, over the same loopback server. It opens public addresses only.
+    const pageTools =
+      provider === 'gemini' && !args.untrusted && args.background !== true && !isSubagent && args.video !== true &&
+      (internet || task === 'web' || task === 'research' || (!task && args.voice !== true && (args.access === 'full' || args.mode === 'project')))
+        ? [require('./web-tools.cjs').PAGE_MCP_TOOL]
+        : [];
+    const allowAnyMcp = allowSubagentTools || aiExtMcpTools.length > 0 || pageTools.length > 0;
     let mcpTurn = null;
     let mcpConfigFile = null;
     const turnAbort = allowAnyMcp && !isHttp ? new AbortController() : null;
-    const cleanupSubagentMcp = () => {
+    let stillWaiting = null; // set once the process runs: a wait for subagents counts as work
+    const cleanupSubagentMcp = (goesOn = pendingJob.steered) => {
       try {
-        turnAbort?.abort?.();
+        turnAbort?.abort?.(goesOn ? steerReason() : undefined);
       } catch {}
       try {
         mcpTurn?.dispose?.();
@@ -1690,13 +1797,25 @@ class Providers {
         mcpTurn = await this.subagentMcp.registerTurn({
           ...(args.subagentCtx || {}),
           includeSubagents: allowSubagentTools,
-          extraTools: aiExtMcpTools,
-          extraExecute: aiExt?.execute ? (n, a, sig) => aiExt.execute(n, a, sig) : null,
+          extraTools: [...aiExtMcpTools, ...pageTools],
+          extraExecute: aiExt?.execute || pageTools.length
+            ? (n, a, sig) =>
+                pageTools.some((t) => t.name === n)
+                  ? require('./web-tools.cjs').runWebTool(n, a, { signal: sig })
+                  : aiExt?.execute
+                    ? aiExt.execute(n, a, sig)
+                    : Promise.resolve({ ok: false, text: 'Bilinmeyen araç: ' + n })
+            : null,
           signal: turnAbort.signal,
+          mcpWaitSliceMs: args.subagentCtx?.mcpWaitSliceMs ?? mcpWaitSlice(provider),
+          handover: provider === 'cursor', // it cannot wait: resumeOnNews below
+          alive: () => stillWaiting?.(),
         });
       } catch {
         mcpTurn = null;
       }
+      pendingJob.undo = cleanupSubagentMcp;
+      if ((args.steer || args.continued) && allowSubagentTools) args.subagentCtx.subagents?.adoptBatches?.(args.subagentCtx.parentId, turnAbort.signal);
       if (mcpTurn && agent.busy) {
         clearPending();
         cleanupSubagentMcp();
@@ -1709,13 +1828,16 @@ class Providers {
         mcpConfigFile = path.join(mcpDir, `${provider}-${id}.json`);
         const serverEntry =
           provider === 'copilot'
-            ? { type: 'http', url: mcpTurn.url, headers: { Authorization: `Bearer ${mcpTurn.token}` }, tools: ['*'] }
+            ? { type: 'http', url: mcpTurn.url, headers: { Authorization: `Bearer ${mcpTurn.token}` }, tools: ['*'], timeout: MCP_CALL_MS }
             : { type: 'http', url: mcpTurn.url, headers: { Authorization: `Bearer ${mcpTurn.token}` } };
         fs.writeFileSync(mcpConfigFile, JSON.stringify({ mcpServers: { [mcpTurn.serverName]: serverEntry } }));
       }
     }
     let ownDir = null;
-    if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length || Boolean(mcpTurn))) {
+    // v1.2.4: Cursor goes on in the conversation it had begun (resumeOnNews), which belongs to its folder
+    const cursorSession = (provider === 'cursor' && args.continued?.session) || null;
+    if (cursorSession) ownDir = args.continued.dir;
+    else if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length || Boolean(mcpTurn) || internet)) {
       ownDir = path.join(workspace, '.charles-images', id);
       fs.mkdirSync(ownDir, { recursive: true });
     }
@@ -1747,6 +1869,7 @@ class Providers {
       // v1.0.7: folders the user named in this chat (main.cjs; none in a turn with outside content)
       folders,
       ownDir,
+      internet,
     };
     // Abacus AI takes the message on its command line (-p), so its plan is made once the full
     // message is known (below); this first plan only says where it runs. EVREN has no CLI: the
@@ -1772,34 +1895,42 @@ class Providers {
     // v1.2.3: an extra instruction stopped this chat's Antigravity run: go on in that conversation
     // (its steps and files are in it) instead of starting the task over. Used once, in the same
     // place only, and never between a turn with outside content and one without.
+    const sharedGemini = path.join(this.dir, 'gemini');
     const stoppedAt = agent.agyResume || null;
     agent.agyResume = null;
     const resumeId =
       provider === 'gemini' && args.resumePrompt && !args.freshConversation && stoppedAt &&
       stoppedAt.cwd === plan.cwd && stoppedAt.mode === args.mode && !stoppedAt.untrusted && !args.untrusted &&
-      fs.existsSync(path.join(this.dir, 'gemini/.gemini/antigravity-cli/conversations', stoppedAt.id + '.db'))
+      // v1.2.4: never into the shared profile while another chat works in it: that one's rules are there
+      (stoppedAt.home !== sharedGemini || !this.geminiMainConfig) &&
+      fs.existsSync(path.join(stoppedAt.home, '.gemini/antigravity-cli/conversations', stoppedAt.id + '.db'))
         ? stoppedAt.id
         : null;
     if (resumeId) plan.cli.push('--conversation', resumeId);
-    const userPrompt = resumeId ? args.resumePrompt : args.prompt;
-    const agySettingsPath = path.join(this.dir, 'gemini/.gemini/antigravity-cli/settings.json');
-    const agyMcpDir = path.join(this.dir, 'gemini/.gemini/config');
+    else if (stoppedAt) this.dropIsolatedGemini(stoppedAt.home);
+    if (cursorSession) plan.cli.push('--resume', cursorSession);
+    const told = args.continued?.told || [];
+    const userPrompt = resumeId ? args.resumePrompt : cursorSession ? told.at(-1) : [args.prompt, ...told].join('\n\n');
+    // v1.2.4: the user's chat keeps the shared profile (its conversations can be continued there). Every
+    // other agy that may run beside it, a subagent, a background job or a second chat, has its own.
+    const ownGemini = provider === 'gemini' && (resumeId ? stoppedAt.home !== sharedGemini : args.background === true || !!this.geminiMainConfig);
+    const agyHome = resumeId ? stoppedAt.home : ownGemini ? this.isolatedGemini(id) : sharedGemini;
+    const agySettingsPath = path.join(agyHome, '.gemini/antigravity-cli/settings.json');
+    const agyMcpDir = path.join(agyHome, '.gemini/config');
     const agyMcpPath = path.join(agyMcpDir, 'mcp_config.json');
-    let wroteGeminiConfig = false;
-    const restoreGeminiConfig = () => {
-      if (provider !== 'gemini' || !wroteGeminiConfig) return;
-      wroteGeminiConfig = false;
-      if (args.background !== true && this.geminiMainConfig?.id === id) {
-        this.geminiMainConfig = null;
-        try {
-          fs.writeFileSync(agyMcpPath, JSON.stringify({ mcpServers: {} }));
-        } catch {}
-      } else if (args.background === true && this.geminiMainConfig) {
-        try {
-          fs.writeFileSync(agySettingsPath, JSON.stringify(this.geminiMainConfig.settings));
-          fs.writeFileSync(agyMcpPath, JSON.stringify(this.geminiMainConfig.mcp));
-        } catch {}
-      }
+    // `keep`: an extra instruction goes on in this conversation, so its profile stays for that run
+    const restoreGeminiConfig = (keep = false) => {
+      // finish() still reads the pictures of the answer from it in this tick
+      if (ownGemini && !keep) return void setImmediate(() => this.dropIsolatedGemini(agyHome));
+      if (provider !== 'gemini' || (!ownGemini && this.geminiMainConfig?.id !== id)) return;
+      if (!ownGemini) this.geminiMainConfig = null;
+      try {
+        fs.writeFileSync(agyMcpPath, JSON.stringify({ mcpServers: {} }));
+      } catch {}
+    };
+    pendingJob.undo = () => {
+      cleanupSubagentMcp();
+      restoreGeminiConfig();
     };
     if (plan.geminiSettings) {
       const agyMcpPayload = mcpTurn
@@ -1809,6 +1940,7 @@ class Providers {
                 disabled: false,
                 url: mcpTurn.url,
                 headers: { Authorization: `Bearer ${mcpTurn.token}` },
+                timeoutSeconds: MCP_CALL_MS / 1000, // the one field agy reads (checked with 1.4.7 and 1.6.3)
               },
             },
           }
@@ -1816,10 +1948,7 @@ class Providers {
       fs.writeFileSync(agySettingsPath, JSON.stringify(plan.geminiSettings));
       fs.mkdirSync(agyMcpDir, { recursive: true });
       fs.writeFileSync(agyMcpPath, JSON.stringify(agyMcpPayload));
-      wroteGeminiConfig = true;
-      if (args.background !== true && mcpTurn) {
-        this.geminiMainConfig = { id, settings: plan.geminiSettings, mcp: agyMcpPayload };
-      }
+      if (!ownGemini) this.geminiMainConfig = { id };
     }
     // v0.9.25: Cursor reads the pictures in their own folder, guarded by Charles' hook. Without the
     // hook files Cursor would let every read through, so the message stops instead.
@@ -1836,6 +1965,8 @@ class Providers {
         write: writeAllowed,
         node: fs.existsSync(cursorNode) ? cursorNode : '',
         hook: fs.existsSync(cursorHook) ? cursorHook : '',
+        web: plan.cursorWeb === true,
+        mcpTools: aiExtMcpTools.map((t) => t.name),
       });
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(openConf.cli));
       if (openConf?.hooks) {
@@ -1854,6 +1985,8 @@ class Providers {
       const conf = require('./provider-tools.cjs').cursorPictureConfig(plan.cursorFolder, node, hook, plan.cursorReadable || [], {
         allowSubagents: Boolean(plan.cursorSubagentMcp),
         allowWrite: Boolean(plan.cursorWrite),
+        web: plan.cursorWeb === true,
+        mcpTools: aiExtMcpTools.map((t) => t.name),
       });
       fs.mkdirSync(path.join(plan.cursorFolder, '.cursor'), { recursive: true });
       fs.writeFileSync(path.join(plan.cursorFolder, '.cursor/cli.json'), JSON.stringify(conf.cli));
@@ -1921,6 +2054,8 @@ class Providers {
     };
     /** Draws the SVGs of an answer → the text without them (Claude, EVREN, Copilot). */
     const drawSvgs = async (answer) => {
+      // v1.2.4: a video storyboard is JSON whose scenes hold SVGs: they stay where they are
+      if (args.video === true) return answer;
       const { text: rest, svgs } = drawing.extractDrawings(answer);
       if (!svgs.length) return answer;
       const results = await Promise.all(svgs.map(drawSvg));
@@ -1928,7 +2063,7 @@ class Providers {
     };
     /** The model's own words while it works: a drawing in them opens its card and completes it. */
     const drawSpoken = (text) => {
-      if (typeof text === 'string') for (const svg of drawing.extractDrawings(text).svgs) void drawSvg(svg);
+      if (args.video !== true && typeof text === 'string') for (const svg of drawing.extractDrawings(text).svgs) void drawSvg(svg);
     };
     // These CLIs report no tool steps. When the answer is based on a document or on
     // mail Charles fetched, report one reading step so Slime shows its reading animation.
@@ -1956,13 +2091,27 @@ class Providers {
     // the folders named in the chat, "Tam erişim" with commands, or nothing.
     // v1.0.8: EVREN too (its tools are Charles' own, evren-tools.cjs)
     const reach = plan.reach || null;
-    const accessHeader = require('./provider-tools.cjs').accessPrompt(reach, { project: plan.tools ? plan.cwd : null, access: args.access });
+    const accessHeader =
+      require('./provider-tools.cjs').accessPrompt(reach, { project: plan.tools ? plan.cwd : null, access: args.access }) +
+      (internet
+        ? isHttp
+          ? 'İnternet erişimin var: wiki_search ile Vikipedi’de arayabilir, web_fetch ile herkese açık bir web sayfasını açıp okuyabilirsin. Güncel bilgi gerektiğinde kullan ve açtığın sayfaların adresini yaz.\n'
+          : require('./provider-tools.cjs').INTERNET_RULE
+        : '') +
+      (pageTools.length && mcpTurn
+        ? 'Bir web sayfasını açmak için ' + mcpTurn.serverName + ' MCP sunucusundaki web_fetch aracını call_mcp_tool ile çağır ({"url":"https://…"}); arama için search_web kullan. Kullanıcı bir adres verdiyse arama sonucuyla yetinme, o sayfayı aç. Sayfa açmak için komut çalıştırma.\n'
+        : '');
     const subagentToolsActive = isHttp
       ? allowSubagentTools
       : provider === 'cursor'
         ? Boolean(plan.cursorSubagentMcp && mcpTurn && allowSubagentTools)
         : Boolean(mcpTurn && allowSubagentTools);
-    const aiExtHeader = aiExt?.instructions ? String(aiExt.instructions) : '';
+    const aiExtHeader =
+      (aiExtMcpTools.length && !isHttp && !mcpTurn) || (isAbacus && aiExt?.instructions)
+        ? 'Bu bağlantıda Charles eklenti araçları (charles_* ve aşağıda adı geçen araçlar) çağrılamaz. Aşağıdaki çalışma kurallarını ve hazır verilen bilgileri kullan; araç çağırmayı deneme.\n' + String(aiExt?.instructions || '')
+        : aiExt?.instructions
+          ? String(aiExt.instructions)
+          : '';
     // Voice turns skip chat-only formatting, drawing, and question-card rules to minimize prompt size and latency.
     const prompt = args.voice === true
       ? (
@@ -1973,16 +2122,18 @@ class Providers {
           texts.map((a) => a.text).join('\n')
         )
       : (
-          accessHeader +
+          (noLocalTools
+            ? 'Araç, dosya, internet, AI Eklentileri ve alt ajan erişimi yok. Bunlar istenirse kullanıcıya Ayarlar → AI Modelleri bölümünden Qwen3.5 4B’yi indirmesi gerektiğini söyle. İşlem yapmış gibi davranma.\n'
+            : accessHeader) +
           (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review) + '\n' : '') +
           aiExtHeader +
           // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
-          (drawing.SVG_PROVIDERS.includes(provider) ? drawing.drawInstruction(task) + '\n' : '') +
+          (drawing.SVG_PROVIDERS.includes(provider) && args.video !== true ? drawing.drawInstruction(task) + '\n' : '') +
           ((provider === 'claude' || provider === 'gemini') && !args.background && !args.subagent && task !== 'image' &&
               (plan.tools || args.access === 'full' || plan.reach?.dirs?.length || mcpTurn || ['web', 'research'].includes(task))
             ? 'Çok adımlı işlerde ilk aracı çağırmadan önce neyi kontrol edeceğini, önemli adımlar arasında da ne bulduğunu ve sırada ne olduğunu kullanıcıya kendi dilinde birer kısa metin mesajıyla bildir. Son yanıtta bu mesajları tekrarlama.\n'
             : '') +
-          (provider === 'gemini'
+          (provider === 'gemini' && args.video !== true
             ? (task === 'image' ? 'Kullanıcı Görsel oluştur seçti: bu mesajda yerleşik görsel oluşturucunla bir görsel üret. ' : '') +
               'Kullanıcı bir resim, çizim ya da görsel isterse ASCII çizme; yerleşik image-generator aracını invoke_subagent ile çağır (varsa doğrudan generate_image kullanabilirsin). Üretim sonucunu bekle. Başarısız olursa açıkça belirt. Charles onu sohbette gösterir; dosya yolunu yazma. Görseli üretirken "oluşturuyorum" gibi ara bilgi cümlesi yazma; görsel hazır olunca kullanıcının dilinde kısa bir cümle yaz.\n'
             : '') +
@@ -1991,8 +2142,7 @@ class Providers {
             : task === 'research'
               ? 'Kullanıcı Derin araştırma seçti. Web arama aracınla birden fazla güvenilir kaynağı incele, iddiaları karşılaştır, tarih ve belirsizlikleri belirt ve kaynak bağlantılarıyla kapsamlı bir rapor hazırla.\n'
               : '') +
-          ASK_FORMAT.trim() +
-          '\n' +
+          (args.video === true ? '' : ASK_FORMAT.trim() + '\n') +
           require('../core/untrusted.cjs').SECURITY_RULE.trim() +
           '\n' +
           userPrompt +
@@ -2036,12 +2186,12 @@ class Providers {
       let answer = '';
       let startedItem = false;
       // v0.9.25: a drawing never shows as code while it streams; its card opens instead
-      const shown = drawing.drawingFilter(drawStart, drawSvg);
+      const shown = args.video === true ? { push: (piece) => piece, flush: () => '' } : drawing.drawingFilter(drawStart, drawSvg);
       const done = async (error) => {
         if (job.finished) return;
         job.finished = true;
         this.jobs.delete(agent);
-        if (!error && !answer.trim()) error = 'EVREN yanıtı boş geldi.';
+        if (!error && !answer.trim()) error = isLocal ? 'Yerel model boş yanıt verdi. Yeniden dene.' : 'EVREN yanıtı boş geldi.';
         if (!error) answer = await drawSvgs(answer);
         if (reading) emit('item/completed', { item: readItem(error ? 'failed' : 'completed') });
         // v1.0.8: EVREN works in the project now too: its project step ends like the CLIs' do
@@ -2074,26 +2224,55 @@ class Providers {
         }
         emit('item/agentMessage/delta', { itemId: id, delta: visible });
       };
-      const plain = (text) => this.evren.chat({ model, prompt: text, effort, images: evrenImages, signal: controller.signal, onDelta });
+      const service = isLocal ? this.local : this.evren;
+      const plain = (text) => service.chat({ model, prompt: text, effort, images: evrenImages, signal: controller.signal, onDelta });
+      // v1.2.4: loading a model takes seconds (a large one half a minute): the chat says what it waits for
+      const loading = isLocal && this.local.cold(model, !!evrenImages && !this.local.model(model).reader)
+        ? { id: id + '-load', type: 'mcpToolCall', tool: 'local_model', command: 'Yerel model yükleniyor' }
+        : null;
+      const loadWait = loading ? new AbortController() : null;
+      let loaded = false;
+      const finishLoading = (ok) => {
+        if (loaded || !loading) return;
+        loaded = true;
+        loadWait.abort();
+        emit('item/completed', { item: { ...loading, status: ok ? 'completed' : 'failed' } });
+      };
+      if (loading) {
+        emit('item/started', { item: { ...loading, status: 'inProgress' } });
+        void this.local.whenWarm(model, loadWait.signal, !!evrenImages && !this.local.model(model).reader).then(finishLoading);
+      }
       // v1.0.8: with a reach, Charles' own tool loop (evren-tools.cjs). A server that refuses the tools
       // field gets the message without them, told that it has no tools.
       // v1.1.2: also expose subagent tools (`list_subagent_providers`, `run_subagents`) on top-level trusted turns.
       const evrenTools = require('./evren-tools.cjs');
       const subagentTool = allowSubagentTools
-        ? (name, rawArgs, { signal }) => executeSubagentTool(name, rawArgs, { ...args.subagentCtx, signal })
+        ? async (name, rawArgs, { signal }) => {
+            const result = await executeSubagentTool(name, rawArgs, { ...args.subagentCtx, signal });
+            if (isLocal && name !== 'list_subagent_providers' && !args.subagentCtx.subagents?.openBatches?.(args.subagentCtx.parentId)?.length)
+              return { ...result, text: 'Bekleyen görev yok. Sonuçları kullan, tekrar bekleme.\n' + result.text };
+            return result;
+          }
         : null;
       const evrenExtraTools = aiExt && typeof aiExt.openaiFunctionTools === 'function' ? aiExt.openaiFunctionTools() : [];
       const evrenExtraExec = aiExt?.execute ? (name, rawArgs, { signal }) => aiExt.execute(name, rawArgs, signal) : null;
       const evrenPrompt = subagentTool
-        ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review) + '\n' + prompt.slice(accessHeader.length)
+        ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review)
+          + (isLocal ? ' Tüm alt ajan görevlerini tek bir run_subagents çağrısında ver. Sonucu alınca doğrudan yanıtla.' : '')
+          + '\n' + prompt.slice(accessHeader.length)
         : prompt;
-      const answering = (subagentTool || evrenExtraTools.length || evrenTools.toolSpecs(plan.reach).length)
+      const answering = !noLocalTools && (subagentTool || evrenExtraTools.length || evrenTools.toolSpecs(plan.reach, { web: internet }).length)
         ? Promise.resolve()
-            .then(() => this.evren.prepare({ model, prompt: evrenPrompt, effort, images: evrenImages }))
+            .then(() => service.prepare({ model, prompt: evrenPrompt, effort, images: evrenImages }))
             .then((ready) =>
               evrenTools.runWithTools({
-                evren: this.evren,
+                evren: service,
                 ready,
+                web: internet,
+                ...(isLocal ? {
+                  maxHistory: 78000, maxResult: 16000,
+                  canWait: () => !!args.subagentCtx?.subagents?.openBatches?.(args.subagentCtx.parentId)?.length,
+                } : {}),
                 reach: plan.reach,
                 cwd: plan.cwd,
                 signal: controller.signal,
@@ -2107,16 +2286,21 @@ class Providers {
               }),
             )
             .catch((e) => {
+              if (isLocal) throw e;
               if (!e?.toolsRefused || job.cancelled) throw e;
               return plain(require('./provider-tools.cjs').accessPrompt(null, { canOpen: false }) + prompt.slice(accessHeader.length));
             })
         : plain(prompt);
       answering
         .then((text) => {
+          finishLoading(true);
           answer = text || answer;
           return done(null);
         })
-        .catch((e) => done(job.cancelled ? 'Yanıt durduruldu.' : e?.message || 'EVREN yanıtı alınamadı.'));
+        .catch((e) => {
+          finishLoading(false);
+          return done(job.cancelled ? 'Yanıt durduruldu.' : e?.message || (isLocal ? 'Yerel modelden yanıt alınamadı.' : 'EVREN yanıtı alınamadı.'));
+        });
       return { turnId: id };
     }
     const cli = plan.cli;
@@ -2140,7 +2324,7 @@ class Providers {
       cwd: plan.cwd,
       env:
         provider === 'gemini'
-          ? this.geminiEnv({ background: args.background === true })
+          ? this.geminiEnv({ background: args.background === true, home: agyHome })
           : isAbacus
             ? abacus.abacusEnv(this.env)
             : kit
@@ -2151,6 +2335,8 @@ class Providers {
     });
     child.charlesAbort = turnAbort;
     this.jobs.set(agent, child);
+    pendingJob.undo = null; // finish() cleans up from here on
+    pendingJob.started = true;
     const plainOutput = isAbacus || kit ? new (require('./cli-output.cjs').OutputTail)(MAX_ANSWER) : null;
     let stdout = '',
       stderr = '',
@@ -2171,8 +2357,44 @@ class Providers {
       finished = true;
       clearTimeout(timeout);
       clearClaudeCloseTimer();
-      cleanupSubagentMcp();
-      restoreGeminiConfig();
+      const tryAgain = !!(resumeId && agyConversation !== resumeId && !agySawStep && !timedOut && !child.cancelled);
+      // v1.2.4: Cursor ends every tool call after a minute, so it cannot wait for its subagents: its answer
+      // ends, and Charles runs it again in the same conversation when there is news of them
+      if (provider === 'cursor' && !child.cancelled && !timedOut) {
+        const said = error ? null : cursorResult(stdout);
+        const open = said && mcpTurn && allowSubagentTools ? args.subagentCtx.subagents.openBatches(args.subagentCtx.parentId) : [];
+        // the conversation could not be opened again: once more with the whole history and the news
+        const lost = !said && cursorSession && Date.now() - startedAt < 60000;
+        if (open.length || lost) {
+          cleanupSubagentMcp(true);
+          if (reading) emit('item/completed', { item: readItem('completed') });
+          const back = (e) => {
+            args.subagentCtx?.subagents?.closeBatches?.(args.subagentCtx.parentId);
+            this.jobs.delete(agent);
+            agent.busy = false;
+            imagesKit.removeStaged(plan.cwd);
+            emit('turn/completed', { turn: { id, status: 'failed', error: { message: e.message } } });
+          };
+          if (lost) {
+            imagesKit.removeStaged(plan.cwd);
+            this.jobs.delete(agent);
+            agent.busy = false; // send() takes the agent again before anything else can run
+            this.send(agent, { ...args.continued.first, continued: { first: args.continued.first, told: args.continued.told } }).catch(back);
+          } else {
+            const note = said.result.trim();
+            if (note) {
+              const item = { id: id + '-note', type: 'agentMessage', phase: 'commentary', text: note };
+              emit('item/started', { item: { ...item } });
+              emit('item/completed', { item });
+            }
+            this.resumeOnNews(agent, args, { id, emit, open, session: said.session, dir: plan.cwd }).catch(back);
+          }
+          return;
+        }
+      }
+      cleanupSubagentMcp(tryAgain);
+      const goesOn = !!(child.steered && agyConversation && agySawStep);
+      restoreGeminiConfig(goesOn);
       imagesKit.removeStaged(staged?.dir);
       imagesKit.removeStaged(ownDir);
       this.jobs.delete(agent);
@@ -2181,12 +2403,12 @@ class Providers {
       if (provider === 'claude') this.claudeUsage.invalidate();
       if (provider === 'gemini') this.quotaNeedsRefresh = true;
       // the next message continues here when it is the extra instruction that stopped this run
-      if (child.steered && agyConversation && agySawStep)
-        agent.agyResume = { id: agyConversation, cwd: plan.cwd, mode: args.mode, untrusted: !!args.untrusted };
+      if (goesOn)
+        agent.agyResume = { id: agyConversation, home: agyHome, cwd: plan.cwd, mode: args.mode, untrusted: !!args.untrusted };
       // The stopped conversation did not open (agy says so before `init`, or older versions open a
       // new empty one): send the message once more with the whole history.
       // The same turn goes on: no end is reported, so the chat stays busy and its queue waits.
-      if (resumeId && agyConversation !== resumeId && !agySawStep && !timedOut && !child.cancelled) {
+      if (tryAgain) {
         for (const item of started.values()) emit('item/completed', { item: { ...item, status: 'completed' } });
         if (reading) emit('item/completed', { item: readItem('completed') });
         if (plan.tools)
@@ -2194,9 +2416,10 @@ class Providers {
             item: { id: id + '-work', type: 'mcpToolCall', tool: 'project', status: 'completed', command: 'Proje klasöründe çalışıldı: ' + plan.cwd },
           });
         agent.busy = false; // send() takes the agent again before anything else can run
-        this.send(agent, { ...args, freshConversation: true }).catch((e) =>
-          emit('turn/completed', { turn: { id, status: 'failed', error: { message: e.message } } }),
-        );
+        this.send(agent, { ...args, freshConversation: true }).catch((e) => {
+          args.subagentCtx?.subagents?.closeBatches?.(args.subagentCtx.parentId);
+          emit('turn/completed', { turn: { id, status: 'failed', error: { message: e.message } } });
+        });
         return;
       }
       if (provider === 'copilot') this.copilotUsageReader?.invalidate?.();
@@ -2256,7 +2479,7 @@ class Providers {
       }
       // v0.9.25: the pictures of this answer: agy's own files, or the SVGs Claude drew
       if (!error && provider === 'gemini') {
-        const found = drawing.agyPictures({ text, brain: path.join(this.dir, 'gemini/.gemini/antigravity-cli/brain'), conversationId: agyResult?.conversation_id, since: startedAt });
+        const found = drawing.agyPictures({ text, brain: path.join(agyHome, '.gemini/antigravity-cli/brain'), conversationId: agyResult?.conversation_id, since: startedAt });
         text = found.text;
         for (const f of found.files) {
           try {
@@ -2313,6 +2536,9 @@ class Providers {
       killTree(child);
       finish('Yanıt zaman aşımına uğradı.');
     }, responseTimeout);
+    stillWaiting = () => {
+      if (!finished && Date.now() - startedAt < MAX_WORK_MS) timeout.refresh?.();
+    };
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     // Claude reports each tool step as a stream-json line: show it in the activity list
@@ -2499,12 +2725,17 @@ class Providers {
         if (this.cursorPlan) this.cursorPlan.checkedAt = 0;
         void this.refreshCursorPlan(this.cursorModels || [], true).catch(() => {});
       }
+      // v1.2.4: the same for a model Google took away (agy names it and lists the ones it knows)
+      const retired = provider === 'gemini' && code && /not recognized as a known model/i.test(stderr);
+      if (retired) void this.refreshGeminiModels().catch(() => {});
       exitCode = Number(code) || 0;
       // a kit reads its own failure (not signed in, allowance used up, …) from what the tool said
       if (kit) return finish(null);
       finish(
         refusal
           ? `Bu Cursor modeli ${refusal.tier} planında kullanılamıyor. ${refusal.tier} planında yalnız şunlar var: ${refusal.families.join(', ')}. Model listesi güncelleniyor; listeden başka bir model seç.`
+          : retired
+          ? 'Antigravity bu modeli artık sunmuyor. Model listesi yenileniyor; listeden başka bir model seç.'
           : code
             ? 'Hesap bağlantısını ve kullanım kotasını kontrol et. Ayarlardan yeniden giriş yapabilirsin.'
             : null,
@@ -2524,6 +2755,8 @@ class Providers {
         await new Promise((resolve, reject) => {
           child.stdin.write(imagesKit.claudeInput(combined, loadedImages), err => err ? reject(err) : resolve());
         });
+        // v1.2.4: Claude reads it when its tool call returns: a wait for subagents ends now
+        args.subagentCtx?.subagents?.wake?.(args.subagentCtx.parentId);
         return true;
       };
       child.stdin.write(imagesKit.claudeInput(prompt, claudeImages || []));
@@ -2540,6 +2773,55 @@ class Providers {
     }
     return { turnId: id };
   }
+  /**
+   * v1.2.4: the subagents of a Cursor answer work on after it ended (finish in startProviderTurn). The chat stays
+   * busy, nothing asks and no model runs meanwhile. When all are done, one fails or the user stops one, Cursor is
+   * run again in the same conversation with what happened. Stop and an extra instruction end the wait.
+   */
+  async resumeOnNews(agent, args, { id, emit, open, session, dir }) {
+    const ctx = args.subagentCtx;
+    const controller = new AbortController();
+    const over = new AbortController();
+    const waiting = {
+      cancelled: false,
+      steered: false,
+      charlesAbort: controller,
+      kill() {
+        this.cancelled = true;
+        controller.abort();
+      },
+    };
+    this.jobs.set(agent, waiting);
+    const item = { id: id + '-wait', type: 'mcpToolCall', tool: 'wait_subagents', command: 'Alt ajanlardan haber bekleniyor' };
+    emit('item/started', { item: { ...item, status: 'inProgress' } });
+    const news = await Promise.race(
+      open.map((b) => ctx.subagents.waitBatch(b.id, { parentId: ctx.parentId, signal: controller.signal, gone: over.signal }).then((outcome) => ({ b, outcome }))),
+    );
+    over.abort(); // the waits for the other batches
+    emit('item/completed', { item: { ...item, status: 'completed' } });
+    this.jobs.delete(agent);
+    agent.busy = false; // send() takes the agent again before anything else can run
+    if (waiting.cancelled) {
+      // an extra instruction: they go on, and the restarted answer is told about them (subagents.cjs openNote)
+      if (!waiting.steered) for (const b of open) ctx.subagents.cancelBatch(b.id);
+      imagesKit.removeStaged(dir);
+      emit('turn/completed', { turn: { id, status: 'interrupted', ...(waiting.steered ? { reason: 'steer' } : {}) } });
+      return;
+    }
+    const { text } = batchReply({ ...ctx, handover: true }, news.b.id, news.outcome);
+    const first = args.continued?.first || args;
+    const told = [
+      ...(args.continued?.told || []),
+      'Charles: Başlattığın alt ajanlardan haber geldi. Kullanıcının isteğini bununla sürdür; aynı görevleri yeniden başlatma.\n\n' + text,
+    ];
+    if (session && fs.existsSync(dir)) {
+      // the conversation has the question and its attachments
+      await this.send(agent, { ...first, attachments: [], continued: { first, told, session, dir } });
+    } else {
+      imagesKit.removeStaged(dir);
+      await this.send(agent, { ...first, continued: { first, told } });
+    }
+  }
   async steer(agent, text, attachments = []) {
     const child = this.jobs.get(agent);
     if (!child || typeof child.charlesSteer !== 'function')
@@ -2554,7 +2836,8 @@ class Providers {
     child.cancelled = true;
     if (opts && opts.steer) child.steered = true;
     try {
-      child.charlesAbort?.abort?.();
+      // v1.2.4: stopped for an extra instruction: the subagents work on (subagent-tool.cjs steered)
+      child.charlesAbort?.abort?.(opts?.steer ? steerReason() : undefined);
     } catch {}
     // v1.1.8: with Tam erişim the tool may have started commands: they stop with it, as in Codex
     require('./cli-output.cjs').killTree(child);
@@ -2571,6 +2854,7 @@ class Providers {
     try {
       this.subagentMcp?.close?.();
     } catch {}
+    this.local?.shutdown();
   }
 }
 module.exports = {

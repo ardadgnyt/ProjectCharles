@@ -30,8 +30,9 @@ export const PROVIDERS: [string, string][] = [
   ['abacus', 'Abacus AI'],
   ['evren', 'EVREN'],
   ['copilot', 'GitHub Copilot'],
+  ['local', 'Local'],
 ];
-const PREFIX = /^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|OpenAI)\s*·\s*/;
+const PREFIX = /^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|Local|Qwen|OpenAI)\s*·\s*/;
 
 /**
  * The provider an option belongs to ('' = no provider, e.g. "Önce hesap bağla").
@@ -41,7 +42,7 @@ const PREFIX = /^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN
  */
 export function optionProvider(option: HTMLOptionElement) {
   if (option.dataset.provider !== undefined) return option.dataset.provider;
-  const m = /^(gemini|claude|cursor|abacus|evren|copilot):/.exec(option.value);
+  const m = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(option.value);
   if (m) return m[1];
   return option.value ? 'gpt' : '';
 }

@@ -5,9 +5,10 @@
 // (gpt, gemini, claude, cursor, abacus, evren, copilot).
 //
 // Security & resource invariants:
-//   - MAX_CONCURRENT = 3, MAX_DEPTH = 1 (no recursive spawning), MAX_RETRIES = 1, MAX_TASKS_PER_RUN = 6.
+//   - MAX_CONCURRENT = 24, MAX_DEPTH = 1 (no recursive spawning), MAX_RETRIES = 1, MAX_TASKS_PER_RUN = 6.
+//     v1.2.4: every task of a batch starts at once, on any connection; only an explicit dependsOn waits.
 //   - Inherits and never escalates parent workspace/access boundaries; shell/command execution is
-//     never granted to subagents; write-capable subagents serialize writes on shared folders;
+//     never granted to subagents; write-capable subagents that run together are told about each other;
 //     untrusted input and second-opinion reviews stay strictly read-only.
 //   - Strips credentials/tokens/personal secrets from subagent context and fences subagent outputs
 //     via app/core/untrusted.cjs so subagent output is never treated as user permission.
@@ -21,7 +22,8 @@ const { readStore, writeStore } = require('../core/store.cjs');
 const { defuse, fence, SECURITY_RULE } = require('../core/untrusted.cjs');
 const { Agent } = require('./agent.cjs');
 
-const MAX_CONCURRENT = 3;
+// all chats together; a chat has at most a few batches of six, so nobody stands in line
+const MAX_CONCURRENT = 24;
 const MAX_DEPTH = 1;
 const MAX_RETRIES = 1;
 const MAX_TASKS_PER_RUN = 6;
@@ -34,9 +36,9 @@ const MAX_STORED_BATCHES = 60;
 const RESTART_CANCEL_REASON = 'Uygulama yeniden başlatıldığı için durduruldu';
 const SHUTDOWN_CANCEL_REASON = 'Uygulama kapatıldığı için durduruldu';
 
-const VALID_PROVIDERS = ['gpt', 'gemini', 'claude', 'cursor', 'abacus', 'evren', 'copilot'];
+const VALID_PROVIDERS = ['gpt', 'gemini', 'claude', 'cursor', 'abacus', 'evren', 'copilot', 'local'];
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled']);
-const SUBSCRIPTION_PREFIX = /^(gemini|claude|cursor|abacus|evren|copilot):/;
+const SUBSCRIPTION_PREFIX = /^(gemini|claude|cursor|abacus|evren|copilot|local):/;
 
 function providerFromModel(model, fallback = 'gpt') {
   const s = String(model || '').trim();
@@ -245,6 +247,12 @@ function parseSubagentPlan(text) {
   return bulletTasks;
 }
 
+const USER_STOP_REASON = 'Kullanıcı tarafından durduruldu';
+/** v1.2.4: the user pressed stop on this subagent (not the main answer ending, not a restart). */
+const stoppedByUser = (task) => task?.status === 'cancelled' && task.error === USER_STOP_REASON;
+// Subagents that fail or are stopped together (one after the other in the panel) are reported together.
+const TROUBLE_SETTLE_MS = 1500;
+
 /** Formats completed/settled subagent tasks into a fenced synthesis block for the main chat. */
 function formatSubagentSummary(tasks) {
   if (!Array.isArray(tasks) || !tasks.length) return '';
@@ -261,7 +269,7 @@ function formatSubagentSummary(tasks) {
     const body =
       t.status === 'completed'
         ? defuse(String(t.result || '').trim(), 12000)
-        : `Hata: ${defuse(String(t.error || 'Görev tamamlanamadı.'), 500)}`;
+        : `${t.status === 'cancelled' ? 'Neden' : 'Hata'}: ${defuse(String(t.error || 'Görev tamamlanamadı.'), 500)}`;
     return `[${t.role}] ${t.title} (${via ? via + ' · ' : ''}${statusLabel})\n${body}`;
   });
   return fence('alt_ajan_sonuclari', blocks.join('\n\n---\n\n'), { max: 70000 });
@@ -289,7 +297,9 @@ class SubagentManager extends EventEmitter {
     this.now = now;
     this.onUpdate = onUpdate;
     this.tasks = new Map();
-    this.batches = new Map(); // batchId -> { id, parentId, taskIds, promise, createdAt }
+    this.batches = new Map(); // batchId -> { id, parentId, taskIds, promise, createdAt, delivered, ended, watchers }
+    this.wakers = new Map(); // parentId -> Set of functions that end a running wait (wake)
+    this.wakes = new Map(); // parentId -> how often wake() was called
     this.queue = [];
     this.active = new Map(); // taskId -> { cancel: fn, agent, timer }
     this.shuttingDown = false;
@@ -381,7 +391,20 @@ class SubagentManager extends EventEmitter {
     }
   }
 
+  /**
+   * v1.2.4: a subagent ended. Its batch keeps the outcome (a row cleared from the panel does not lose it), and
+   * a failure or a stop reaches the waiting main AI at once instead of when the whole batch is over.
+   */
+  taskEnded(task) {
+    for (const batch of this.batches.values()) {
+      if (!batch.taskIds.includes(task.id) || batch.ended.has(task.id)) continue;
+      batch.ended.set(task.id, cloneTask(task));
+      if (task.status !== 'completed') for (const fn of [...batch.watchers]) fn();
+    }
+  }
+
   notify(changedTask = null) {
+    if (changedTask && TERMINAL_STATUSES.has(changedTask.status)) this.taskEnded(changedTask);
     this.save();
     const snapshot = this.list();
     const copy = changedTask ? cloneTask(changedTask) : null;
@@ -421,7 +444,7 @@ class SubagentManager extends EventEmitter {
     return this.list(parentId);
   }
 
-  buildSubagentPrompt(task, spec, { mode, access, folders = [], upstreamSummary = '' }) {
+  buildSubagentPrompt(task, spec, { mode, access, folders = [], upstreamSummary = '', siblings = [] }) {
     const cleanPrompt = stripSensitiveContext(spec.prompt || task.title);
     const contextText = spec.context ? `\nBağlam:\n${fence('baglam_verisi', stripSensitiveContext(spec.context), { max: 30000 })}\n` : '';
     const upstreamText = upstreamSummary
@@ -449,6 +472,10 @@ class SubagentManager extends EventEmitter {
       (canWrite
         ? `- İzin verilen dosyaları doğrudan okuyup düzenleyebilirsin; yaptığın değişiklikleri özetle.\n`
         : `- Yalnızca okuma/inceleme yap; dosya değiştirme.\n`) +
+      (canWrite && siblings.length
+        ? `- Şu alt ajanlar da aynı anda dosya düzenliyor: ${siblings.map((s) => `[${s.role}] ${s.title}`).join('; ')}. Yalnızca kendi görevinin dosyalarını değiştir; ortak bir dosyada her düzenlemeden hemen önce ilgili bölümü yeniden oku, yalnızca kendi satırlarını değiştir ve dosyayı baştan yazma.\n`
+        : '') +
+      `- Gereksiz dosya okuma ve tekrar yapma: önce ara, sonra yalnızca ilgili satır aralığını oku. Raporunda uzun dosya dökümü verme; dosya:satır ve sonucu yaz.\n` +
       `- Yeni alt ajan başlatma, yetki yükseltme talep etme, kabuk/terminal komutu çalıştırma.\n` +
       `-${SECURITY_RULE}\n`;
     return `${boundary}${contextText}${upstreamText}\nAlt Görev Talimatı:\n${cleanPrompt}`;
@@ -456,7 +483,7 @@ class SubagentManager extends EventEmitter {
 
   /**
    * Enqueues and runs a batch of subagent tasks (up to MAX_TASKS_PER_RUN = 6), executing at most
-   * MAX_CONCURRENT = 3 at a time. Returns a Promise resolving to the settled task snapshots,
+   * MAX_CONCURRENT at a time (all of one batch). Returns a Promise resolving to the settled task snapshots,
    * with `.tasks` (initial snapshots) and `.taskIds` attached immediately on the returned Promise.
    */
   run({
@@ -628,13 +655,8 @@ class SubagentManager extends EventEmitter {
       task.readOnly = !canWrite;
       // A read-only review restricts operations, not which files the parent can
       // already read. Never derive this authority from task text or tool arguments.
+      task.cliAnything = !untrusted && !!this.cliAnythingEnabled?.(task.parentId);
       task.fullRead = !untrusted && parentAccess === 'full' && forceReadOnly;
-      // Full access can touch any folder. Project jobs lock every shared root, including aliases.
-      const writeScope = !canWrite ? null : taskAccess === 'full' ? ['*'] :
-        [safeCwd, ...taskFolders].map(dir => {
-          try { dir = fs.realpathSync(dir); } catch {}
-          return path.win32.resolve(dir).toLowerCase().replace(/[\\/]+$/, '');
-        });
       this.queue.push({
         task,
         spec: taskSpec,
@@ -642,7 +664,6 @@ class SubagentManager extends EventEmitter {
         mode: safeMode,
         access: taskAccess,
         canWrite,
-        writeScope,
         cwd: safeCwd,
         folders: taskFolders,
         attachments: safeAttachments,
@@ -678,22 +699,24 @@ class SubagentManager extends EventEmitter {
       taskIds: createdIds.slice(),
       promise: allDone,
       createdAt: this.now(),
+      delivered: new Set(), // tasks whose results the main AI already has (subagent-tool.cjs)
+      ended: new Map(), // taskId -> the task as it ended
+      watchers: new Set(), // waits to tell about a failed or stopped task
     });
+    // one that ended before the batch was known (refused at once)
+    for (const id of createdIds) {
+      const task = this.tasks.get(id);
+      if (task && TERMINAL_STATUSES.has(task.status)) this.taskEnded(task);
+    }
     while (this.batches.size > MAX_STORED_BATCHES) {
-      let evictKey = null;
-      for (const [k, b] of this.batches.entries()) {
-        if (k === batchId) continue;
-        const done = b.taskIds.every((tid) => {
-          const t = this.tasks.get(tid);
-          return !t || TERMINAL_STATUSES.has(t.status);
-        });
-        if (done) {
-          evictKey = k;
-          break;
-        }
-      }
-      if (!evictKey) break;
-      this.batches.delete(evictKey);
+      const over = [...this.batches.values()].filter((b) => b.id !== batchId && b.taskIds.every((tid) => {
+        const t = this.tasks.get(tid);
+        return !t || TERMINAL_STATUSES.has(t.status);
+      }));
+      const unread = (b) => b.byAgent && !b.closed && b.taskIds.some((tid) => !b.delivered.has(tid));
+      const evict = over.find((b) => !unread(b)) || over[0]; // a result nobody has read yet goes last
+      if (!evict) break;
+      this.batches.delete(evict.id);
     }
     return allDone;
   }
@@ -705,6 +728,7 @@ class SubagentManager extends EventEmitter {
   cancelBatch(batchId, reason = 'Ana görev durduruldu') {
     const batch = this.getBatch(batchId);
     if (!batch) return 0;
+    batch.closed = true;
     let count = 0;
     for (const id of batch.taskIds) {
       if (this.cancel(id, reason)) count++;
@@ -713,11 +737,68 @@ class SubagentManager extends EventEmitter {
   }
 
   /**
-   * Waits for an existing batch up to `sliceMs` (0 = wait until completion) without cancelling
-   * running subagents when the wait slice elapses. Lets MCP clients with fixed tool-call deadlines
-   * (such as 3 minutes) resume seamlessly via `wait_subagents`.
+   * v1.2.4: ends the waits of a chat's main AI without touching its subagents. A wait lasts until its
+   * subagents are done (every return makes the main AI read its whole context again), so an instruction
+   * the user sends meanwhile would otherwise be read only then.
    */
-  async waitBatch(batchId, { parentId = null, sliceMs = 0, signal = null } = {}) {
+  wake(parentId) {
+    const pid = String(parentId || '');
+    this.wakes.set(pid, this.wakeCount(pid) + 1);
+    const set = this.wakers.get(pid);
+    if (!set) return 0;
+    const all = [...set];
+    for (const fn of all) fn();
+    return all.length;
+  }
+
+  /** An instruction can arrive before the wait has begun (the accounts are checked first): waitBatch({ since }). */
+  wakeCount(parentId) {
+    return this.wakes.get(String(parentId || '')) || 0;
+  }
+
+  /**
+   * v1.2.4: batches of the running answer whose results its AI does not have yet. An extra instruction
+   * restarts Antigravity, Cursor and Copilot; their subagents used to be thrown away with the old
+   * process. They go on now, and the restarted answer is told where to get the results.
+   */
+  openBatches(parentId) {
+    const pid = String(parentId || '');
+    // `byAgent`: started by an AI (subagent-tool.cjs), not by the user in the panel. A row cleared from the
+    // panel does not hide a result nobody has read yet, and a task the user stopped is news too.
+    return [...this.batches.values()].filter((b) => b.parentId === pid && b.byAgent && !b.closed &&
+      b.taskIds.some((id) => !b.delivered.has(id)));
+  }
+  /** The tasks of a batch as they are now; one cleared from the panel as it ended. */
+  batchTasks(batch) {
+    return batch.taskIds.map((id) => this.get(id) || batch.ended.get(id)).filter(Boolean);
+  }
+  /** A new message of the user: what earlier answers left behind ends, nobody would read its results. */
+  closeBatches(parentId) {
+    for (const b of this.openBatches(parentId)) this.cancelBatch(b.id);
+  }
+  /** The restarted answer owns the open batches: they end when it is stopped or finished. */
+  adoptBatches(parentId, signal) {
+    for (const b of this.openBatches(parentId))
+      signal?.addEventListener?.('abort', () => {
+        if (!signal.reason?.steer) this.cancelBatch(b.id);
+      }, { once: true });
+  }
+  openNote(parentId) {
+    const open = this.openBatches(parentId);
+    if (!open.length) return '';
+    const state = { completed: 'bitti', failed: 'başarısız oldu', cancelled: 'durduruldu' };
+    const rows = open.map((b) => `- batchId "${b.id}": ` + this.batchTasks(b).map((t) => `[${t.role}] ${t.title}${state[t.status] ? ` (${state[t.status]})` : ''}`).join('; '));
+    return '\n\n(Charles: Kesilen yanıtta başlattığın alt ajanlar çalışmayı sürdürüyor. Aynı görevleri yeniden başlatma; sonuçlarını wait_subagents aracıyla al. Ek talimat bu görevleri gereksiz kıldıysa sonuçlarını bekleme.\n' + rows.join('\n') + ')';
+  }
+
+  /**
+   * v1.2.4: waits for an event of a batch, never for a clock: every task has ended, one failed or was stopped
+   * (`trouble`; the others go on), the user wrote (wake), the main answer was stopped (`signal`) or the
+   * connection the wait came over closed (`gone`). What happened between two waits is still there: a failure
+   * nobody was told about ends the next wait at once. `sliceMs` is only for a client that ends every call
+   * after a fixed time (Cursor); 0 = no limit. The subagents are never cancelled here.
+   */
+  async waitBatch(batchId, { parentId = null, sliceMs = 0, signal = null, since = null, gone = null, settleMs = TROUBLE_SETTLE_MS } = {}) {
     const batch = this.getBatch(batchId);
     if (!batch) {
       return { found: false, done: true, batchId: String(batchId || ''), tasks: [] };
@@ -725,63 +806,82 @@ class SubagentManager extends EventEmitter {
     if (parentId && batch.parentId !== String(parentId)) {
       return { found: false, done: true, batchId: batch.id, tasks: [] };
     }
-    const snapshot = () => batch.taskIds.map((id) => this.get(id)).filter(Boolean);
+    const snapshot = () => this.batchTasks(batch);
+    const isOver = (tasks) => tasks.length === batch.taskIds.length && tasks.every((t) => TERMINAL_STATUSES.has(t.status));
+    const news = () => batch.taskIds.some((id) => !batch.delivered.has(id) && ['failed', 'cancelled'].includes(batch.ended.get(id)?.status));
     const current = snapshot();
-    if (current.length && current.every((t) => TERMINAL_STATUSES.has(t.status))) {
+    if (isOver(current)) {
       return { found: true, done: true, batchId: batch.id, tasks: current, summary: formatSubagentSummary(current) };
     }
     if (signal?.aborted) {
       return { found: true, done: false, cancelled: true, batchId: batch.id, tasks: current };
     }
+    if (gone?.aborted) {
+      return { found: true, done: false, gone: true, batchId: batch.id, tasks: current };
+    }
+    if (since !== null && since !== this.wakeCount(batch.parentId)) {
+      return { found: true, done: false, woken: true, batchId: batch.id, tasks: current };
+    }
     const waiters = [batch.promise.then((settled) => ({ done: true, tasks: settled, summary: settled.summary }))];
-    let sliceTimer = null;
+    const cleanup = [];
+    const waitFor = (attach) => waiters.push(new Promise((resolve) => cleanup.push(attach(resolve))));
+    const onAbortOf = (target, outcome) =>
+      waitFor((resolve) => {
+        const fn = () => resolve({ done: false, ...outcome, tasks: snapshot() });
+        target.addEventListener('abort', fn, { once: true });
+        return () => target.removeEventListener('abort', fn);
+      });
     if (Number(sliceMs) > 0) {
-      waiters.push(
-        new Promise((resolve) => {
-          sliceTimer = setTimeout(() => {
-            resolve({ done: false, tasks: snapshot() });
-          }, Math.max(25, Number(sliceMs)));
-          sliceTimer.unref?.();
-        }),
-      );
+      waitFor((resolve) => {
+        const timer = setTimeout(() => resolve({ done: false, tasks: snapshot() }), Math.max(25, Number(sliceMs)));
+        timer.unref?.();
+        return () => clearTimeout(timer);
+      });
     }
-    let onAbort = null;
-    if (signal) {
-      waiters.push(
-        new Promise((resolve) => {
-          onAbort = () => resolve({ done: false, cancelled: true, tasks: snapshot() });
-          signal.addEventListener('abort', onAbort, { once: true });
-        }),
-      );
-    }
+    waitFor((resolve) => {
+      let timer = null;
+      const tell = () => {
+        timer = null;
+        const tasks = snapshot();
+        if (news() && !isOver(tasks)) resolve({ done: false, trouble: true, tasks }); // over: batch.promise answers
+      };
+      const fn = () => {
+        timer ??= setTimeout(tell, Math.max(0, Number(settleMs) || 0));
+      };
+      batch.watchers.add(fn);
+      if (news()) fn();
+      return () => {
+        clearTimeout(timer);
+        batch.watchers.delete(fn);
+      };
+    });
+    waitFor((resolve) => {
+      const wakers = this.wakers.get(batch.parentId) || new Set();
+      this.wakers.set(batch.parentId, wakers);
+      const fn = () => resolve({ done: false, woken: true, tasks: snapshot() });
+      wakers.add(fn);
+      return () => {
+        wakers.delete(fn);
+        if (!wakers.size && this.wakers.get(batch.parentId) === wakers) this.wakers.delete(batch.parentId);
+      };
+    });
+    if (signal) onAbortOf(signal, { cancelled: true });
+    if (gone) onAbortOf(gone, { gone: true });
     try {
       const outcome = await Promise.race(waiters);
       return { found: true, batchId: batch.id, ...outcome };
     } finally {
-      if (sliceTimer) clearTimeout(sliceTimer);
-      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+      for (const fn of cleanup) fn();
     }
   }
 
   pump() {
     if (this.shuttingDown) return;
-    const activeWriteConflict = (scope) => {
-      if (!scope) return false;
-      for (const h of this.active.values()) {
-        if (!h.writeScope) continue;
-        if (scope.some(a => h.writeScope.some(b =>
-          a === '*' || b === '*' || a === b || a.startsWith(b + '\\') || b.startsWith(a + '\\'))))
-          return true;
-      }
-      return false;
-    };
     while (this.active.size < MAX_CONCURRENT && this.queue.length > 0) {
       const readyIdx = this.queue.findIndex((job) => {
         if (!job || job.task.status !== 'queued') return true;
-        // agy reads one settings file per profile. A simultaneous read-only
-        // review must not replace another child's write rules, or vice versa.
-        if (job.task.provider === 'gemini' && [...this.active.keys()].some(id => this.tasks.get(id)?.provider === 'gemini')) return false;
-        if (job.canWrite && activeWriteConflict(job.writeScope)) return false;
+        // v1.2.4: no turn-taking by connection or folder: each agy run has a profile of its own
+        // (providers.cjs isolatedGemini) and agents that write together know of each other.
         const deps = Array.isArray(job.depIds) ? job.depIds : [];
         return deps.every((depId) => {
           const dep = this.tasks.get(depId);
@@ -853,7 +953,6 @@ class SubagentManager extends EventEmitter {
       const handle = {
         controller,
         timer,
-        writeScope: job.writeScope || null,
         get agent() {
           return activeAgent;
         },
@@ -864,7 +963,10 @@ class SubagentManager extends EventEmitter {
       this.active.set(task.id, handle);
 
       try {
-        const prompt = this.buildSubagentPrompt(task, spec, { mode, access, folders, upstreamSummary });
+        const siblings = [...this.active.keys(), ...this.queue.filter((j) => !j.depIds?.length).map((j) => j.task.id)]
+          .map((id) => this.tasks.get(id))
+          .filter((t) => t && t.id !== task.id && t.canWrite && t.parentId === task.parentId);
+        const prompt = this.buildSubagentPrompt(task, spec, { mode, access, folders, upstreamSummary, siblings });
         const stepLogger = (actionText, kind = 'step') => {
           if (task.status !== 'running' || controller.signal.aborted) return;
           touchActivity();
@@ -1070,7 +1172,7 @@ class SubagentManager extends EventEmitter {
           answer += String(params.delta);
           // Only public assistant text. Stream to the view without rewriting the history on each token.
           const now = this.now();
-          if (!task.voice && now - lastPreview >= 150) {
+          if (!task.voice && !task.video && now - lastPreview >= 150) {
             lastPreview = now;
             this.emit('preview', { id:task.id, parentId:task.parentId, text:defuse(answer,40000) });
           }
@@ -1090,7 +1192,9 @@ class SubagentManager extends EventEmitter {
     done.catch(() => {});
 
     const modelArg = task.model === 'gpt' ? null : task.model;
+    const cli = task.cliAnything && !task.voice ? require('./extensions/cli-anything.cjs').childTools() : null;
     const sendArgs = {
+      ...(cli ? {cliAnythingChild:true, subagentTools:{...cli.codex, extraInstructions:cli.instructions}} : {}),
       cwd,
       mode,
       access,
@@ -1102,6 +1206,7 @@ class SubagentManager extends EventEmitter {
       stream: false,
       background: true,
       subagent: task.voice !== true,
+      video: task.video === true, // v1.2.4: a storyboard: JSON alone, no drawing or question rules (providers.cjs)
       fullRead: task.fullRead === true && task.readOnly === true,
       voice: task.voice === true,
       signal,
@@ -1110,6 +1215,7 @@ class SubagentManager extends EventEmitter {
     const PROVIDER_DISPLAY = {
       gemini: 'Antigravity',
       evren: 'EVREN',
+      local: 'Local',
       claude: 'Claude',
       cursor: 'Cursor',
       copilot: 'GitHub Copilot',
@@ -1137,7 +1243,7 @@ class SubagentManager extends EventEmitter {
   }
 
   /** Cancels a single queued or running subagent task without affecting sibling tasks. */
-  cancel(taskId, reason = 'Kullanıcı tarafından durduruldu') {
+  cancel(taskId, reason = USER_STOP_REASON) {
     const id = String(taskId || '');
     const task = this.tasks.get(id);
     if (!task || TERMINAL_STATUSES.has(task.status)) return false;
@@ -1171,6 +1277,7 @@ class SubagentManager extends EventEmitter {
   cancelParent(parentId, reason = 'Ana görev durduruldu') {
     const pid = String(parentId || '');
     let count = 0;
+    for (const b of this.batches.values()) if (b.parentId === pid) b.closed = true;
     for (const task of this.tasks.values()) {
       if (task.parentId === pid && !TERMINAL_STATUSES.has(task.status)) {
         if (this.cancel(task.id, reason)) count++;
@@ -1268,6 +1375,7 @@ module.exports = {
   runSubagents,
   parseSubagentPlan,
   formatSubagentSummary,
+  stoppedByUser,
   shouldUseSubagents,
   stripSensitiveContext,
   highestTaskRoomId,

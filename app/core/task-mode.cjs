@@ -1,5 +1,7 @@
 // Validates the optional task label sent with a chat message.
 const instructions = {
+  'video-native': 'Gemini Omni',
+  video: 'Video oluştur',
   web: 'Kullanıcı Web’de arama seçti. Bu soruyu mevcut web arama aracıyla güncel kaynaklardan araştır. Gerçekten açtığın kaynakları bağlantılarıyla belirt. Araç kullanılamıyorsa bunu açıkça söyle.',
   research:
     'Kullanıcı Derin araştırma seçti. Charles araştırma modunda mevcut web aracıyla birden fazla güvenilir kaynağı incele, iddiaları karşılaştır, tarih ve belirsizlikleri belirt, kaynak bağlantılarıyla kapsamlı bir rapor hazırla. Bu mod mevcut Codex modeliyle çalışır; ayrı ChatGPT Deep Research hizmetini çağırdığını iddia etme. Araç yoksa açıkça belirt.',

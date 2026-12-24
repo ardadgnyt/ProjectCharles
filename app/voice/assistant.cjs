@@ -118,11 +118,9 @@ function selectModel(id, list = [], preferred = null) {
       (id === 'gpt' ? !m.id.includes(':') : m.id.startsWith(id + ':')),
   );
   if (!candidates.length) return null;
-  // For Antigravity (gemini), never pick legacy static aliases (gemini:flash -> retired gemini-3.8-flash-medium,
-  // gemini:pro -> retired gemini-3.1-pro-high) when real account models are present; fall back to gemini:auto.
+  // For Antigravity (gemini) a model the account really lists; gemini:auto only when there is none.
   if (id === 'gemini') {
-    const isLegacyAlias = (m) => /^gemini:(?:pro|flash)$/i.test(m.id);
-    const real = candidates.filter((m) => m.id !== 'gemini:auto' && !isLegacyAlias(m));
+    const real = candidates.filter((m) => m.id !== 'gemini:auto');
     const geminiFast = [
       /flash-lite/i,
       /flash/i,
@@ -182,11 +180,7 @@ function selectSameProviderFallback(id, list = [], failedModel = '') {
   );
   if (!candidates.length) return null;
   if (id === 'gemini') {
-    return (
-      candidates.find((m) => m.id === 'gemini:auto')?.id ||
-      candidates.find((m) => !/^gemini:(?:pro|flash)$/i.test(m.id))?.id ||
-      null
-    );
+    return (candidates.find((m) => m.id === 'gemini:auto') || candidates[0]).id;
   }
   if (id === 'claude') {
     return candidates.find((m) => /sonnet/i.test(m.id))?.id || candidates.find((m) => m.isDefault)?.id || null;
@@ -367,14 +361,33 @@ class Assistant {
   }
 
   async status(update = null) {
-    const list = await accounts(this.d.agent);
     let p = this.prefs();
-    if (update && typeof update === 'object') {
-      if (update.provider !== undefined && update.provider !== '' && !PROVIDER_IDS.includes(update.provider)) {
-        throw Error(
-          (update.language || p.language) === 'en' ? 'Unsupported AI provider.' : 'Desteklenmeyen yapay zekâ sağlayıcısı.',
-        );
-      }
+    const hasUpdate = Boolean(update && typeof update === 'object');
+    const changingProvider = hasUpdate && update.provider !== undefined;
+
+    if (changingProvider && update.provider !== '' && !PROVIDER_IDS.includes(update.provider)) {
+      throw Error(
+        (update.language || p.language) === 'en' ? 'Unsupported AI provider.' : 'Desteklenmeyen yapay zekâ sağlayıcısı.',
+      );
+    }
+
+    // Persist non-provider settings (engine, voices, language, follow, interrupt, localPrivate)
+    // before awaiting accounts() so slow CLI probes cannot stall saving or let concurrent
+    // status() calls return stale engine/voice preferences.
+    if (hasUpdate && !changingProvider) {
+      const merged = {
+        ...p,
+        ...update,
+        voices: update.voices ? { ...p.voices, ...update.voices } : p.voices,
+        chosen: p.chosen,
+      };
+      p = this.save(preferences(merged, this.d.prefs.data.language));
+    }
+
+    const list = await accounts(this.d.agent);
+
+    if (changingProvider) {
+      p = this.prefs();
       const merged = {
         ...p,
         ...update,
@@ -382,7 +395,7 @@ class Assistant {
         chosen: p.chosen,
       };
       const next = preferences(merged, this.d.prefs.data.language);
-      if (update.provider !== undefined && next.provider !== p.provider) {
+      if (next.provider !== p.provider) {
         if (next.provider && !list.includes(next.provider)) {
           throw Error(
             next.language === 'en' ? 'Selected account is not connected.' : 'Seçilen hesap bağlı değil.',
@@ -391,9 +404,12 @@ class Assistant {
         next.chosen = Boolean(next.provider);
       }
       p = this.save(next);
-    } else if (!p.chosen && !p.provider && list.length === 1) {
-      // First setup with exactly one connected provider: auto-select and display it visibly.
-      p = this.save({ ...p, provider: list[0], chosen: false });
+    } else if (!hasUpdate) {
+      p = this.prefs();
+      if (!p.chosen && !p.provider && list.length === 1) {
+        // First setup with exactly one connected provider: auto-select and display it visibly.
+        p = this.save({ ...p, provider: list[0], chosen: false });
+      }
     }
 
     p = this.prefs();

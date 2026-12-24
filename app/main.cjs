@@ -147,6 +147,8 @@ let wakeVoice,
   pluginTimer;
 const { isLoginUrl } = require('./core/policy.cjs');
 const root = path.resolve(__dirname, '..');
+// whole seconds: WhatsApp's own times have no smaller part, and a message sent right after the start counts
+const charlesStartedAt = Math.floor(require('node:perf_hooks').performance.timeOrigin / 1000) * 1000;
 app.setName('Charles');
 protocol.registerSchemesAsPrivileged([
   {
@@ -915,6 +917,7 @@ function whatsappLive() {
   if (!waLive) {
     const { WhatsAppLive } = require('./plugins/whatsapp-live.cjs');
     waLive = new WhatsAppLive({
+      startedAt: charlesStartedAt,
       dir: path.join(app.getPath('userData'), 'whatsapp'),
       // v0.8.11: a photo becomes a small JPEG for the card (kept in memory only)
       thumbnail: (bytes) => {
@@ -935,15 +938,16 @@ function whatsappLive() {
         mailBubble.waAutoClose = state.autoClose;
         if (mailBubble.items.some((i) => i.kind === 'whatsapp')) void mailBubble.render();
       }
-      if (state.link !== 'connected') for (const i of [...(mailBubble?.items || [])]) if (i.kind === 'whatsapp') mailBubble.remove(i.id);
+      // v1.2.4: a short break in the connection ("connecting") keeps the cards: nothing would show them again
+      if (!['connected', 'connecting'].includes(state.link)) for (const i of [...(mailBubble?.items || [])]) if (i.kind === 'whatsapp') mailBubble.remove(i.id);
       // v0.8.9: group messages turned off → their cards go too
       if (!state.groups) for (const i of [...(mailBubble?.items || [])]) if (i.kind === 'whatsapp' && /@(g\.us|newsletter|broadcast)$/.test(String(i.chat))) mailBubble.remove(i.id);
     });
     waLive.on('message', (m) => {
       const { update, quiet, ...item } = m;
+      if (quiet || !Number.isFinite(m.at) || m.at < charlesStartedAt) return;
       mailBubble?.upsert({ id: 'wa|' + m.chat, kind: 'whatsapp', ...item, quickReplies: waLive.settings.quickReplies }, { update: !!update });
       // Slime notices: a little happy face and a sound, like a new mail
-      // v0.9.13: not for messages that arrived while Charles was closed (they show quietly)
       if (!update && !quiet && !focusQuiet && win && !win.isDestroyed()) win.webContents.send('whatsapp-message', { name: m.name });
     });
   }
@@ -2130,6 +2134,7 @@ else {
           if (win && !win.isDestroyed()) win.webContents.send('subagents-updated', { tasks, changed });
         },
       });
+      subagents.cliAnythingEnabled = id => aiExtRegistry.resolveActive({roomOverrides:agent.rooms.get(String(id))?.aiExtensions}).includes('cli_anything');
       subagents.defaultClaudeEffort = () => v2.data.claudeSubagentEffort || 'auto';
       subagents.temporary = id => !!agent.rooms.get(String(id))?.temporary;
       subagents.on('preview', (v) => {
@@ -2222,7 +2227,8 @@ else {
             root,
             providers: agent.providers,
             prompt,
-            model: require('./ai/ask-once.cjs').backgroundModel(agent.providers?.enabled.primary),
+            model: require('./ai/ask-once.cjs').backgroundModel(agent.providers?.enabled.primary, agent.providers),
+            light: true,
             cwd: path.join(app.getPath('userData'), 'chat-workspace'),
           }),
         ingest: (file) => extras.ingest(file, { untrusted: true }),
@@ -2310,11 +2316,37 @@ else {
         if (typeof data?.name === 'string' && Array.isArray(data.windows)) {
           const windows = data.windows.slice(0,2).filter(w => w && ['fiveHour','weekly'].includes(w.window) && Number.isFinite(w.remaining))
             .map(w => ({window:w.window, remaining:w.remaining, resetsAt:Number.isFinite(w.resetsAt) && Math.abs(w.resetsAt)<8e12 ? w.resetsAt : null}));
-          const provider = ['gpt','gemini','claude','cursor','abacus','evren','copilot'].includes(data.provider) ? data.provider : null;
+          const provider = ['gpt','gemini','claude','cursor','abacus','evren','copilot','local'].includes(data.provider) ? data.provider : null;
           if (windows.length) quota = {...(provider ? {provider} : {}), name:data.name.slice(0,80), windows};
         }
         agent.local(String(prompt || '').slice(0, 2000), message.slice(0, 4000), quota);
         return true;
+      });
+      // v1.2.4: "Aynı modelle devam": the notices written so far are not shown when the chat is opened again
+      safeHandler('quota-closed', (provider, roomId) => agent.closeQuota(provider, roomId));
+      // v1.2.4: "İşi aktar" on the low-quota notice: the chat's AI writes the prompt the next AI goes on
+      // with (app/ai/handoff.cjs). One at a time per chat; nothing is sent, the text goes to the box.
+      const handoffs = new Map();
+      safeHandler('chat-handoff', (roomId, model) => {
+        const id = String(roomId || agent.active || '');
+        const room = agent.rooms.get(id);
+        if (!room) throw Error('Sohbet bulunamadı.');
+        if (demo) throw Error('Önizleme modunda iş aktarılamaz.');
+        if (handoffs.has(id)) return handoffs.get(id);
+        const cwd = path.join(app.getPath('userData'), 'chat-workspace');
+        fs.mkdirSync(cwd, { recursive: true });
+        const run = require('./ai/handoff.cjs')
+          .handoff({
+            sessions: agent,
+            room,
+            model: typeof model === 'string' && model.length < 200 ? model : null,
+            root,
+            cwd,
+            language: v2?.data?.language || 'tr',
+          })
+          .finally(() => handoffs.delete(id));
+        handoffs.set(id, run);
+        return run;
       });
       // Quota watcher (renderer, src/island/quota-watch.ts) also shows a bubble when small.
       safeHandler('charles-bubble', (v) => {
@@ -2792,8 +2824,8 @@ else {
       });
       safeHandler('panel-pointer-enter', () => {
         const p = screen.getCursorScreenPoint();
-        if (mailBubble?.contains(p)) {
-          mailBubble.hover(p);
+        if (dictation?.hover(p) || mailBubble?.contains(p)) {
+          mailBubble?.hover(p);
           if (!workspace && !ignoringPointer) {
             ignoreIslandPointer(true);
             ignoringPointer = true;
@@ -2865,11 +2897,14 @@ else {
       // The island shows the quota of the provider behind the selected model. The renderer
       // names that provider; without one the main AI chosen in settings is used.
       safeHandler('usage-read', async (force = false, requested = null) => {
-        const known = ['gpt', 'gemini', 'claude', 'cursor', 'abacus', 'evren', 'copilot'];
+        const known = ['gpt', 'gemini', 'claude', 'cursor', 'abacus', 'evren', 'copilot', 'local'];
         const provider = known.includes(requested)
           ? requested
           : agent.providers?.enabled.primary || 'gpt';
         if (demo) return { provider, fiveHour: null, weekly: null, credits: null, updatedAt: null };
+        // v1.2.4: a model on this computer has no allowance to run out of
+        if (provider === 'local')
+          return { provider, fiveHour: null, weekly: null, credits: null, updatedAt: Date.now(), unavailable: 'Bu bilgisayarda çalışır · kullanım sınırı yok' };
         // v0.8.0: the Abacus AI command line tool reports no usage limits
         if (provider === 'abacus')
           return { provider, fiveHour: null, weekly: null, credits: null, updatedAt: Date.now(), unavailable: 'Bilgi yok' };
@@ -3130,6 +3165,9 @@ else {
       // chat folders) and the quota panel follow its provider.
       safeHandler('default-model', (value) => {
         const result = extras.setDefaultModel(value);
+        // v1.2.4: a model on this computer never becomes the main AI: background jobs (mail triage) would
+        // load gigabytes into the graphics card on their own. They stay with the account they were on.
+        if (/^local:/.test(value || '')) return result;
         const provider = /^(gemini|claude|cursor|abacus|evren|copilot):/.test(value || '')
           ? String(value).split(':')[0]
           : 'gpt';
@@ -3720,6 +3758,11 @@ else {
         app.getPath('userData'),
         demo ? { register: () => true, unregister: () => {} } : globalShortcut,
         (id) => {
+          if (id === 'dictate') {
+            // Capture the foreground field before any panel or chat focus change.
+            void dictation?.toggle();
+            return;
+          }
           if (id === 'capture') {
             void beginCapture();
             return;
@@ -4289,6 +4332,14 @@ else {
         if (win && !win.isDestroyed()) win.webContents.send('provider-models-changed', { id, ...change });
       };
       agent.providers.onModelsChanged(notifyModelsChanged);
+      // v1.2.4: download progress of a local model (the settings card reads the rows itself)
+      let localTold = 0;
+      agent.providers.local.on('change', () => {
+        clearTimeout(localTold);
+        localTold = setTimeout(() => {
+          if (win && !win.isDestroyed()) win.webContents.send('local-models-changed');
+        }, 60);
+      });
       // v0.8.7: Claude takes images up to 5 MB; larger photos are scaled down to JPEG first.
       agent.providers.shrinkImage = (file, max) => {
         let img = nativeImage.createFromPath(file);
@@ -4302,6 +4353,7 @@ else {
       };
       // v0.9.25: Claude and EVREN draw SVG; this turns a drawing into the PNG the chat shows
       agent.providers.renderSvg = require('./ai/svg-render.cjs').createSvgRenderer({ BrowserWindow, session: require('electron').session });
+      const videoJob = require('./ai/video-turn.cjs').videoService({root,app,dialog,win,speech:voiceSpeech,providers:agent.providers,subagents,safeHandler});
       // v0.9.26 / v1.0.9 / v1.0.10: agy's own updater stays off (it opened a console); Charles
       // updates bundled CLIs (Codex, Claude Code, Antigravity) hidden in the background using
       // Chromium's network stack (net.fetch with Node fetch fallback) and checks every signed-in
@@ -4329,7 +4381,7 @@ else {
         let pendingCodexRefresh = false;
         let cliRetryTimer = null;
         let wakeModelTimer = null;
-        const applyCodexRefresh = async ({ recycleIdle = true, forceEmit = false } = {}) => {
+        const applyCodexRefresh = async ({ recycleIdle = true, forceEmit = false, keepThreads = false } = {}) => {
           const codexReady = agent.readyAgent();
           const codexKnownSignedOut = codexReady && codexReady.signedIn === false;
           if (codexKnownSignedOut) {
@@ -4341,7 +4393,7 @@ else {
             return;
           }
           pendingCodexRefresh = false;
-          const gpt = await agent.refreshModels({ force: true, recycleIdle }).catch(() => null);
+          const gpt = await agent.refreshModels({ force: true, recycleIdle, keepThreads }).catch(() => null);
           if (gpt?.changed || (forceEmit && gpt?.list?.length)) {
             notifyModelsChanged('gpt', { added: gpt?.added || [], removed: gpt?.removed || [], notify: false });
           }
@@ -4362,7 +4414,7 @@ else {
             await agent.providers.refreshAuth().catch(() => {});
             await agent.providers.refreshAllModels().catch(() => {});
             const codexIdle = !agent.hasBusyAgent();
-            await applyCodexRefresh({ recycleIdle: recycleCodex && codexIdle, forceEmit: false });
+            await applyCodexRefresh({ recycleIdle: recycleCodex && codexIdle, forceEmit: false, keepThreads: true });
           } catch {}
         };
         const checkCliUpdates = async ({ allowRetry = false, force = false } = {}) => {
@@ -4467,6 +4519,17 @@ else {
       safeHandler('evren-terms-accept', (version) => {
         if (demo) throw Error('Önizleme modunda hesap bağlanmaz.');
         return agent.providers.evrenTermsAccept(version);
+      });
+      // v1.2.4: the uncensored Qwen models on this computer (app/ai/local-models.cjs)
+      safeHandler('local-models', () => agent.providers.local.list());
+      safeHandler('local-model-download', (id) => {
+        if (demo) throw Error('Önizleme modunda model indirilemez.');
+        return agent.providers.local.download(id);
+      });
+      safeHandler('local-model-cancel', (id) => agent.providers.local.cancel(id));
+      safeHandler('local-model-remove', (id) => {
+        if (demo) throw Error('Önizleme modunda model silinemez.');
+        return agent.providers.local.remove(id);
       });
       // v0.9.27: GitHub Copilot (app/ai/cli-kits.cjs): the connection test
       safeHandler('providers-kit-test', (id) => {
@@ -4925,7 +4988,10 @@ else {
                   '|' +
                   (aiExt?.activeIds || []).join(',') +
                   '|' +
-                  (aiExt?.instructions ? require('node:crypto').createHash('sha256').update(aiExt.instructions).digest('hex') : ''),
+                  // v1.2.4: without the code map and the project notes: they change with every edited file, and
+                  // a new signature starts a new GPT thread that reads the whole chat again
+                  (aiExt?.stableInstructions ?? aiExt?.instructions ? require('node:crypto').createHash('sha256').update(aiExt.stableInstructions ?? aiExt.instructions).digest('hex') : ''),
+                wake: () => subagents?.wake(turnRoom),
                 execute: (name, toolArgs, signal) => {
                   if (subagentCtx && (name === 'list_subagent_providers' || name === 'run_subagents' || name === 'wait_subagents')) {
                     return executeSubagentTool(name, toolArgs, { ...subagentCtx, signal });
@@ -4935,11 +5001,14 @@ else {
                 },
               }
             : null;
+        if (!args.steer) subagents?.closeBatches(turnRoom);
+        else if (!subagentCtx) subagents?.cancelParent(turnRoom); // nobody could fetch their results
         const turn = await agent.send({
           roomId: turnRoom,
-          prompt: args.prompt,
-          displayPrompt: args.displayPrompt,
+          prompt: args.prompt + (args.steer && subagentCtx ? subagents.openNote(turnRoom) : ''),
+          displayPrompt: typeof args.displayPrompt === 'string' ? args.displayPrompt : args.prompt,
           task: turnTask.task,
+          videoJob: ['video','video-native'].includes(turnTask.task) ? videoJob : null,
           model: args.model,
           // v0.9.6: the effort panel's level ('' = Otomatik); each provider checks it again
           effort: typeof args.effort === 'string' ? args.effort.slice(0, 24) : '',
@@ -4952,6 +5021,8 @@ else {
             '\nResponse language: ' +
             ({ en: 'English', de: 'German', fr: 'French', es: 'Spanish', zh: 'Simplified Chinese' }[v2.data.language] || 'Turkish'),
           access: untrusted ? 'ask' : personal.data.access,
+          // v1.2.4: Ayarlar → "İnternet erişimi"; a turn with outside content never gets it
+          internet: !untrusted && personal.data.internet === true,
           folders,
           hasDocument: !!args.hasDocument,
           steer: Boolean(args.steer),
@@ -4959,6 +5030,9 @@ else {
           subagentTools,
           subagentCtx,
           aiExt,
+        }).catch((e) => {
+          if (args.steer) subagents?.closeBatches(turnRoom); // the restart failed: nobody takes them over
+          throw e;
         });
         // v0.9.24: what did not fit in one message is said, not left out in silence
         const shown = turnTask.dropped ? { ...turn, webOff: true } : turn;
@@ -5038,7 +5112,8 @@ else {
       safeHandler('interrupt', (opts = {}) => {
         if (opts?.roomId && opts.roomId !== agent.active) throw Error('Sohbet değişti. İşlem yapılmadı.');
         const steer = !!(opts && typeof opts === 'object' && opts.steer);
-        subagents?.cancelParent(agent.active);
+        // v1.2.4: an extra instruction does not throw away the work of the subagents (openNote below)
+        if (!steer) subagents?.cancelParent(agent.active);
         return agent.interrupt({ steer });
       });
       // v1.0.2: In-Charles Subagents IPC
@@ -5771,7 +5846,9 @@ else {
         const cursor = outside ? { x: point.x - outside.x, y: point.y - outside.y } : { x: point.x - bounds.x, y: point.y - bounds.y };
         if (hidden || stripSent || stripReader) refreshStrip();
         const visible = visibleBounds || bounds;
-        const onBubble = Boolean(mailBubble?.contains(point));
+        // v1.2.4: the push-to-talk pill too: its buttons were under the open panel (dictation.cjs hover)
+        const onPill = Boolean(dictation?.hover(point));
+        const onBubble = Boolean(mailBubble?.contains(point)) || onPill;
         // v0.8.13: a notification card is never under the island's pointer area
         const overIsland =
           point.x >= visible.x &&

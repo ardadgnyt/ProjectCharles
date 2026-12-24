@@ -81,6 +81,16 @@ button {
   font: inherit;
   font-size: var(--fs-i3);
 }
+button { cursor: pointer; }
+.dismiss {
+  flex: 0 0 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  font-size: var(--fs-i6);
+}
+.hint + .dismiss { margin-left: 0; }
+button:hover { background-color: rgba(255, 255, 255, 0.12); }
 button.primary {
   border-color: transparent;
   background: var(--cream-strong);

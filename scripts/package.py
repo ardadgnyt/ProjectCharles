@@ -33,7 +33,7 @@ SKIP_FILES = {
 # v1.0.0: the never-ship rules of scripts/release-pack.cjs (SKIP), at any depth: secrets, keys,
 # personal data and logs. Keep the two lists the same.
 NEVER = re.compile(
-    r'(^|/)(\.git|_update|_setup|dist-setup|_to_delete|__pycache__|graphify-out|history-images|\.qa|probe\.exe|ExplorerMenu\.lib|\.DS_Store|Thumbs\.db)(/|$)'
+    r'(^|/)(\.git|_update|_setup|dist-setup|_to_delete|__pycache__|graphify-out|history-images|history-videos|\.qa|probe\.exe|ExplorerMenu\.lib|\.DS_Store|Thumbs\.db)(/|$)'
     r'|(^|/)(\.env(\..*)?|Charles-creator\.json|charles-install\.json|charles-manifest\.json|personal\.json'
     r'|companion\.json|charles-history\.(json|sqlite)[^/]*|preferences\.json|subagents\.json(\.bak|\.tmp(-a)?)?|[^/]*\.enc\.json|[^/]*\.key|[^/]*\.pem|[^/]*\.log)$',
     re.I,

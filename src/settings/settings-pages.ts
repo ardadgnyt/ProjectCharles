@@ -243,6 +243,8 @@ export function settingsPages(api: any) {
   for (const [id, label] of [
     ['attach', 'Fotoğraf ve dosya ekle'],
     ['image', 'Görsel oluştur'],
+    ['video', 'Video oluştur'],
+    ['video-native', 'Gemini Omni · API'],
     ['web', 'Web’de arama'],
     ['research', 'Derin araştırma'],
   ]) {
@@ -272,6 +274,7 @@ export function settingsPages(api: any) {
     const model = modelSelect()?.value || '';
     for (const b of menu.querySelectorAll<HTMLButtonElement>('button[data-task]')) {
       const ok = supports(model, b.dataset.task || '');
+      if (b.dataset.task === 'video-native') b.hidden = !ok;
       b.disabled = !ok;
       b.setAttribute('aria-disabled', String(!ok));
       b.title = ok ? '' : t('Seçili yapay zekâ bunu yapamıyor.');

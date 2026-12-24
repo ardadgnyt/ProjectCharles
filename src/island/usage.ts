@@ -8,7 +8,7 @@ import { onUsage, publishUsage, sameReset } from './usage-feed';
 // composer (which follows the "main AI" setting when that changes). Every request carries
 // that provider explicitly, and a sequence number drops answers that arrive after the
 // user has already switched, so a slow Codex read can never overwrite a Gemini/Claude view.
-type Provider = 'gpt' | 'gemini' | 'claude' | 'cursor' | 'abacus' | 'evren' | 'copilot';
+type Provider = 'gpt' | 'gemini' | 'claude' | 'cursor' | 'abacus' | 'evren' | 'copilot' | 'local';
 
 const NAMES: Record<Provider, string> = {
   gpt: 'Codex',
@@ -18,6 +18,7 @@ const NAMES: Record<Provider, string> = {
   abacus: 'Abacus AI',
   evren: 'EVREN',
   copilot: 'GitHub Copilot',
+  local: 'Local', // v1.2.4: on this computer, no allowance
 };
 // Codex quota is cheap to read from the running app-server; Claude is one HTTPS call.
 // Gemini, Claude, Cursor, EVREN and Copilot refresh periodically while visible (and slower when hidden).
@@ -55,6 +56,7 @@ export const COLORS: Record<Provider, string> = {
   evren: '#E30A17', // v0.9.6: red
   // v0.9.27: the colours the user chose
   copilot: '#A3E635',
+  local: '#8b7bff', // v1.2.4
 };
 const REFRESH_ICON =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 6.4A5.3 5.3 0 1 0 13 10"/><path d="M13.4 2.8v3.8H9.6"/></svg>';
@@ -221,7 +223,7 @@ export function usageUI(
   const limitErrors = new Map<Provider, number>();
   const warned = loadWarned();
   const providerOf = (value: string): Provider =>
-    /^(gemini|claude|cursor|abacus|evren|copilot):/.test(value) ? (value.split(':')[0] as Provider) : 'gpt';
+    /^(gemini|claude|cursor|abacus|evren|copilot|local):/.test(value) ? (value.split(':')[0] as Provider) : 'gpt';
   let provider: Provider = providerOf(selected.value);
   let sequence = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;

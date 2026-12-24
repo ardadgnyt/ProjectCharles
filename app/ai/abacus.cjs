@@ -139,7 +139,7 @@ function parseAbacusModels(text) {
 // folders (abacus.ai/help/abacusai-desktop/permissions: edits outside its folder need an approval nobody
 // can give here). "Tam erişim" allows its file tools and Bash everywhere (allow rules), like Codex.
 // (Not tried live either.)
-function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, folders = [] }) {
+function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, folders = [], internet = false }) {
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
   if (typeof prompt !== 'string' || !prompt.trim()) throw Error('Mesaj boş.');
@@ -167,6 +167,8 @@ function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subage
       : reach.write
         ? ['Read', 'Glob', 'Grep', 'Edit', 'Write']
         : ['Read', 'Glob', 'Grep'];
+    // v1.2.4: "İnternet erişimi" (Ayarlar → Erişim ve onaylar)
+    if (internet) allowed.push('WebSearch', 'WebFetch');
     for (const t of allowed) cli.push('--allowed-tools', t);
     cli.push('--disallowed-tools', 'mcp__*');
     if (!reach.write) cli.push('--disallowed-tools', 'Edit', '--disallowed-tools', 'Write');
@@ -177,8 +179,9 @@ function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subage
   if (!reach.write) {
     cli.push('--permission-mode', 'plan');
     if (!tools)
-      deny.push('Edit', 'Write', 'WebFetch', ...(reach.dirs.length ? ['WebSearch'] : imageDir ? ['Glob', 'Grep', 'WebSearch'] : ['Read']));
+      deny.push('Edit', 'Write', ...(internet ? [] : ['WebFetch', ...(reach.dirs.length || imageDir ? ['WebSearch'] : [])]), ...(reach.dirs.length ? [] : imageDir ? ['Glob', 'Grep'] : ['Read']));
   } else cli.push('--permission-mode', 'accept-edits');
+  if (internet) cli.push('--allowed-tools', 'WebSearch', '--allowed-tools', 'WebFetch');
   for (const d of deny) cli.push('--disallowed-tools', d);
   return { cli, cwd, tools, reach, timeoutMs: working ? 20 * 60 * 1000 : 180000 };
 }

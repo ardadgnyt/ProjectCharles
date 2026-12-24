@@ -2,6 +2,9 @@
 const { EventEmitter } = require('node:events');
 // Codex takes up to 1 048 576 characters of input text per turn; Charles stays below it.
 const MAX_TURN_TEXT = 900000;
+// v1.2.4: Codex shortens a conversation only at about 245 000 tokens and reads all of it again at every
+// step: 78 steps of one job were measured at 17.4 million tokens. From here on it is summarised earlier.
+const COMPACT_AT = 150000;
 const fs = require('node:fs');
 const path = require('node:path');
 const { Rpc } = require('./rpc.cjs');
@@ -205,10 +208,16 @@ class Agent extends EventEmitter {
     folders = [],
     subagentTools = null,
     signal = null,
+    internet = false,
+    untrusted = false,
+    background = false,
   }) {
     signal?.throwIfAborted();
     this.requireReady();
     const selectedTask = require('../core/task-mode.cjs').taskMode(task);
+    // v1.2.4: "İnternet erişimi" (Ayarlar → Erişim ve onaylar): Codex's own web search with live results.
+    // Commands stay without network access as before; the sandbox decides that, not this.
+    const live = internet === true && !untrusted && !background;
     if (this.busy) throw new Error('Bir iş zaten çalışıyor.');
     if (!['chat', 'project'].includes(mode)) throw new Error('Geçersiz çalışma modu.');
     // v0.9.11: the limit is for the whole turn Charles builds (the chat so far, the project, the
@@ -252,22 +261,28 @@ class Agent extends EventEmitter {
         this.access !== access ||
         this.task !== task ||
         this.hasSubagentTools !== wantsSubagentTools ||
-        (this.toolSignature || '') !== nextToolSig
+        (this.toolSignature || '') !== nextToolSig ||
+        !!this.internet !== live
       ) {
+        const base = threadParams(cwd, model, mode, access, {
+          subagent: subagent === true,
+          fullRead: fullRead === true,
+          folders: Array.isArray(folders) ? folders : [],
+          subagentTools: wantsHasSubagents,
+          review: !!subagentTools?.review,
+          extraInstructions: subagentTools?.extraInstructions || '',
+        });
+        // the task's settings are added to the thread's, never put in their place (the project sandbox's
+        // own network switch was lost with "Web'de ara")
+        const config = { model_auto_compact_token_limit: COMPACT_AT, ...(base.config || {}), ...(live ? { web_search: 'live' } : {}), ...(selectedTask.config || {}) };
         const r = await this.rpc.request(
           'thread/start',
           {
-            ...threadParams(cwd, model, mode, access, {
-              subagent: subagent === true,
-              fullRead: fullRead === true,
-              folders: Array.isArray(folders) ? folders : [],
-              subagentTools: wantsHasSubagents,
-              review: !!subagentTools?.review,
-              extraInstructions: subagentTools?.extraInstructions || '',
-            }),
+            ...base,
+            ...(live ? { developerInstructions: (base.developerInstructions ? base.developerInstructions + '\n' : '') + require('./provider-tools.cjs').INTERNET_RULE } : {}),
             experimentalRawEvents: true,
             ...(wantsSubagentTools ? { dynamicTools: subagentTools.specs } : {}),
-            ...(selectedTask.config ? { config: selectedTask.config } : {}),
+            ...(Object.keys(config).length ? { config } : {}),
           },
           60000,
         );
@@ -279,6 +294,7 @@ class Agent extends EventEmitter {
         this.task = task;
         this.hasSubagentTools = wantsSubagentTools;
         this.toolSignature = nextToolSig;
+        this.internet = live;
         this.items.clear();
         this.publish('thread', { id: this.threadId, cwd });
       }
@@ -340,6 +356,7 @@ class Agent extends EventEmitter {
       if (!this.busy || !this.turnId) throw e;
       r = await send();
     }
+    this.subagentTools?.wake?.(); // v1.2.4: a wait for subagents ends, so the instruction is read now
     return { turnId: r?.turnId || this.turnId };
   }
   async interrupt(opts = {}) {
@@ -402,6 +419,10 @@ class Agent extends EventEmitter {
       this.busy = true;
       this.turnId = p.turn.id;
     }
+    // v1.2.4: a summarised conversation may have lost the memory list: the next message carries it again
+    if (msg.method === 'thread/compacted' || p.item?.type === 'contextCompaction') this.memoryText = null;
+    // a stopped or failed answer may not have kept the message that carried it
+    if (msg.method === 'error' || (msg.method === 'turn/completed' && p.turn?.status !== 'completed')) this.memoryText = null;
     if (msg.method === 'item/started' || msg.method === 'item/completed') {
       // The approval lookup only needs an in-progress request, never its binary output.
       if (msg.method === 'item/completed' && ['mcpToolCall','dynamicToolCall','functionCallOutput'].includes(p.item.type))
@@ -420,6 +441,8 @@ class Agent extends EventEmitter {
       this.busy = false;
       this.turnId = null;
       this.subagentTools = null;
+      // v1.2.4: a wait can end before the subagents do (wake); what nobody waits for ends with the answer
+      this.dynamicAbort?.abort?.();
       this.dynamicAbort = null;
       for (const id of this.requests.keys()) this.publish('resolved', { id });
       this.requests.clear();
@@ -548,6 +571,8 @@ class Agent extends EventEmitter {
     this.publish('resolved', { id });
   }
   stop() {
+    this.videoAbort?.abort();
+    this.videoAbort = null;
     this.dynamicAbort?.abort?.();
     this.dynamicAbort = null;
     this.subagentTools = null;

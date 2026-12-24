@@ -16,7 +16,7 @@ import { wakeUI } from './voice/wake';
 import { usageUI, LOW_QUOTA, lowQuotaText, type LowQuota, type LowWindow } from './island/usage';
 import { percent } from './settings/time-units';
 import { proposalsUI } from './chat/proposals';
-import { quotaCard, quotaActions, quotaLive } from './chat/quota-card';
+import { closeQuotaCards, quotaCard, quotaActions, quotaLive } from './chat/quota-card';
 import { publishUsage, onUsage, windowNow } from './island/usage-feed';
 import { stoppedText } from './chat/stop-text';
 import { paintSoundButton } from './ui/sound-button';
@@ -50,6 +50,7 @@ import { extraUI } from './settings/extras';
 import { copyIcon, updateMarkdown, setPanelDragging, messageSource, setQuestionHandler, renderUserMarkdown } from './chat/markdown';
 import { formulaClip, copySelection } from './chat/math-copy';
 import { promptMath } from './chat/prompt-math';
+import { videoCard } from './chat/video-card';
 import { questionCard } from './chat/ai-questions';
 import { steerUI } from './chat/steer';
 import { settingsPolish } from './settings/polish-070';
@@ -126,6 +127,7 @@ let messages = new Map<string, HTMLElement>();
 const steps = stepLists({
   images: files => stepGallery(api,files),
   replaying: () => replaying,
+  busy: () => busy,
   append: (node) => {
     $('welcome')?.remove();
     feed.append(node);
@@ -844,6 +846,15 @@ feed.addEventListener('click', (e) => {
   void attempt(() => api.openLink(link.getAttribute('href')));
 });
 function activity(item: any, completed = false) {
+  if (item.type === 'videoGeneration') {
+    let node = messages.get(item.id);
+    if (!node) {
+      node = row('', 'agent generated-video');
+      messages.set(item.id, node);
+    }
+    videoCard(node, item, api, notice, t);
+    return;
+  }
   if (
     item.type === 'imageGeneration' &&
     item.status === 'completed' &&
@@ -1072,14 +1083,14 @@ async function populateModels() {
   const old = model.value || defaultModel;
   model.replaceChildren();
   const gpt = list.filter(
-    (m: any) => !/^(gemini|claude|cursor|abacus|evren|copilot):/.test(m.id),
+    (m: any) => !/^(gemini|claude|cursor|abacus|evren|copilot|local):/.test(m.id),
   );
   // v0.9.26: each row carries its provider and whether it is that provider's "Auto" as data, so
   // the picker never has to recognise them by a text the interface language may translate
   if (gpt.length)
     model.add(markOption(new Option('Otomatik · ' + (gpt.find((m: any) => m.isDefault)?.name || 'GPT'), ''), 'gpt', true));
   for (const m of list) {
-    const provider = /^(gemini|claude|cursor|abacus|evren|copilot):/.exec(m.id)?.[1] || 'gpt';
+    const provider = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(m.id)?.[1] || 'gpt';
     const option = markOption(new Option(m.name, m.id), provider, /:auto$/.test(m.id));
     model.add(option);
     // v0.9.6: one row per model; its effort levels live in the panel beside the picker.
@@ -1108,7 +1119,7 @@ async function populateModels() {
   // v0.9.26: a saved model the provider no longer lists (EVREN's reading models, say) goes to that
   // provider's own "Auto" and says so, instead of quietly becoming the first model of the list
   const listed = (v: string) => [...model.options].some((o) => o.value === v);
-  const gone = /^(gemini|claude|cursor|abacus|evren|copilot):/.exec(wanted || '');
+  const gone = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(wanted || '');
   if (wanted && gone && !listed(wanted)) {
     const auto = [...model.options].find((o) => o.dataset.provider === gone[1] && o.dataset.auto === '1');
     // (GitHub Copilot: a plan may have nothing but Auto, and that is where a lost model goes)
@@ -1171,7 +1182,8 @@ function event(e: any) {
       markSteer(row(e.data, 'user', e.attachments || [], Number(e.at) || 0), !!e.steer);
       break;
     case 'history-local':
-      if (e.quota?.windows?.length) { row('', 'quota-row').append(quotaCard(e.quota)); break; }
+      if (e.quota?.closed) break; // v1.2.4: the user went on with the same model: the notice stays away
+      if (e.quota?.windows?.length) { row('', 'quota-row').append(quotaCard(e.quota, closeQuota)); break; }
       if (e.quota?.changed) { row(e.data,'review-notice'); break; }
       if (e.reviewNotice) {
         const note = document.createElement('div');
@@ -1547,6 +1559,7 @@ async function switchRoom(r: any, branched=false) {
   busy = r.busy;
   if (!busy) steer.restoreDraft();
   else void steer.started();
+  if (busy) steps.resume();
   features.sessions(r.sessions);
   if(branched){
     activityState.reset();
@@ -2217,7 +2230,7 @@ const steer = steerUI({
   composer: $('composer'),
   bar: $('composer-bar'),
   prompt,
-  external: () => /^(gemini|cursor|abacus|evren|copilot):/.test(turnModel || model.value || ''),
+  external: () => /^(gemini|cursor|abacus|evren|copilot|local):/.test(turnModel || model.value || ''),
   shown: (text, files) => {
     markSteer(row(text, 'user', files));
     splitAfterSteer();
@@ -2335,7 +2348,8 @@ void attempt(async () => {
 const tour = onboardingUI(api, bot, notice);
 // v0.5.3: Charles asks things in the chat by himself (calendar dates, low quota).
 const proposals = proposalsUI({
-  quotaCard, quotaActions,
+  quotaCard,
+  quotaActions: (card, bar, buttons) => quotaActions(card, bar, buttons, closeQuota),
   api,
   row,
   notice,
@@ -2347,7 +2361,7 @@ const proposals = proposalsUI({
   },
 });
 // Kota bekçisi: under 10 % left → suggest another connected provider's model.
-const quotaProvider = (v: string) => (/^(gemini|claude|cursor|abacus|evren|copilot):/.test(v) ? v.split(':')[0] : 'gpt');
+const quotaProvider = (v: string) => (/^(gemini|claude|cursor|abacus|evren|copilot|local):/.test(v) ? v.split(':')[0] : 'gpt');
 function onLowQuota(q: LowQuota) {
   void confirmLowQuota(q).then((low) => {
     if (!low) return;
@@ -2406,11 +2420,54 @@ function lowQuota(q: LowQuota) {
         return t('{model} seçildi').replace('{model}', named(o));
       },
     })),
-    { id: 'stay', label: t(alternatives.length ? 'Aynı modelle devam' : 'Tamam'), run: () => '' },
+    ...(feed.querySelector('.message.user') ? [{ id: 'handoff', label: t('İşi aktar'), busy: t('Hazırlanıyor…'), keep: true, run: handOff }] : []),
+    { id: 'stay', label: t(alternatives.length ? 'Aynı modelle devam' : 'Tamam'), run: () => closeQuota(q.provider) },
   ], q);
   // one card for the whole event (its id has no window in it: a second card would replace it)
   lowBubbles.set(q.provider, q);
   void api.charlesBubble(quotaBubble(q)).catch(() => {});
+}
+/**
+ * v1.2.4: "İşi aktar": the AI of this chat writes what was asked for, what is done and what is left as a
+ * prompt, and it is put into the message box (in front of a draft). The user picks another model and sends it.
+ */
+async function handOff() {
+  const owner = roomToken;
+  const id = steer.currentRoom();
+  const r = await api.chatHandoff(id, (busy && turnModel) || model.value || turnModel || null);
+  const text = String(r?.text || '').trim();
+  if (!text) throw Error(t('Aktarım metni hazırlanamadı.'));
+  if (owner !== roomToken || steer.currentRoom() !== id) {
+    // the user went on to another chat meanwhile: its box is not touched
+    await api.copy(text);
+    notice(t('Aktarım metni hazır. Sohbet değiştiği için panoya kopyalandı.'));
+    return t('Aktarım metni panoya kopyalandı.');
+  }
+  const draft = prompt.value.trim();
+  const limit = prompt.maxLength > 0 ? prompt.maxLength : Infinity;
+  prompt.value = (draft && draft.length + text.length + 2 <= limit ? text + '\n\n' + draft : draft ? draft : text).slice(0, limit);
+  if (draft && draft.length + text.length + 2 > limit) {
+    await api.copy(text);
+    return t('Aktarım metni panoya kopyalandı.');
+  }
+  prompt.dispatchEvent(new Event('input', { bubbles: true }));
+  prompt.focus({ preventScroll: true });
+  prompt.selectionStart = prompt.selectionEnd = 0;
+  prompt.scrollTop = 0;
+  return t(
+    r.by === 'ai'
+      ? 'Aktarım metni mesaj kutusunda. Modeli değiştirip gönder.'
+      : 'Yapay zekâ yanıt veremediği için metni Charles sohbet geçmişinden hazırladı. Mesaj kutusunda; modeli değiştirip gönder.',
+  );
+}
+/** v1.2.4: the notice has been answered: it leaves the chat, its history and the small bubble. */
+function closeQuota(provider: string) {
+  closeQuotaCards(provider);
+  lowBubbles.delete(provider);
+  void api.charlesBubble({ id: 'quota|' + provider, done: true }).catch(() => {});
+  void api.quotaClosed(provider, steer.currentRoom()).catch((e: Error) => notice(e.message));
+  prompt.focus({ preventScroll: true }); // the pressed button is gone
+  return '';
 }
 const lowBubbles = new Map<string, LowQuota>();
 const quotaBubble = (q: LowQuota) => ({

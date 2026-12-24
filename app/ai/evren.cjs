@@ -473,9 +473,10 @@ function cleanModels(list) {
 // v1.0.8: `turn` (optional) collects the step's function calls (streamed in pieces by index, or whole
 // in a final message), its reasoning text (sent back with the calls: some reasoning models need it) and
 // the finish reason.
-async function readSse(res, onDelta, turn = null) {
+// v1.2.4: the local models (local-models.cjs) read their answers with it too, with their own error texts.
+async function readSse(res, onDelta, turn = null, { fail = (json) => evrenError(200, json), empty = 'EVREN yanıtı boş.' } = {}) {
   const body = res.body;
-  if (!body) throw Error('EVREN yanıtı boş.');
+  if (!body) throw Error(empty);
   const decoder = new TextDecoder();
   const reader = typeof body.getReader === 'function' ? body.getReader() : null;
   let buffer = '';
@@ -491,7 +492,7 @@ async function readSse(res, onDelta, turn = null) {
     } catch {
       return true;
     }
-    if (event?.error) throw evrenError(200, JSON.stringify(event));
+    if (event?.error) throw fail(JSON.stringify(event));
     const choice = event?.choices?.[0];
     const delta = choice?.delta;
     if (turn) {

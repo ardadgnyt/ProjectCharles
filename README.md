@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.3-stable" aria-label="v1.2.3 Stable" title="v1.2.3 Stable"><img alt="v1.2.3 Stable" src="https://img.shields.io/badge/version-v1.2.3%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.4-stable" aria-label="v1.2.4 Stable" title="v1.2.4 Stable"><img alt="v1.2.4 Stable" src="https://img.shields.io/badge/version-v1.2.4%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -19,6 +19,7 @@
   <a href="#file-tools">File tools</a> ·
   <a href="#desktop-controls">Desktop controls</a> ·
   <a href="#more-tools">More tools</a> ·
+  <a href="#modules">Modules</a> ·
   <a href="docs/USER-GUIDE.md">User guide</a>
 </p>
 
@@ -26,14 +27,14 @@
 
 ## Download
 
-**Windows 10 or 11, 64-bit** · About 3 GB free · No administrator rights required
+**Windows 10 or 11, 64-bit** · Allow 8 GB free for setup · No administrator rights required
 
-| Windows · v1.2.3 | Size | Verify |
-| --- | ---: | --- |
-| **[Installer EXE](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/CharlesSetup.exe)** | ~1.39 GiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/CharlesSetup.exe.sha256) |
-| [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/charles-update-1.2.3.zip) | ~238 MiB | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.3-stable/charles-update-1.2.3.zip.sha256) |
+| Windows x64 | Package | Checksum |
+| --- | --- | --- |
+| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-setup-1.2.4.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-setup-1.2.4.zip.sha256) |
+| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-update-1.2.4.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-update-1.2.4.zip.sha256) |
 
-For a first install, download **CharlesSetup.exe**. The installer is unsigned. Check its SHA-256 before opening it.
+For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is unsigned. The archive includes the executable’s own checksum.
 
 Already using v0.8.2 or later? Choose **Settings → General → Updates**. Charles handles the ZIP for you.
 
@@ -61,9 +62,35 @@ Use the panel to keep related chats, files and project instructions together. As
 
 ### Cross-provider subagents
 
-In the weather station project above, **Codex** coordinates three parallel subagents. **Antigravity** checks the layout, **Claude** reviews the firmware and **GitHub Copilot** checks the tests. Follow each task in the sidebar while the main chat stays open. Under Automatic (project) or Full Access, subagents across all seven providers can edit authorized files directly without shell access, continue past 3-minute MCP limits with `wait_subagents`, and use configurable Claude effort levels (up to **Max**), while automatic second-opinion reviews stay read-only. Extra instructions also switch cleanly mid-turn across providers without false stopped-response errors.
+Assign a firmware review to Claude, a layout check to Antigravity and test cases to GitHub Copilot. Up to six tasks per run all start at the same time, on any connection, or pass results from one stage to the next in the right-side subagents panel. Codex, Claude, Antigravity, Cursor (Chat mode), EVREN and GitHub Copilot can delegate tasks. Abacus AI can join as a delegated subagent. [How delegation works](docs/USER-GUIDE.md#chatting)
 
-Run independent checks in parallel or pass one agent’s findings to the next. Supported providers can lead a task or act as subagents. Abacus AI can join as a subagent. [How delegation works](docs/USER-GUIDE.md#chatting)
+| Access | What a subagent can do |
+| --- | --- |
+| **Ask for approval** *(or **Approve for me** in Chat mode)* | Read-only within open project or named folders (no file tools in a plain chat without folders) |
+| **Approve for me** *(Project mode)* | Read, create and edit files inside the project and authorized named folders (agents that write at the same time are told about each other's tasks) |
+| **Full access** | Read, create and edit files directly anywhere your Windows account can reach, **without shell commands** |
+| **Second-opinion reviews** *(and read-only tasks)* | Read and report within available permissions |
+
+Subagents never receive shell or terminal command execution, cannot escalate permissions, cannot spawn nested subagents (depth 1) and do not run on turns carrying untrusted external content. Command execution stays with the lead agent when permitted.
+
+### Create a video in chat
+
+Choose **+ → Create video** with any of the seven connections. Describe the scenes and ask for a landscape or portrait clip. The selected model plans and illustrates up to six scenes. Charles renders the MP4 locally with FFmpeg and can narrate it with the built-in Turkish or English Piper voice. Play it in chat or save a copy (clips in temporary chats are discarded on exit).
+
+For generative video, select **Gemini Omni · API** with Gemini in a regular, text-only chat. This separate option asks for confirmation before using the Google API key saved in **Settings → Voice Assistant**. [Google API model access](https://aistudio.google.com/docs/omni) and billing are separate from Antigravity sign-in.
+
+### Run local models on your PC
+
+Search 18 community builds in **Settings → AI Models → Uncensored local models**. Check the memory estimate for your PC, then choose **Download**. Models run locally through llama.cpp. Some require a separate Qwen3.5 4B download for images, AI Extensions or subagents. [Models and requirements](docs/USER-GUIDE.md#models-on-this-computer)
+
+### Hand work to another AI
+
+When an allowance runs low, press **Hand over the work** on the notice. The current AI writes down your requests, the finished steps and what is left. The text lands in the message box, ready for another model.
+
+### Control desktop tools with CLI-Anything
+
+Enable **Settings → AI Extensions → CLI-Anything**. Charles discovers installed Windows [CLI-Anything](https://github.com/HKUDS/CLI-Anything) executables on `PATH` (`cli-anything-*.exe` and `cli-hub.exe`) without installing packages automatically. Agents can prepare a new harness from application source, including a JSON interface, usage guide and tests. Only the full-access lead agent can execute commands. Subagents can inspect the catalog, prepare files when permitted and return command suggestions. Connections without a tool bridge use the catalog in their instructions and available native tools.
+
 
 <table>
 <tr>
@@ -71,13 +98,13 @@ Run independent checks in parallel or pass one agent’s findings to the next. S
 <h4>Seven AI providers</h4>
 <a href="docs/images/ai-usage.png" aria-label="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values" title="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values"><img src="docs/images/ai-usage.png" width="100%" alt="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values"></a>
 <p>Connect your own accounts for Codex, Claude, Antigravity, Cursor, Abacus AI, EVREN and GitHub Copilot. Switch models in the message box and check available usage limits in the island.</p>
-<em>Sample percentages only. Charles does not receive live quota figures from Abacus AI or GitHub Copilot in v1.1.9.</em>
+<em>Sample percentages only. Abacus AI does not report usage limits; GitHub Copilot shows live quota only when exposed by the account’s data source.</em>
 </td>
 <td width="50%" valign="top">
 <h4>AI Extensions</h4>
 <a href="docs/images/ai-extensions.png" aria-label="AI Extensions settings showing presets, the project code map and command log options" title="AI Extensions settings showing presets, the project code map and command log options"><img src="docs/images/ai-extensions.png" width="100%" alt="AI Extensions settings showing presets, the project code map and command log options"></a>
-<p>Give a chat the tools it needs. A code review can trace references and run tests. A design review can inspect a page at desktop and mobile widths.</p>
-<p>Choose defaults in Settings or change the selection for a single conversation. <a href="docs/USER-GUIDE.md#new-in-118">Explore the extensions</a></p>
+<p>Give a chat the tools it needs — built-in extensions start turned off with zero token overhead. Trace symbols and references, compact long logs, verify code (with command access) or inspect a page at desktop and mobile widths.</p>
+<p>Choose defaults in <strong>Settings → AI Extensions</strong> or toggle ready extensions for a single conversation. <a href="docs/USER-GUIDE.md#new-in-118">Explore the extensions</a></p>
 </td>
 </tr>
 </table>
@@ -119,7 +146,7 @@ Collect a report, convert it to a PDF and send it to your phone from the same is
 
 ### Spotify
 
-Open the Spotify card to follow synced lyrics, skip a track or jump to a favourite verse. The vertical slider controls **Windows master volume**, even when Spotify is closed.
+Open the Spotify card to follow synced lyrics, scrub through a track, skip songs or revisit recent tracks. The vertical slider controls **Windows master volume**, even when Spotify is closed.
 
 ![Expanded Spotify card with album artwork, playback controls, timed lyrics and the Windows volume slider](docs/images/spotify.png)
 
@@ -127,7 +154,7 @@ Open the Spotify card to follow synced lyrics, skip a track or jump to a favouri
 
 ![The island listening during a voice conversation, with a live audio meter](docs/images/voice-chat.png)
 
-Say **“Hey Charles”** to run offline Turkish and English commands (Spotify, media, volume, browser/sites, desktop apps, built-in Charles tools, and reminders), ask your chosen AI (**Claude**, **Codex**, or **Antigravity**), or dictate text into the app you’re using. Local CPU Whisper with Silero VAD keeps microphone audio on your PC, and confirmations follow your Access mode (hands-free under **Full Access**). Choose **Built-in Piper TTS** (bundled offline Turkish and English neural voices), **Microsoft William Multilingual** (official Azure AI Speech for both Turkish and English; **Get the key with Charles** guides you through the free key), or **Google TTS** (**Fenrir** default) in **Settings → Voice Assistant** — if cloud quota runs out or you’re offline, Charles automatically falls back to **Built-in Piper TTS**. [Voice setup](docs/USER-GUIDE.md#voice)
+Say **“Hey Charles”** to run offline Turkish and English commands (Spotify, media, volume, browser/sites, desktop apps, built-in Charles tools and reminders) or ask your chosen AI (**Claude**, **Codex** or **Antigravity**). You can also dictate locally in the message box or enable push-to-talk dictation in **Settings → Shortcuts** to type into any app. Local CPU Whisper with Silero VAD keeps microphone audio on your PC, and confirmations follow your Access mode (hands-free under **Full access**). Choose **Built-in Piper TTS** (bundled offline Turkish and English neural voices), **Microsoft William Multilingual** (official Azure AI Speech for both Turkish and English; **Get the key with Charles** guides you through the free key), or **Google TTS** (**Fenrir** default) in **Settings → Voice Assistant** — if cloud quota runs out or you’re offline, Charles automatically falls back to **Built-in Piper TTS**, and private content can be read locally only. [Voice setup](docs/USER-GUIDE.md#voice)
 
 <table>
 <tr>
@@ -160,7 +187,7 @@ Open **Tools** in the island for the small jobs that usually need a separate app
 <td width="50%" valign="top">
 <h4>Scientific calculator</h4>
 <a href="docs/images/calculator.png" aria-label="Scientific calculator with variables, roots and earlier results" title="Scientific calculator with variables, roots and earlier results"><img src="docs/images/calculator.png" width="100%" alt="Scientific calculator with variables, roots and earlier results"></a>
-<p>Type a formula, store a variable and click an earlier calculation to edit it. The calculator opens in its own window. <a href="docs/USER-GUIDE.md#new-in-119">Example formulas</a></p>
+<p>Type a formula, store a variable and click an earlier calculation to edit it. The calculator opens in its own window. <a href="docs/USER-GUIDE.md#new-in-117">Example formulas</a></p>
 </td>
 </tr>
 <tr>
@@ -213,33 +240,36 @@ Open **Tools** in the island for the small jobs that usually need a separate app
 </tr>
 </table>
 
-<sub>Tour screenshots use sample accounts, conversations, media and device data. Agent activity is simulated. The Download Manager, Clipboard and Weather previews include English labels or units that still appear in Turkish format in v1.1.9.</sub>
+<sub>Tour screenshots use sample accounts, conversations, media and device data. Agent activity is simulated. The Download Manager, Clipboard and Weather previews include English labels or units that still appear in Turkish format.</sub>
 
 ## Privacy and resources
 
-Charles stores chats and settings in `%APPDATA%\Charles`. AI tasks go to the providers you use, including those you involve as subagents. With synced lyrics enabled, opening the player sends the track title and artist to [LRCLIB](https://lrclib.net/docs). You can disable this in **General → Island Settings**.
+Charles stores chats, settings and Windows-encrypted (DPAPI) account keys in `%APPDATA%\Charles`. AI tasks go to the providers you use, including those you involve as subagents, and turns carrying external content (such as emails or dropped window text) run without file tools or web search. With synced lyrics enabled, opening the player sends the track title and artist to [LRCLIB](https://lrclib.net/docs). You can disable this in **Settings → General → Island Settings**.
 
 [User guide](docs/USER-GUIDE.md) · [Service connections](docs/PLUGINS-SETUP.md) · [Data and reset](docs/USER-GUIDE.md#data-updates-and-reset) · [Troubleshooting](docs/USER-GUIDE.md#troubleshooting)
 
-<details>
-<summary><strong>Optional modules</strong></summary>
-
 ## Modules
 
-Get [Study with Charles or FRP](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules) and install the ZIP in **Settings → Modules**. [Module guide](docs/MODULES.md) · [Release history](https://github.com/ardadgnyt/ProjectCharles/releases#release-Modules)
+Download a ZIP from the [module releases](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules), then open **Settings → Modules → Load module** and select it. Modules run in sandboxed windows without direct Node.js, network or ungranted filesystem access, and show their requested permissions before installation.
+
+| Module | What you can do |
+| --- | --- |
+| **FRP Atlas** | Draw an offline fantasy map, generate a world or edit the sample Kingdom of Voltuk. |
+| **FRP** | Build worlds, organize lore and run campaigns with Charles. |
+| **Study with Charles** | Review course material and keep track of exams and reminders. |
 
 ![Study with Charles and FRP module windows](docs/images/modules.png)
 
-</details>
+[Build your own module](docs/MODULES.md) · [Module releases](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules)
 
 <details>
 <summary><strong>Developer resources and source setup</strong></summary>
 
 [Developer guide](DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Update format](docs/UPDATES.md)
 
-## Running from source
+### Running from source
 
-The repository holds the source code and the download tools for Charles Download
+The repository holds the source code and the bundled media tools
 (`tools/download/`: yt-dlp and FFmpeg, see `licenses/download/`). `node_modules/`, `dist/`, the
 speech models and the other helper tools are created or downloaded on your machine. You need
 [Node.js](https://nodejs.org) 22 or newer.
@@ -256,27 +286,30 @@ npm start
 | Command | Purpose |
 | --- | --- |
 | `npm run setup:voice` | Optional: CPU whisper.cpp, Silero VAD, and Built-in Piper TTS voices (~720 MB) |
+| `npm run setup:download` | Optional: refresh pinned `yt-dlp.exe` and `ffmpeg.exe` in `tools/download/` |
 | `npm test` | Automated tests |
 | `npm run dev` | Build the interface and start Electron |
-| `python scripts/setup-pack.py <folder>` | `CharlesSetup.exe` + `.sha256` |
+| `python scripts/setup-zip.py <folder>` | Setup ZIP + SHA-256 (Python 3.11+) |
 | `npm run release:pack` | `charles-update-<version>.zip` + `.sha256` for in-place updates |
 
 The Antigravity and Cursor sign-in helpers come with the release package. Abacus AI
 uses its own `abacusai` command line tool
-([setup page](https://abacus.ai/help/abacusai-desktop/cli-installation)).
+([setup page](https://abacus.ai/help/abacusai-desktop/cli-installation)), and GitHub Copilot
+uses the official Copilot CLI, standalone or via VS Code
+([Copilot CLI docs](https://docs.github.com/copilot/how-tos/copilot-cli)).
 
 </details>
 
 <details>
 <summary><strong>Credits and license</strong></summary>
 
-## Credits
+### Credits
 
 - Charles’s design is inspired by **Charles** from the *Epic Minequest* series on
   [Sam Green’s YouTube channel](https://www.youtube.com/@SamGreen). Project Charles is a
   fan-inspired, independent project, not affiliated with or endorsed by Sam Green.
 
-## License
+### License
 
 Copyright © 2026 **HzPederPan**.
 
@@ -293,6 +326,6 @@ components retain their notices. Artwork and names are described separately in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Charles is an independent project. It is not affiliated with OpenAI, Anthropic, Google,
-Cursor, Abacus AI or WhatsApp.
+Microsoft, GitHub, Cursor, Abacus AI, EVREN, Spotify or WhatsApp.
 
 </details>

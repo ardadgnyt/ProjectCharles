@@ -2,6 +2,7 @@ import { pluginGuideUI } from './plugin-guide';
 import { abacusCard } from './abacus-card';
 import { evrenCard } from './evren-card';
 import { cliCard } from './cli-card';
+import { localModelsCard } from './local-models-card';
 import { READY, showConnected, stateLine, type StateLine } from './connected-state';
 import { defaultModelUI } from './default-model';
 export function providersUI(api: any, refresh: () => Promise<void>, notice: (s: string) => void) {
@@ -74,6 +75,7 @@ export function providersUI(api: any, refresh: () => Promise<void>, notice: (s: 
           kits[s.id].update(s);
           continue;
         }
+        if (s.id === 'local') continue; // the card reads its own rows (local-models-card.ts)
         const result = results.get(s.id),
           button = buttons.get(s.id);
         // a sign-in error stays on the line until the next deliberate action or a connection
@@ -249,6 +251,13 @@ export function providersUI(api: any, refresh: () => Promise<void>, notice: (s: 
     cardTail.after(kits[kind].section);
     cardTail = kits[kind].section;
   }
+  // v1.2.4: the uncensored Qwen models that run on this computer
+  const local = localModelsCard(api, notice, async () => {
+    last = '';
+    await sync();
+  });
+  cardTail.after(local.section);
+  cardTail = local.section;
   window.addEventListener('focus', () => void sync());
   document.getElementById('model-button')!.addEventListener('click', () => void sync());
   window.setInterval(() => {

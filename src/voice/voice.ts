@@ -23,10 +23,19 @@ export function voiceUI(api: any, notice: (text: string) => void, busy: () => bo
     timer: number | undefined,
     seconds: number | undefined,
     finalText = '';
+  let statusTimeout: number | undefined;
   function show(p: string, text: string) {
+    window.clearTimeout(statusTimeout);
     phase = p;
     document.body.dataset.voicePhase = p;
     status.textContent = text;
+    if (p === 'idle' && text) {
+      // The voice assistant shares this element. Only expire our own message.
+      const message = status.firstChild;
+      statusTimeout = window.setTimeout(() => {
+        if (phase === 'idle' && status.firstChild === message && document.body.dataset.voiceAssistant !== 'active') status.textContent = '';
+      }, 5000);
+    }
     mic.setAttribute('aria-label', p === 'recording' ? 'Dikteyi bitir' : 'Dikte et');
     mic.title = p === 'recording' ? 'Dikteyi bitir' : 'Dikte et';
     mic.disabled = !['idle', 'recording'].includes(p);
@@ -52,12 +61,12 @@ export function voiceUI(api: any, notice: (text: string) => void, busy: () => bo
   }
   async function stop() {
     const wasActive = phase !== 'idle';
-    epoch++;
+    const token = ++epoch;
     closeMic();
     chunks = [];
     length = 0;
     await api.voiceStop();
-    show('idle', wasActive ? 'Ses işlemi durduruldu.' : '');
+    if (token === epoch) show('idle', wasActive ? 'Ses işlemi durduruldu.' : '');
   }
   async function finish() {
     if (phase !== 'recording') return;

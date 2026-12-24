@@ -21,11 +21,22 @@ export function workspaceUI(api: any, notice: (s: string) => void, attempt: any)
   function paint(data: any) {
     showMenu(data.explorerMenu);
     ($('auto-review') as HTMLInputElement).checked = !!data.secondOpinion;
+    ($('internet-access') as HTMLInputElement).checked = !!data.internet;
     ($('access-mode') as HTMLSelectElement).value = data.access || 'ask';
   }
   $('auto-review').onchange = () => attempt(async () => {
     try { paint(await api.personalEdit('secondOpinion',{value:($('auto-review') as HTMLInputElement).checked})); }
     catch(e) { paint(await api.personalRead()); throw e; }
+  });
+  // v1.2.4: the provider's own web tools in every message the user writes (app/ai/provider-tools.cjs)
+  $('internet-access').onchange = () => attempt(async () => {
+    try {
+      paint(await api.personalEdit('internet', { value: ($('internet-access') as HTMLInputElement).checked }));
+      notice('İnternet erişimi seçimi sonraki mesajdan itibaren uygulanacak.');
+    } catch (e) {
+      paint(await api.personalRead());
+      throw e;
+    }
   });
   $('access-mode').onchange = () =>
     attempt(async () => {

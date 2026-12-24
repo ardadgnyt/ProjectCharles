@@ -183,7 +183,7 @@ export function updateMarkdown(element: HTMLElement, text: string, replace = fal
     }
     morphChildren(element, draft);
     if (growing.has(element)) for (const pre of element.querySelectorAll<HTMLElement>('.code-block pre')) stickToBottom(pre);
-    if (questions.length && questionHandler) {
+    if (questions.length && questionHandler && !growing.has(element)) {
       let card = cards.get(element);
       if (!card || card.dataset.count !== String(questions.length)) {
         card = questionHandler(element, questions);

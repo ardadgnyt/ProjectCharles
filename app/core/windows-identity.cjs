@@ -38,7 +38,9 @@ function registerShortcuts({ app, shell, root, icon, executable = process.execPa
     } catch {}
   }
   // Repair only this installation's existing shortcuts; never repoint another copy.
-  for (const dir of [programs, app.getPath('desktop'), path.join(app.getPath('appData'), 'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')]) {
+  const startMenuRoot = path.dirname(programs);
+  const electronDist = path.join(root, 'node_modules', 'electron', 'dist').toLowerCase();
+  for (const dir of [programs, startMenuRoot, app.getPath('desktop'), path.join(app.getPath('appData'), 'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar')]) {
     let files;
     try { files = fs.readdirSync(dir); } catch { continue; }
     for (const name of files.filter(n => /charles.*\.lnk$/i.test(n))) {
@@ -46,16 +48,20 @@ function registerShortcuts({ app, shell, root, icon, executable = process.execPa
       if (file === canonical) continue;
       try {
         const link = shell.readShortcutLink(file);
-        // v0.9.25: a Start Menu entry of Charles whose program is gone (an old version's folder)
-        if (dir === programs && link.appUserModelId === APP_ID && link.target && !fs.existsSync(link.target)) {
+        // v0.9.25 + v1.2.4: a Start Menu entry of Charles whose program is gone (an old version's folder
+        // or a stale Chromium/toast charles-host-*.exe shortcut in Start Menu\Programs with an empty icon)
+        if ((dir === programs || dir === startMenuRoot) && link.appUserModelId === APP_ID && link.target && !fs.existsSync(link.target)) {
           fs.rmSync(file, { force: true });
           continue;
         }
+        if (!link.target) continue;
         const target = path.resolve(link.target).toLowerCase();
         const sameExe = target === path.resolve(executable).toLowerCase() ||
           target === path.join(root, 'node_modules/electron/dist/electron.exe').toLowerCase();
+        const sameHost = path.dirname(target) === electronDist &&
+          /^charles-host-[a-f0-9]{8,64}\.exe$/i.test(path.basename(target));
         const sameLauncher = path.resolve(link.target).toLowerCase() === path.join(root, 'Charles.exe').toLowerCase();
-        if (!sameLauncher && !(sameExe && link.args === '"' + root + '"')) continue;
+        if (!sameLauncher && !sameHost && !(sameExe && link.args === '"' + root + '"')) continue;
         if (Object.entries(options).some(([k,v]) => link[k] !== v)) shell.writeShortcutLink(file, 'update', options);
       } catch {}
     }

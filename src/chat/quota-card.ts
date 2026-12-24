@@ -12,7 +12,7 @@ function element(tag: string, cls: string, text = '') {
 
 const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const BY_NAME: Record<string, string> = {
-  Codex: 'gpt', Antigravity: 'gemini', Claude: 'claude', Cursor: 'cursor', 'Abacus AI': 'abacus', EVREN: 'evren', 'GitHub Copilot': 'copilot',
+  Codex: 'gpt', Antigravity: 'gemini', Claude: 'claude', Cursor: 'cursor', 'Abacus AI': 'abacus', EVREN: 'evren', 'GitHub Copilot': 'copilot', Qwen: 'local', Local: 'local',
 };
 
 type Line = { was: LowWindow; done: boolean; left: HTMLElement; track: HTMLElement; fill: HTMLElement; when: HTMLElement };
@@ -54,7 +54,7 @@ export function updateQuotaCard(card: HTMLElement, value: any = null, now = Date
 }
 
 // Renders the notice, both when it is raised and when the chat is opened again. No model text as HTML.
-export function quotaCard(q: LowQuota) {
+export function quotaCard(q: LowQuota, dismiss?: (provider: string) => void) {
   const card = element('section', 'quota-card');
   const head = element('div', 'qc-head');
   const icon = element('span', 'qc-icon');
@@ -77,9 +77,22 @@ export function quotaCard(q: LowQuota) {
     return { was: { ...w }, done: false, left, track, fill, when };
   });
   cards.set(card, { provider, lines });
+  // Replayed notices have no live proposal. Only offer dismissal, without logging another turn.
+  if (dismiss && provider) {
+    const stay = document.createElement('button');
+    stay.type = 'button';
+    stay.textContent = t('Aynı modelle devam');
+    quotaActions(card, element('div', 'proposal-actions'), [stay], dismiss);
+  }
   updateQuotaCard(card, lastUsage(provider)?.value);
   setTimeout(() => look?.(), 0);
   return card;
+}
+
+/** v1.2.4: "Aynı modelle devam" closes the notice: every card of that AI in this chat goes. */
+export function closeQuotaCards(provider: string) {
+  for (const card of document.querySelectorAll<HTMLElement>('.quota-card'))
+    if (cards.get(card)?.provider === provider) (card.closest<HTMLElement>('.quota-row') || card).remove();
 }
 
 let look: (() => void) | null = null;
@@ -128,13 +141,21 @@ export function quotaLive(api: any) {
   setInterval(() => look?.(), 5000);
 }
 
-export function quotaActions(card: HTMLElement, bar: HTMLElement, options: HTMLButtonElement[]) {
+export function quotaActions(card: HTMLElement, bar: HTMLElement, options: HTMLButtonElement[], dismiss?: (provider: string) => void) {
   if (!options.length) return;
   const stay = options.at(-1)!;
   stay.className = 'qc-stay';
-  const choices = options.slice(0,-1);
+  const provider = cards.get(card)?.provider;
+  if (dismiss && provider) stay.onclick = () => dismiss(provider);
+  // v1.2.4: "İşi aktar" is no model to switch to: it stands in the bar, not in the list
+  const handoff = options.find((b) => b.dataset.kind === 'handoff');
+  if (handoff) handoff.className = 'qc-handoff';
+  const choices = options.slice(0,-1).filter((b) => b !== handoff);
   card.append(bar);
-  if (!choices.length) return;
+  if (!choices.length) {
+    bar.replaceChildren(stay, ...(handoff ? [handoff] : []));
+    return;
+  }
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'qc-switch';
@@ -160,5 +181,5 @@ export function quotaActions(card: HTMLElement, bar: HTMLElement, options: HTMLB
   bar.onkeydown = e => {
     if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); expand(false); }
   };
-  bar.replaceChildren(stay,toggle,list);
+  bar.replaceChildren(stay,...(handoff ? [handoff] : []),toggle,list);
 }

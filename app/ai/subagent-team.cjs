@@ -15,6 +15,7 @@ const LABELS = {
   copilot: 'GitHub Copilot',
   evren: 'EVREN',
   abacus: 'Abacus AI',
+  local: 'Local',
 };
 // what the planner is told each one is good at (a hint, not a rule)
 const STRENGTHS = {
@@ -25,6 +26,7 @@ const STRENGTHS = {
   copilot: 'kod önerileri ve küçük kod görevleri',
   evren: 'genel sorular ve metin işleri',
   abacus: 'genel sorular ve metin işleri',
+  local: 'yerel görsel inceleme ve metin işleri',
 };
 const TR_TAIL =
   "(?:['’]?(?:d[ae]n|t[ae]n|n[ıiuü]n|[ıiuü]n|y[ae]|y[ıiuü]|yl[ae]|l[ae]|d[ae]|t[ae]|[ae]|[ıiuü]))?(?=$|[^a-zçğıöşü0-9])";
@@ -36,6 +38,7 @@ const NAMES = [
   ['cursor', new RegExp(`\\bcursor${TR_TAIL}`, 'iu')],
   ['copilot', new RegExp(`\\bcopilot${TR_TAIL}`, 'iu')],
   ['evren', new RegExp(`\\bevren${TR_TAIL}`, 'iu')],
+  ['local', new RegExp(`\\bqwen${TR_TAIL}`, 'iu')],
   ['abacus', new RegExp(`\\babacus${TR_TAIL}`, 'iu')],
 ];
 
@@ -87,7 +90,7 @@ const GENERIC_MODEL_PARTS = new Set([
 
 const EFFORT_WORDS = new Set(['low', 'medium', 'high', 'xhigh', 'extra', 'max', 'minimal', 'none']);
 
-const providerOf = (model) => /^(gemini|claude|cursor|abacus|evren|copilot):/.exec(String(model || ''))?.[1] || 'gpt';
+const providerOf = (model) => /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(String(model || ''))?.[1] || 'gpt';
 
 /** Normalizes catalog entries from either `string[]`, `[id, label, ...][]`, or already-normalized entries. */
 function normalizeCatalog(models = []) {
@@ -345,7 +348,7 @@ function requestsDelegation(prompt, { mainModel = null, models = [] } = {}) {
 function availableProviders({ auth = {}, gptSignedIn = false } = {}) {
   const out = [];
   if (gptSignedIn) out.push('gpt');
-  for (const id of ['claude', 'gemini', 'cursor', 'copilot', 'evren', 'abacus']) if (auth[id]) out.push(id);
+  for (const id of ['claude', 'gemini', 'cursor', 'copilot', 'evren', 'abacus', 'local']) if (auth[id]) out.push(id);
   return out;
 }
 

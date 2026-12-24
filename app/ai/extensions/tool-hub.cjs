@@ -25,6 +25,7 @@ const uiComponents = require('./ui-components.cjs');
 const designDoc = require('./design-doc.cjs');
 
 const ENGINES = {
+  cli_anything: require('./cli-anything.cjs'),
   repomap,
   graphify,
   output_compactor: compactor,
@@ -70,6 +71,7 @@ const LAZY_META_TOOLS = [
 ];
 
 const ACTIVITY_LABELS = {
+  cli_anything: 'CLI-Anything araçları kullanılıyor',
   charles_search_tools: 'AI eklenti araçları listeleniyor',
   charles_call_tool: 'AI eklentisi çalıştırılıyor',
   get_repo_map: 'Proje kod haritası çıkarılıyor',
@@ -196,14 +198,16 @@ async function prepareTurn({
     } catch {}
   }
 
-  const instructions = buildInstructions({
+  const instructionsWith = (blocks) => (activeSet.has('cli_anything') ? ENGINES.cli_anything.instructions(false, reach?.commands) : '') + buildInstructions({
     activeIds: activeIds.filter((id) => id !== 'verify_gate' || toolOwner.has('verify_project')),
     registry,
     lazyRouter,
     toolNames: allSpecs.map((s) => s.name),
-    repoMapBlock,
-    memoryHint,
+    ...blocks,
   });
+  const instructions = instructionsWith({ repoMapBlock, memoryHint });
+  // v1.2.4: the same text without the parts that change whenever a project file does (main.cjs compares it)
+  const stableInstructions = instructionsWith({ repoMapBlock: '', memoryHint: '' });
 
   const turnCtx = {
     registry,
@@ -286,6 +290,7 @@ async function prepareTurn({
     specs: allSpecs,
     exposedSpecs,
     instructions,
+    stableInstructions,
     compactorActive: activeSet.has('output_compactor'),
     compactMaxLines: registry.getConfig('output_compactor').maxLines,
     mcpTools: () => exposedSpecs.map((s) => ({ name: s.name, description: s.description, inputSchema: s.inputSchema })),

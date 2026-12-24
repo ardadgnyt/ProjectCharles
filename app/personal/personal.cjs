@@ -24,6 +24,8 @@ class Personal {
     this.data = {
       access: 'ask',
       secondOpinion: false,
+      // v1.2.4: "İnternet erişimi": the AIs' own web tools in every message (off until the user turns it on)
+      internet: false,
       searchRoots: [],
       commands: [],
       memories: [],
@@ -138,6 +140,8 @@ class Personal {
       this.data.colors = colors;
     } else if (action === 'secondOpinion') {
       this.data.secondOpinion = args.value === true;
+    } else if (action === 'internet') {
+      this.data.internet = args.value === true;
     } else if (action === 'access') {
       if (!['ask', 'auto', 'full'].includes(args.value)) throw Error('Geçersiz erişim modu.');
       this.data.access = args.value;

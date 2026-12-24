@@ -11,9 +11,12 @@
 // Every call is checked here, never left to the model: a path outside the open folders is refused, also
 // through a link (the real path of what exists counts), writing needs the right, commands need Tam erişim.
 // A step ends after MAX_STEPS calls; results are cut to a size the model can take.
+// v1.2.4: the local models (local-models.cjs) run in the same loop, and with "İnternet erişimi" both get
+// Wikipedia search and page reading (web-tools.cjs).
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { WEB_TOOLS, isWebTool, runWebTool } = require('./web-tools.cjs');
 
 const MAX_STEPS = 25;
 const MAX_READ = 60000; // characters of a file in one call
@@ -23,6 +26,8 @@ const MAX_OUTPUT = 20000; // characters of a command's output
 const MAX_WRITE = 5 * 1024 * 1024;
 const COMMAND_MS = 120000;
 const MAX_HISTORY = 400000; // characters of the whole conversation sent back
+// v1.2.4: every tool round sends all of it again, so old results are shortened from here on
+const SHORTEN_AT = 160000;
 
 const spec = (name, description, properties, required) => ({
   type: 'function',
@@ -48,13 +53,14 @@ const TOOLS = {
 };
 
 /** The tools one message gets for its reach; [] when it may reach nothing and has no subagent/extension tools. */
-function toolSpecs(reach, { subagents = false, extraTools = [] } = {}) {
+function toolSpecs(reach, { subagents = false, extraTools = [], web = false } = {}) {
   const list = [];
   if (reach && (reach.everywhere || (reach.dirs || []).length)) {
     list.push(TOOLS.list_dir, TOOLS.read_file, TOOLS.find_files);
     if (reach.write) list.push(TOOLS.write_file);
     if (reach.everywhere && reach.commands) list.push(TOOLS.run_command);
   }
+  if (web) list.push(...WEB_TOOLS);
   if (subagents) {
     list.push(...require('./subagent-tool.cjs').openaiFunctionTools());
   }
@@ -248,6 +254,7 @@ function runCommand(command, cwd, { signal, spawnFn = spawn, timeoutMs = COMMAND
 function itemFor(name, args) {
   if (name === 'run_command') return { type: 'commandExecution', command: String(args.command || '').slice(0, 500) };
   if (name === 'write_file') return { type: 'fileChange', changes: [{ path: String(args.path || '') }] };
+  if (isWebTool(name)) return { type: 'webSearch', query: String(args.query || args.url || '').slice(0, 300) };
   if (name === 'run_subagents' || name === 'list_subagent_providers' || name === 'wait_subagents') {
     return {
       type: 'mcpToolCall',
@@ -272,7 +279,7 @@ function itemFor(name, args) {
 
 /** Runs one call. → the text the model gets (a refusal or an error is text too, never thrown). */
 async function runTool(name, rawArgs, ctx) {
-  const { reach, cwd, io = fs, signal, spawnFn, subagentTool = null, extraTools = [], extraToolExecute = null, compactCommandOutput = false, compactMaxLines } = ctx;
+  const { reach, cwd, io = fs, signal, spawnFn, subagentTool = null, extraTools = [], extraToolExecute = null, compactCommandOutput = false, compactMaxLines, web = false } = ctx;
   let args = {};
   try {
     args = typeof rawArgs === 'string' ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs || {};
@@ -280,8 +287,9 @@ async function runTool(name, rawArgs, ctx) {
     return { ok: false, text: 'Hata: araç argümanları geçerli JSON değil.' };
   }
   if (!args || typeof args !== 'object') args = {};
-  const offered = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools }).some((t) => t.function.name === name);
+  const offered = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools, web }).some((t) => t.function.name === name);
   if (!offered) return { ok: false, text: `Hata: "${name}" aracı bu sohbette yok.` };
+  if (isWebTool(name)) return await runWebTool(name, args, { signal });
   if (name === 'list_subagent_providers' || name === 'run_subagents' || name === 'wait_subagents') {
     return await subagentTool(name, args, { signal });
   }
@@ -328,7 +336,10 @@ async function runTool(name, rawArgs, ctx) {
  * → false when that is not enough.
  */
 function shrinkHistory(messages, max = MAX_HISTORY) {
-  let size = JSON.stringify(messages).length;
+  // An inline picture costs image tokens. Never count its base64 transport bytes as text.
+  let size = JSON.stringify(messages, (key, value) =>
+    key === 'image_url' && typeof value?.url === 'string' && value.url.startsWith('data:image/')
+      ? ' '.repeat(require('./local-models.cjs').IMAGE_CHARS) : value).length;
   const last = messages.findLastIndex((m) => m.role === 'assistant');
   for (let i = 0; size > max && i < last; i++) {
     const m = messages[i];
@@ -345,15 +356,25 @@ function shrinkHistory(messages, max = MAX_HISTORY) {
  * only the final reply. A tool round's text is an activity note, never part of
  * the final reply. The next round still receives the full previous context.
  */
-async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem, io = fs, spawnFn = spawn, maxSteps = MAX_STEPS, subagentTool = null, extraTools = [], extraToolExecute = null, compactCommandOutput = false, compactMaxLines }) {
-  const tools = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools });
+async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem, io = fs, spawnFn = spawn, maxSteps = MAX_STEPS, subagentTool = null, extraTools = [], extraToolExecute = null, compactCommandOutput = false, compactMaxLines, web = false, maxHistory = MAX_HISTORY, maxResult = Infinity, canWait = null }) {
+  const tools = toolSpecs(reach, { subagents: typeof subagentTool === 'function', extraTools, web });
   const messages = [{ role: 'user', content: ready.content }];
   let answer = '';
   let n = 0;
+  let delegated = false, listed = false;
   for (let step = 0; step <= maxSteps; step++) {
     let roundText = '';
+    // Small local models sometimes keep asking for a batch that is already complete.
+    const available = (name) => {
+      if (!canWait) return true;
+      if (name === 'wait_subagents') return canWait();
+      if (name === 'list_subagent_providers') return !listed && !delegated;
+      if (name === 'run_subagents') return !delegated;
+      return true;
+    };
+    const offered = tools.filter(t => available(t.function.name));
     const turn = await evren.chatTurn(ready, messages, {
-      tools: step < maxSteps ? tools : null,
+      tools: step < maxSteps ? offered : null,
       signal,
       onDelta: (piece) => { roundText += piece; },
     });
@@ -382,17 +403,24 @@ async function runWithTools({ evren, ready, reach, cwd, signal, onDelta, onItem,
     });
     for (const c of calls) {
       if (signal?.aborted) throw Object.assign(Error('Yanıt durduruldu.'), { name: 'AbortError' });
+      if (!available(c.name)) {
+        messages.push({ role: 'tool', tool_call_id: c.id, content: 'Use the previous results. Do not repeat this request.' });
+        continue;
+      }
       let parsed = {};
       try {
         parsed = JSON.parse(c.arguments || '{}') || {};
       } catch {}
       const itemId = `evren-tool-${++n}`;
       onItem?.('item/started', { id: itemId, status: 'inProgress', ...itemFor(c.name, parsed) });
-      const result = await runTool(c.name, c.arguments, { reach, cwd, io, signal, spawnFn, subagentTool, extraTools, extraToolExecute, compactCommandOutput, compactMaxLines });
+      const result = await runTool(c.name, c.arguments, { reach, cwd, io, signal, spawnFn, subagentTool, extraTools, extraToolExecute, compactCommandOutput, compactMaxLines, web });
+      if (result.ok && c.name === 'run_subagents') delegated = true;
+      if (result.ok && c.name === 'list_subagent_providers') listed = true;
       onItem?.('item/completed', { id: itemId, status: result.ok ? 'completed' : 'failed', ...itemFor(c.name, parsed) });
-      messages.push({ role: 'tool', tool_call_id: c.id, content: result.text });
+      messages.push({ role: 'tool', tool_call_id: c.id, content: cut(result.text, maxResult) });
     }
-    if (!shrinkHistory(messages)) {
+    if (maxHistory > SHORTEN_AT) shrinkHistory(messages, SHORTEN_AT);
+    if (!shrinkHistory(messages, maxHistory)) {
       const note = '\n\n(Charles: araç sonuçları bu yanıt için çok büyüdü; işlem burada durdu.)';
       answer += note;
       onDelta?.(note);

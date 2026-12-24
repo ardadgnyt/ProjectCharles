@@ -28,7 +28,7 @@ export function parseQuestion(body: string): AiQuestion | null {
     const q = clean(body, 400);
     return q ? { question: q, options: [], multi: false } : null;
   }
-  const question = clean(v?.soru ?? v?.question, 400);
+  const question = clean(v?.soru ?? v?.question ?? v?.title, 400);
   if (!question) return null;
   const raw = v?.secenekler ?? v?.seçenekler ?? v?.options ?? [];
   const options = (Array.isArray(raw) ? raw : [])
@@ -38,12 +38,43 @@ export function parseQuestion(body: string): AiQuestion | null {
   return { question, options, multi: !!(v?.coklu ?? v?.çoklu ?? v?.multi) };
 }
 
+// Some providers serialize the async picker as bold questions followed by bullets.
+// Match only a complete picker. Keep explanations, examples and ordinary lists intact: every question has
+// to ask the user to choose ("hangisi", "istersin", "which") and no option may be a sentence, or an FAQ
+// written this way would disappear behind buttons.
+const ASKS_USER = /hangi(?:si|leri|sini)?(?![a-zçğıöşü])|seç(?:ersin|elim|iyorsun|mek ister)|(?:ister|istiyor|düşünür|tercih eder|tercih ediyor)(?: ?mi)?s[iu]n|tercihin|\bwhich\b|\bdo you want|\bwould you|\bshould i\b|\bprefer\b|\bchoose\b/i;
+function markdownPicker(text: string): AiQuestion[] {
+  if (text.length > 2800 || !text.trimStart().startsWith('**')) return [];
+  const questions: AiQuestion[] = [];
+  for (const line of text.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+    const heading = /^\*\*([^*?]{2,300}\?[^*]{0,100})\*\*$/.exec(line);
+    if (heading && questions.length < 3) {
+      questions.push({ question: heading[1], options: [], multi: false });
+      continue;
+    }
+    const choice = /^[-*•]\s+([^`\[\]<>]{1,120}[^`\[\]<>.!:;]|[^`\[\]<>.!:;])$/.exec(line);
+    const current = questions.at(-1);
+    if (!choice || !current || current.options.length >= 4) return [];
+    current.options.push(choice[1]);
+  }
+  return questions.every(q => q.options.length > 1 && ASKS_USER.test(q.question)) ? questions : [];
+}
+
 /** Splits an answer into its visible text and its questions. */
 export function splitQuestions(text: string): { visible: string; questions: AiQuestion[] } {
+  const fallback = markdownPicker(text);
+  if (fallback.length) return { visible: '', questions: fallback };
   const questions: AiQuestion[] = [];
   let visible = text.replace(BLOCK, (_, body: string) => {
-    const q = parseQuestion(body);
-    if (q && questions.length < 4) questions.push(q);
+    let blocks = [body];
+    try {
+      const parsed = JSON.parse(body);
+      if (Array.isArray(parsed?.questions)) blocks = parsed.questions.slice(0,4).map((q:any) => JSON.stringify(q));
+    } catch { /* parseQuestion also accepts plain text */ }
+    for (const block of blocks) {
+      const q = parseQuestion(block);
+      if (q && questions.length < 4) questions.push(q);
+    }
     return '';
   });
   visible = visible.replace(OPEN, ''); // still streaming
@@ -145,17 +176,17 @@ export function questionCard(
 
   function render() {
     const q = questions[index];
-    steps.replaceChildren();
-    if (questions.length > 1)
-      questions.forEach((_, i) => {
-        const dot = document.createElement('i');
-        if (i < index) dot.className = 'done';
-        if (i === index) dot.className = 'on';
-        steps.append(dot);
-      });
+    steps.textContent = questions.length > 1 ? (index + 1) + ' / ' + questions.length : '';
     const title = document.createElement('p');
     title.className = 'ai-q-question';
-    title.textContent = q.question;
+    const boundary = q.question.indexOf('? ');
+    title.textContent = boundary < 0 ? q.question : q.question.slice(0, boundary + 1);
+    if (boundary >= 0) {
+      const note = document.createElement('span');
+      note.className = 'ai-q-note';
+      note.textContent = q.question.slice(boundary+2);
+      title.append(note);
+    }
     const list = document.createElement('div');
     list.className = 'ai-q-options';
     list.setAttribute('role', q.multi ? 'group' : 'radiogroup');
@@ -194,6 +225,7 @@ export function questionCard(
     input.maxLength = 2000;
     input.placeholder = t(q.options.length ? 'Başka bir şey yaz…' : 'Yanıtını yaz…');
     if (answers[index] && !q.options.includes(answers[index]) && !q.multi) input.value = answers[index];
+    input.setAttribute('aria-label',input.placeholder);
     input.oninput = () => {
       if (input.value.trim()) {
         chosen.clear();

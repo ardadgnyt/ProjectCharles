@@ -102,7 +102,7 @@ function sideQuestions(s,root,cwd,demo){
       const {r,n}=args.latest===true ? {r:s.current,n:null} : prefix(s,args);
       const events=n===null ? s.textEvents(r) : s.history&&!r.temporary ? s.history.read({id:r.id,_log:{n,tail:[]}},true):r.events.slice(0,n);
       const model=r.model||null;
-      const budget=/^(abacus|copilot):/.test(model||'')?10000:42000;
+      const budget=/^(abacus|copilot):/.test(model||'')?10000:/^local:/.test(model||'')?30000:42000;
       current={token:args.token,id:r.id,model,budget,controller:new AbortController(),
         context:require('./sessions.cjs').contextText(events,{budget}),turns:[]};
     }

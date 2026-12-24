@@ -10,6 +10,7 @@ const EN = {
   Kopyala: 'Copy',
   'Yine de ekle': 'Insert anyway',
   Kapat: 'Close',
+  'Dikteyi iptal et': 'Cancel dictation',
 };
 let lang = 'tr';
 const T = (s) => (lang !== 'tr' && EN[s]) || s;
@@ -23,6 +24,13 @@ const line = (text, hint) => {
   const row = el('div', 'row');
   row.append(el('span', 'dot'), el('span', 'text', text));
   if (hint) row.append(el('span', 'hint', hint));
+  if (card.className !== 'choice') {
+    const close = button('×', 'close');
+    close.className = 'dismiss';
+    close.title = T(hint ? 'Dikteyi iptal et' : 'Kapat');
+    close.setAttribute('aria-label', close.title);
+    row.append(close);
+  }
   return row;
 };
 const button = (label, name, primary) => {

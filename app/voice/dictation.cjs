@@ -84,6 +84,7 @@ const WHY = {
 };
 
 const CLOSE_MS = 30000;
+const SETTLE_MS = 350;
 
 /**
  * v0.9.19: the indicator stands where notifications stand: under the island or panel, under the
@@ -153,24 +154,32 @@ class Dictation {
       if (this.child !== child) return;
       this.child = null;
       for (const w of this.waiters.splice(0)) w(null);
+      if (this.phase !== 'idle') this.fail('Dikte bağlantısı kesildi.');
       // a helper that fell over comes back, a few times
       if (this.data.enabled && this.fails++ < 4) setTimeout(() => this.begin(), 3000).unref?.();
     };
     child.on('error', closed);
     child.on('exit', closed);
     child.stdin.on('error', closed);
+    // A previous channel can leave its hotkey in the shared helper. A one-shot
+    // session only needs Esc, target lookup and text insertion.
+    if (!this.data.enabled) this.configure({ vk: 0 });
     this.write({ cmd: 'on' });
   }
 
   stop() {
     this.cancel(true);
+    this.disconnect();
+    this.hide();
+  }
+
+  disconnect() {
     const c = this.child;
     this.child = null;
     for (const w of this.waiters.splice(0)) w(null);
     try {
       c?.kill();
     } catch {}
-    this.hide();
   }
 
   write(value) {
@@ -211,22 +220,59 @@ class Dictation {
     else if (v.e === 'hook-failed') this.error = 'Klavye kısayolu Windows tarafından engellendi.';
   }
 
+  async toggle() {
+    if (this.phase === 'recording' || this.phase === 'starting') return this.finish();
+    if (this.phase !== 'idle') return;
+    try {
+      if (this.data.enabled && !this.child) this.begin();
+      if (!this.child && !this.data.enabled) this.start();
+      if (!this.child) return this.fail('Dikte başlatılamadı.');
+      await this.begun('toggle');
+    } catch (e) {
+      this.fail(e.message);
+    }
+  }
+
   async begun(mode) {
-    if (this.phase !== 'idle') return this.indicator({ state: 'error', text: 'Önceki metin bitmeden yeni kayıt başlamaz.' });
+    if (this.phase !== 'idle') return;
+    clearTimeout(this.hideTimer);
+    clearTimeout(this.closeTimer);
     if (this.mic.blocked()) return this.fail('Mikrofon kapalı. Charles’taki mikrofon simgesinden açabilirsin.');
     if (!this.voice.available()) return this.fail('Yerel ses modeli bulunamadı. Ses kurulumunu çalıştır.');
     const ticket = ++this.ticket;
-    this.phase = 'recording';
+    this.phase = 'starting';
     this.result = '';
     this.write({ cmd: 'set', what: 'esc', value: true });
-    this.target = await this.ask({ cmd: 'target' });
+    const target = await this.ask({ cmd: 'target' });
     if (ticket !== this.ticket) return;
+    if (!target || target.hwnd === 0) return this.fail(WHY.unknown);
+    this.target = target;
+    this.phase = 'recording';
     if (!this.mic.arm()) return this.fail('Önce etkin ses işlemini bitir.');
     this.indicator({ state: 'recording', mode });
     this.send('dictate-record', { ticket });
+    this.settleTarget(ticket);
+  }
+
+  /**
+   * v1.2.4: Chromium programs (browsers, Discord, VS Code) switch their accessibility tree on only when
+   * it is first asked for, so the first reading can name the page and the next one the box in it. With
+   * the window and its focus unchanged that is the same place, not a move: the later name is the one to
+   * compare with, or the words waited behind "Odak değişti" though the user had not moved.
+   */
+  settleTarget(ticket) {
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(async () => {
+      if (ticket !== this.ticket || this.phase !== 'recording') return;
+      const now = await this.ask({ cmd: 'target' });
+      if (ticket !== this.ticket || !now || !this.target) return;
+      if (now.hwnd === this.target.hwnd && now.focus === this.target.focus) this.target = now;
+    }, SETTLE_MS);
+    this.settleTimer.unref?.();
   }
 
   finish() {
+    if (this.phase === 'starting') return this.cancel();
     if (this.phase !== 'recording') return;
     this.phase = 'processing';
     this.indicator({ state: 'processing' });
@@ -256,27 +302,28 @@ class Dictation {
     const check = canType(this.target, now);
     if (!check.ok) {
       this.phase = 'idle';
-      this.write({ cmd: 'set', what: 'esc', value: false });
-      this.indicator({ state: 'choice', text, why: WHY[check.reason], canInsert: check.reason === 'moved' });
+      this.choiceTarget = check.reason === 'moved' ? now : null;
+      this.indicator({ state: 'choice', text, why: WHY[check.reason], canInsert: !!this.choiceTarget });
       return true;
     }
     return this.insert(text);
   }
 
   async insert(text) {
+    const ticket = this.ticket;
+    this.phase = 'inserting';
+    this.choiceTarget = null;
     const r = await this.ask({ cmd: 'type', text: Buffer.from(text, 'utf8').toString('base64') });
+    if (ticket !== this.ticket) return false;
     this.phase = 'idle';
-    this.write({ cmd: 'set', what: 'esc', value: false });
     if (r?.typed) this.indicator({ state: 'done', text: text.slice(0, 80) });
     else this.indicator({ state: 'choice', text, why: 'Bu uygulama metni kabul etmedi.' });
     return !!r?.typed;
   }
 
   cancel(quiet = false) {
-    if (this.phase === 'idle') {
-      if (this.result) this.hide();
-      return;
-    }
+    if (this.phase === 'idle') return this.hide();
+    this.result = '';
     this.ticket++;
     this.phase = 'idle';
     this.mic.off();
@@ -304,27 +351,98 @@ class Dictation {
 
   /** A button on the indicator. */
   async action(name) {
-    if (name === 'copy' && this.result) {
+    if (name === 'close') {
+      if (this.phase !== 'idle') this.cancel(true);
+      this.hide();
+      return;
+    }
+    if (this.phase !== 'idle' || !this.result) return;
+    const ticket = this.ticket;
+    if (name === 'copy') {
       await this.clipboard.writeText(this.result);
-      this.indicator({ state: 'done', text: 'Panoya kopyalandı.' });
-    } else if (name === 'insert' && this.result) await this.insert(this.result);
-    else this.hide();
+      if (ticket === this.ticket && this.result) this.indicator({ state: 'done', text: 'Panoya kopyalandı.' });
+    } else if (name === 'insert' && this.choiceTarget) {
+      const target = this.choiceTarget;
+      this.choiceTarget = null;
+      const now = await this.ask({ cmd: 'target' });
+      if (ticket !== this.ticket || !this.result) return;
+      const check = canType(target, now);
+      if (!check.ok) return this.indicator({ state: 'choice', text: this.result, why: WHY[check.reason] });
+      await this.insert(this.result);
+    }
   }
 
   indicator(value) {
     clearTimeout(this.hideTimer);
+    if (this.phase === 'idle' && value.state !== 'choice') this.release();
     const w = this.window();
     if (!w) return;
-    const send = () => !w.isDestroyed() && w.webContents.send('dictation-state', { ...value, language: this.language() });
-    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
-    else send();
     this.size = value.state === 'choice' ? { width: 420, height: 132 } : { width: 300, height: 52 };
-    this.place();
-    w.setIgnoreMouseEvents(value.state !== 'choice');
-    w.setAlwaysOnTop(true, 'screen-saver');
-    if (!w.isVisible()) w.showInactive();
-    w.moveTop?.();
+    const seq = (this.shownSeq = (this.shownSeq || 0) + 1);
+    const show = () => {
+      // a newer state, or a pill hidden while its page was loading: this one is not shown any more
+      if (w.isDestroyed() || this.win !== w || seq !== this.shownSeq) return;
+      w.webContents.send('dictation-state', { ...value, language: this.language() });
+      this.place();
+      w.setIgnoreMouseEvents(false);
+      w.setAlwaysOnTop(true, 'screen-saver');
+      if (!w.isVisible()) w.showInactive();
+      w.moveTop?.();
+      this.refreshInput(w);
+    };
+    // v1.2.4: shown once its page is there, never as an empty window
+    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', show);
+    else show();
     if (['done', 'cancelled', 'error'].includes(value.state)) this.hideTimer = setTimeout(() => this.hide(), value.state === 'error' ? 5000 : 1600);
+  }
+
+  /**
+   * v1.2.4: whether a screen point is on the visible pill. The island leaves the pointer to the pill
+   * there (main.cjs watchCursor), as it does for the notification cards.
+   */
+  contains(point) {
+    const w = this.win;
+    if (!w || w.isDestroyed() || !w.isVisible() || !point) return false;
+    const b = w.getBounds();
+    return point.x >= b.x && point.x < b.x + b.width && point.y >= b.y && point.y < b.y + b.height;
+  }
+
+  /**
+   * v1.2.4: the pointer arrives on the pill: it goes above the island and takes the click. The panel
+   * raises itself when it opens or gets the focus, and its larger see-through surface then lay over the
+   * pill: Kopyala and Kapat were on screen and every click on them went to the panel. The cards have
+   * had this since v0.8.14 (MailBubble.hover); the pill did not.
+   */
+  hover(point) {
+    const over = this.contains(point);
+    if (over && !this.hovered) {
+      try {
+        this.win.setIgnoreMouseEvents(false);
+        this.win.setAlwaysOnTop(true, 'screen-saver');
+        this.win.moveTop?.();
+      } catch {}
+      this.refreshInput();
+    }
+    this.hovered = over;
+    return over;
+  }
+
+  /**
+   * A window that cannot be activated gets its clicks only through Chromium's input child window, and
+   * Windows can report the window as covered (a locked screen), which hides that child: a one-pixel
+   * size change and back shows it again (see MailBubble.refreshInput, v1.0.6).
+   */
+  refreshInput(w = this.win) {
+    try {
+      if (!w || w.isDestroyed() || !w.isVisible()) return false;
+      const b = w.getBounds();
+      if (!(b.width > 0 && b.height > 0)) return false;
+      w.setBounds({ ...b, height: b.height + 1 });
+      w.setBounds(b);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Follows the island and the cards while it is on screen. */
@@ -375,20 +493,31 @@ class Dictation {
     return this.win;
   }
 
+  release() {
+    this.result = '';
+    this.choiceTarget = null;
+    this.write({ cmd: 'set', what: 'esc', value: false });
+    if (!this.data.enabled) this.disconnect();
+  }
+
   hide() {
+    this.release();
     clearTimeout(this.hideTimer);
+    this.shownSeq = (this.shownSeq || 0) + 1; // a state still waiting for the page is not shown
     if (!this.win || this.win.isDestroyed()) return;
     this.win.hide();
     // v0.9.19: a page of its own stays in memory only around a dictation, not for the whole day
     clearTimeout(this.closeTimer);
     this.closeTimer = setTimeout(() => {
-      if (this.phase === 'idle' && this.win && !this.win.isDestroyed()) this.win.destroy();
+      if (this.phase !== 'idle') return;
+      if (this.win && !this.win.isDestroyed()) this.win.destroy();
       this.win = null;
     }, CLOSE_MS);
     this.closeTimer.unref?.();
   }
 
   destroy() {
+    clearTimeout(this.settleTimer);
     this.data = { ...this.data, enabled: false };
     this.stop();
     clearTimeout(this.closeTimer);

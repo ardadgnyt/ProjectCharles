@@ -534,7 +534,8 @@ an item with no content is not drawn, one without detail is a line that does not
 keeps what is known when a closing event carries only an id and a state. Only the published `summary`
 of a reasoning item is shown, never its `content`. `stepLists()` draws one list per turn; the user's
 message starts a new one (history keeps no "turn started"), and `finish(status)` closes steps that never
-reported their end.
+reported their end. The header's colour is `listStatus()` (v1.2.4): green when every step worked, red when none
+did, yellow in between with `listTally()`'s counts; a stopped or failed answer says so in words.
 
 ### Subagents and chats (`app/ai/subagents.cjs`, `src/chat/subagents-view.ts`)
 v1.1.0: `app/ai/subagent-team.cjs` decides which connection each subagent runs on: the ones the user named in the
@@ -555,6 +556,16 @@ not finished becomes `cancelled` (nothing is resumed). `send` turns that use sub
 (`Sessions.hold()`) and finish in it (`agent.send({ roomId })`) even when another chat is opened meanwhile.
 Tasks with no room (`'default'`, older versions) are kept but shown in no chat. "Clear finished" clears
 only the open chat's tasks.
+
+**Waiting (v1.2.4).** The main AI never polls. `waitBatch()` ends on an event: every task ended, one failed or was
+stopped (`trouble`, told once, grouped for 1.5 s), `wake()` (the user wrote), the answer was stopped, or the
+connection of the call closed (`gone`). `batch.ended` keeps outcomes that happened between two waits,
+`batch.delivered` what the main AI already has. Codex and EVREN wait inside their tool call. The CLIs go through
+`subagent-mcp.cjs`, whose answer becomes an event stream with comments after 10 s; the limit of a call is lifted
+in `providers.cjs` (`MCP_CALL_MS`): Claude Code by environment, agy by `timeoutSeconds` in `mcp_config.json` (3
+minutes without it), Copilot by `timeout`. Cursor has a fixed limit of 60 s and no setting: its call returns after
+50 s with the request to end the answer, and `resumeOnNews()` runs it again with `--resume <session_id>` and the
+results; the chat stays busy meanwhile.
 
 ### What Slime wears and holds
 `outfitLayer()` in `src/vendor/slime/outfits.ts` says where an accessory lives: `body` (bow tie, scarf,

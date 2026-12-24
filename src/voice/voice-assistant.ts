@@ -83,6 +83,7 @@ export function voiceAssistantUI(
         '<label class="va-row"><span>Ses</span><select id="va-voice" aria-label="Sesli asistan sesi"></select></label>' +
         '<button type="button" id="va-preview">Sesi dene</button>' +
       '</div>' +
+      '<p id="va-preview-status" class="hint" role="status" hidden></p>' +
       '<p id="va-privacy-note" class="hint"></p>' +
       '<label class="va-check"><input type="checkbox" id="va-local-private"> Özel içerikleri (e-posta, mesaj, onay) yalnızca bilgisayarda oku</label>' +
       '<div id="va-legacy-banner" class="va-legacy" hidden>' +
@@ -154,6 +155,14 @@ export function voiceAssistantUI(
   const cancel = $('voice-cancel') as HTMLButtonElement;
   const statusEl = $('voice-status');
   statusEl.after(confirmBar);
+  // v1.2.4: why it closed leaves the line by itself, as dictation's own message does (voice.ts show)
+  function lastWords(text: string) {
+    statusEl.textContent = text;
+    const message = statusEl.firstChild;
+    window.setTimeout(() => {
+      if (!active && message && statusEl.firstChild === message) statusEl.textContent = '';
+    }, 5000);
+  }
 
   const langSel = $('va-language') as HTMLSelectElement;
   const providerSel = $('va-provider') as HTMLSelectElement;
@@ -163,6 +172,7 @@ export function voiceAssistantUI(
   const engineSel = $('va-engine') as HTMLSelectElement;
   const voiceSel = $('va-voice') as HTMLSelectElement;
   const previewBtn = $('va-preview') as HTMLButtonElement;
+  const previewStatus = $('va-preview-status');
   const privacyNote = $('va-privacy-note');
   const localPrivateChk = $('va-local-private') as HTMLInputElement;
   const legacyBanner = $('va-legacy-banner');
@@ -183,6 +193,16 @@ export function voiceAssistantUI(
   const interruptChk = $('va-interrupt') as HTMLInputElement;
 
   let currentStatus: any = null;
+  let statusSeq = 0;
+  let pendingSaves = 0;
+  let saveChain: Promise<void> = Promise.resolve();
+  let previewSeq = 0;
+  let activePreviewToken = '';
+
+  const DEFAULT_PIPER_VOICES: Record<'tr' | 'en', { id: string; name: string }[]> = {
+    tr: [{ id: 'tr_TR-cem-high', name: 'Cem · Türkçe (Dahili)' }],
+    en: [{ id: 'en_US-john-medium', name: 'John · English (Built-in)' }],
+  };
 
   const setIndicator = (text: string) => {
     badge.hidden = !text;
@@ -278,6 +298,16 @@ export function voiceAssistantUI(
     }
   }
 
+  function clearPreviewStatus() {
+    previewStatus.hidden = true;
+    previewStatus.textContent = '';
+  }
+
+  function showPreviewStatus(msg: string) {
+    previewStatus.textContent = msg;
+    previewStatus.hidden = !msg;
+  }
+
   function paintVoices(s: any) {
     const p = s?.p || {};
     const lang: 'tr' | 'en' = p.language === 'en' ? 'en' : 'tr';
@@ -286,19 +316,20 @@ export function voiceAssistantUI(
     voiceSel.replaceChildren();
 
     if (engine === 'google') {
-      const list: [string, string][] = Array.isArray(s.voices) ? s.voices : [['Fenrir', 'Heyecanlı']];
+      const list: [string, string][] = Array.isArray(s?.voices) && s.voices.length ? s.voices : [['Fenrir', 'Heyecanlı']];
       for (const [id, desc] of list) {
         voiceSel.add(new Option(`${id} · ${t(desc)}`, id));
       }
-      const chosen = list.some(([id]) => id === savedVoice) ? savedVoice : s.defaultGoogleVoice || 'Fenrir';
+      const chosen = list.some(([id]) => id === savedVoice) ? savedVoice : s?.defaultGoogleVoice || 'Fenrir';
       voiceSel.value = chosen;
     } else if (engine === 'microsoft') {
-      const id = s.microsoftVoice || 'en-AU-WilliamMultilingualNeural';
-      const label = s.microsoftVoiceLabel || 'Microsoft William Multilingual';
+      const id = s?.microsoftVoice || 'en-AU-WilliamMultilingualNeural';
+      const label = s?.microsoftVoiceLabel || 'Microsoft William Multilingual';
       voiceSel.add(new Option(`${label} (${lang === 'en' ? 'EN' : 'TR'})`, id));
       voiceSel.value = id;
     } else {
-      const list: { id: string; name: string }[] = Array.isArray(s.piperVoices?.[lang]) ? s.piperVoices[lang] : [];
+      const hasLoaded = Array.isArray(s?.piperVoices?.[lang]);
+      const list: { id: string; name: string }[] = hasLoaded ? s.piperVoices[lang] : DEFAULT_PIPER_VOICES[lang];
       if (!list.length) {
         voiceSel.add(new Option(t('Dahili Piper ses modeli bulunamadı'), ''));
       } else {
@@ -307,6 +338,56 @@ export function voiceAssistantUI(
       }
     }
     updatePrivacyCopy(engine);
+  }
+
+  function paintEngineState(s: any) {
+    const p = s?.p || {};
+    const engine = ['piper', 'microsoft', 'google'].includes(p.engine) ? p.engine : 'piper';
+    const configured = Boolean(s?.configured);
+    const msConfigured = Boolean(s?.microsoftConfigured);
+    const piperReady = s?.piperAvailable !== false;
+
+    legacyBanner.hidden = !(s?.legacy && !configured);
+    keyDetails.hidden = engine !== 'google';
+    keyClearBtn.hidden = !configured;
+    keyInput.placeholder = configured
+      ? t('Kayıtlı anahtarı değiştirmek için yenisini gir')
+      : t('Gemini API anahtarı');
+    if (engine === 'google' && !configured) {
+      keyDetails.open = true;
+    }
+
+    msKeyDetails.hidden = engine !== 'microsoft';
+    msKeyClearBtn.hidden = !msConfigured;
+    if (!msRegionInput.value && s?.microsoftRegion) {
+      msRegionInput.value = s.microsoftRegion;
+    }
+    msKeyInput.placeholder = msConfigured
+      ? t('Kayıtlı anahtarı değiştirmek için yenisini gir')
+      : t('Azure Speech API anahtarı');
+    if (engine === 'microsoft' && !msConfigured) {
+      msKeyDetails.open = true;
+    }
+
+    statusLine.connected =
+      !s?.error &&
+      s?.available !== false &&
+      (engine === 'google' ? configured : engine === 'microsoft' ? msConfigured : piperReady);
+    statusLine.textContent =
+      (s?.error && t(s.error)) ||
+      (s?.available === false
+        ? t('Yerel Whisper ses modeli bulunamadı. Ses kurulumunu tamamla.')
+        : engine === 'google'
+          ? configured
+            ? t('Google TTS anahtarı Windows şifrelemesiyle kayıtlı.')
+            : t('Google TTS için API anahtarı ekle; aksi halde otomatik olarak Dahili Piper TTS çalışır.')
+          : engine === 'microsoft'
+            ? msConfigured
+              ? t('Microsoft William Multilingual anahtarı Windows şifrelemesiyle kayıtlı.')
+              : t('Microsoft William Multilingual için Azure Speech anahtarı ekle; aksi halde otomatik olarak Dahili Piper TTS çalışır.')
+            : piperReady
+              ? t('Sesli asistan yerel Whisper ve Dahili Piper TTS ile hazır.')
+              : t('Dahili Piper ses modeli bulunamadı. Ses kurulumunu tamamla.'));
   }
 
   function paintSettings(s: any) {
@@ -353,70 +434,87 @@ export function voiceAssistantUI(
     }
 
     paintVoices(s);
-
-    // Cloud TTS key panels: show only the active cloud engine's key block (plus legacy banner when present)
-    const configured = Boolean(s.configured);
-    const msConfigured = Boolean(s.microsoftConfigured);
-    const piperReady = s.piperAvailable !== false;
-
-    legacyBanner.hidden = !(s.legacy && !configured);
-    keyDetails.hidden = engine !== 'google';
-    keyClearBtn.hidden = !configured;
-    keyInput.placeholder = configured
-      ? t('Kayıtlı anahtarı değiştirmek için yenisini gir')
-      : t('Gemini API anahtarı');
-    if (engine === 'google' && !configured) {
-      keyDetails.open = true;
-    }
-
-    msKeyDetails.hidden = engine !== 'microsoft';
-    msKeyClearBtn.hidden = !msConfigured;
-    if (!msRegionInput.value && s.microsoftRegion) {
-      msRegionInput.value = s.microsoftRegion;
-    }
-    msKeyInput.placeholder = msConfigured
-      ? t('Kayıtlı anahtarı değiştirmek için yenisini gir')
-      : t('Azure Speech API anahtarı');
-    if (engine === 'microsoft' && !msConfigured) {
-      msKeyDetails.open = true;
-    }
-
-    statusLine.connected =
-      !s.error &&
-      Boolean(s.available) &&
-      (engine === 'google' ? configured : engine === 'microsoft' ? msConfigured : piperReady);
-    statusLine.textContent =
-      s.error ||
-      (!s.available
-        ? t('Yerel Whisper ses modeli bulunamadı. Ses kurulumunu tamamla.')
-        : engine === 'google'
-          ? configured
-            ? t('Google TTS anahtarı Windows şifrelemesiyle kayıtlı.')
-            : t('Google TTS için API anahtarı ekle; aksi halde otomatik olarak Dahili Piper TTS çalışır.')
-          : engine === 'microsoft'
-            ? msConfigured
-              ? t('Microsoft William Multilingual anahtarı Windows şifrelemesiyle kayıtlı.')
-              : t('Microsoft William Multilingual için Azure Speech anahtarı ekle; aksi halde otomatik olarak Dahili Piper TTS çalışır.')
-            : piperReady
-              ? t('Sesli asistan yerel Whisper ve Dahili Piper TTS ile hazır.')
-              : t('Dahili Piper ses modeli bulunamadı. Ses kurulumunu tamamla.'));
+    paintEngineState(s);
   }
 
-  async function refreshStatus() {
+  function applyOptimisticPatch(patch: Record<string, any>) {
+    const base = currentStatus || {
+      p: {
+        language: langSel.value || '',
+        provider: providerSel.value || '',
+        engine: ['piper', 'microsoft', 'google'].includes(engineSel.value) ? engineSel.value : 'piper',
+        voices: {},
+        follow: Number(followSel.value) || 8,
+        interrupt: interruptChk.checked,
+        localPrivate: localPrivateChk.checked,
+      },
+      list: [],
+      available: true,
+      piperAvailable: true,
+    };
+    const nextP = {
+      ...base.p,
+      ...patch,
+      voices: patch.voices ? { ...(base.p?.voices || {}), ...patch.voices } : { ...(base.p?.voices || {}) },
+    };
+    currentStatus = { ...base, p: nextP };
+    if (patch.engine !== undefined || patch.language !== undefined || patch.voices !== undefined) {
+      stopPreviewPlayback();
+      clearPreviewStatus();
+      paintVoices(currentStatus);
+      paintEngineState(currentStatus);
+    }
+  }
+
+  async function refreshStatus(force = false) {
+    if (!force && pendingSaves > 0) return;
+    const reqSeq = statusSeq;
     try {
-      paintSettings(await api.voiceAssistantStatus());
+      const next = await api.voiceAssistantStatus();
+      if (reqSeq !== statusSeq || (!force && pendingSaves > 0)) return;
+      paintSettings(next);
     } catch {}
   }
 
-  async function saveUpdate(patch: Record<string, any>) {
-    try {
-      paintSettings(await api.voiceAssistantStatus(patch));
-    } catch (e) {
-      statusLine.connected = false;
-      statusLine.textContent = (e as Error).message;
-      notice((e as Error).message);
-      await refreshStatus();
-    }
+  function saveUpdate(patch: Record<string, any>) {
+    const seq = ++statusSeq;
+    pendingSaves++;
+    applyOptimisticPatch(patch);
+    const run = saveChain.then(async () => {
+      try {
+        const next = await api.voiceAssistantStatus(patch);
+        if (seq === statusSeq) paintSettings(next);
+      } catch (e) {
+        if (seq === statusSeq) {
+          statusLine.connected = false;
+          statusLine.textContent = (e as Error).message;
+          notice((e as Error).message);
+          await refreshStatus(true);
+        }
+      } finally {
+        pendingSaves--;
+      }
+    });
+    saveChain = run.catch(() => {});
+    return run;
+  }
+
+  async function runKeyMutation(fn: () => Promise<any>) {
+    const seq = ++statusSeq;
+    pendingSaves++;
+    stopPreviewPlayback();
+    clearPreviewStatus();
+    // Serialize key activation with engine changes. A slow validation must not override a later selection.
+    const run = saveChain.then(async () => {
+      try {
+        const next = await fn();
+        if (seq === statusSeq) paintSettings(next);
+      } finally {
+        pendingSaves--;
+      }
+    });
+    saveChain = run.catch(() => {});
+    return run;
   }
 
   langSel.onchange = () => void saveUpdate({ language: langSel.value });
@@ -424,7 +522,7 @@ export function voiceAssistantUI(
   engineSel.onchange = () => void saveUpdate({ engine: engineSel.value });
   voiceSel.onchange = () => {
     const lang = langSel.value === 'en' ? 'en' : 'tr';
-    const eng = engineSel.value || 'piper';
+    const eng = ['piper', 'microsoft', 'google'].includes(engineSel.value) ? engineSel.value : 'piper';
     void saveUpdate({ voices: { [`${lang}-${eng}`]: voiceSel.value } });
   };
   followSel.onchange = () => void saveUpdate({ follow: Number(followSel.value) });
@@ -453,7 +551,7 @@ export function voiceAssistantUI(
     msKeySaveBtn.disabled = true;
     statusLine.textContent = t('Microsoft William Multilingual anahtarı doğrulanıyor…');
     try {
-      paintSettings(await api.voiceAssistantMicrosoftKey({ action: 'save', key: raw, region, activate: true }));
+      await runKeyMutation(() => api.voiceAssistantMicrosoftKey({ action: 'save', key: raw, region, activate: true }));
       msRegionInput.value = currentStatus?.microsoftRegion || region;
       msKeyInput.value = '';
       notice(t('Microsoft William Multilingual anahtarı doğrulandı ve kaydedildi.'));
@@ -467,7 +565,7 @@ export function voiceAssistantUI(
   msKeyClearBtn.onclick = async () => {
     msKeyClearBtn.disabled = true;
     try {
-      paintSettings(await api.voiceAssistantMicrosoftKey({ action: 'clear' }));
+      await runKeyMutation(() => api.voiceAssistantMicrosoftKey({ action: 'clear' }));
       msKeyInput.value = '';
     } catch (e) {
       statusLine.textContent = (e as Error).message;
@@ -486,7 +584,7 @@ export function voiceAssistantUI(
     keySaveBtn.disabled = true;
     statusLine.textContent = t('Google TTS anahtarı doğrulanıyor…');
     try {
-      paintSettings(await api.voiceAssistantKey({ action: 'save', key: raw, activate: true }));
+      await runKeyMutation(() => api.voiceAssistantKey({ action: 'save', key: raw, activate: true }));
       keyInput.value = '';
       notice(t('Google TTS anahtarı doğrulandı ve kaydedildi.'));
     } catch (e) {
@@ -499,7 +597,7 @@ export function voiceAssistantUI(
   keyClearBtn.onclick = async () => {
     keyClearBtn.disabled = true;
     try {
-      paintSettings(await api.voiceAssistantKey({ action: 'clear' }));
+      await runKeyMutation(() => api.voiceAssistantKey({ action: 'clear' }));
       keyInput.value = '';
     } catch (e) {
       statusLine.textContent = (e as Error).message;
@@ -511,7 +609,7 @@ export function voiceAssistantUI(
     migrateBtn.disabled = true;
     statusLine.textContent = t('Eski anahtar Google TTS için doğrulanıyor…');
     try {
-      paintSettings(await api.voiceAssistantKey({ action: 'migrate', activate: true }));
+      await runKeyMutation(() => api.voiceAssistantKey({ action: 'migrate', activate: true }));
       notice(t('Anahtar Google TTS (Fenrir) için taşındı.'));
     } catch (e) {
       statusLine.connected = false;
@@ -523,7 +621,7 @@ export function voiceAssistantUI(
   discardLegacyBtn.onclick = async () => {
     discardLegacyBtn.disabled = true;
     try {
-      paintSettings(await api.voiceAssistantKey({ action: 'discard' }));
+      await runKeyMutation(() => api.voiceAssistantKey({ action: 'discard' }));
       notice(t('Eski Gemini Live anahtarı silindi.'));
     } catch (e) {
       statusLine.textContent = (e as Error).message;
@@ -670,23 +768,63 @@ export function voiceAssistantUI(
     nextAudioAt += buffer.duration;
   }
 
+  function stopPreviewPlayback() {
+    if (!activePreviewToken) return;
+    activePreviewToken = '';
+    silencePlayback(0);
+    previewBtn.disabled = false;
+    void api.voiceAssistantInterrupt?.().catch(() => {});
+  }
+
+  function resolvePreviewVoice(engine: string, lang: 'tr' | 'en'): string {
+    const selected = voiceSel.value || '';
+    const saved = currentStatus?.p?.voices?.[`${lang}-${engine}`] || '';
+    if (engine === 'google') {
+      const names: string[] = Array.isArray(currentStatus?.names)
+        ? currentStatus.names
+        : Array.isArray(currentStatus?.voices)
+          ? currentStatus.voices.map((row: any) => row[0])
+          : [];
+      if (names.length) {
+        if (names.includes(selected)) return selected;
+        if (names.includes(saved)) return saved;
+        return currentStatus?.defaultGoogleVoice || names[0] || 'Fenrir';
+      }
+      if (selected && !/^(?:tr_TR|en_US|en-AU)-/i.test(selected)) return selected;
+      return saved || currentStatus?.defaultGoogleVoice || 'Fenrir';
+    }
+    if (engine === 'microsoft') {
+      return currentStatus?.microsoftVoice || 'en-AU-WilliamMultilingualNeural';
+    }
+    const list: { id: string }[] = Array.isArray(currentStatus?.piperVoices?.[lang])
+      ? currentStatus.piperVoices[lang]
+      : DEFAULT_PIPER_VOICES[lang];
+    if (list.some((v) => v.id === selected)) return selected;
+    if (list.some((v) => v.id === saved)) return saved;
+    return list[0]?.id || '';
+  }
+
   previewBtn.onclick = async () => {
     if (active) return;
-    const engine = engineSel.value || 'piper';
+    const engine = ['piper', 'microsoft', 'google'].includes(engineSel.value) ? engineSel.value : 'piper';
     const lang: 'tr' | 'en' = langSel.value === 'en' ? 'en' : 'tr';
-    const voice = voiceSel.value || '';
-    const previewToken = 'preview:' + Date.now();
+    const voice = resolvePreviewVoice(engine, lang);
+    const previewToken = `preview:${Date.now()}_${++previewSeq}`;
+    activePreviewToken = previewToken;
+    clearPreviewStatus();
     previewBtn.disabled = true;
     silencePlayback(0);
     try {
       await ensureOutputAudio();
-      if (active) return;
+      if (active || activePreviewToken !== previewToken) return;
       chunkGate.begin(previewToken);
       awaitingAudioEnd = true;
       const res = await api.voiceAssistantPreview({ engine, voice, language: lang, token: previewToken });
-      if (!chunkGate.accept(previewToken)) return;
+      if (activePreviewToken !== previewToken || !chunkGate.accept(previewToken)) return;
       if (res?.warning) {
+        statusLine.connected = false;
         statusLine.textContent = res.warning;
+        showPreviewStatus(res.warning);
         notice(res.warning);
       }
       if (res?.engine !== 'windows') {
@@ -694,16 +832,23 @@ export function voiceAssistantUI(
         await waitAudioDrain();
       }
     } catch (e) {
+      if (activePreviewToken !== previewToken) return;
+      const msg = t((e as Error).message);
       statusLine.connected = false;
-      statusLine.textContent = (e as Error).message;
-      notice((e as Error).message);
+      statusLine.textContent = msg;
+      showPreviewStatus(msg);
+      if (engine === 'google') keyDetails.open = true;
+      else if (engine === 'microsoft') msKeyDetails.open = true;
+      notice(msg);
     } finally {
+      const isCurrent = activePreviewToken === previewToken;
+      if (isCurrent) activePreviewToken = '';
       if (chunkGate.accept(previewToken)) {
         chunkGate.clear();
         awaitingAudioEnd = false;
         playbackDoneCallback = null;
       }
-      previewBtn.disabled = false;
+      if (isCurrent) previewBtn.disabled = false;
     }
   };
 
@@ -1137,7 +1282,7 @@ export function voiceAssistantUI(
         const msg = (e as Error).message;
         await stop();
         if (/konuşma dilini/i.test(msg)) openSettingsCategory?.('voice-assistant');
-        statusEl.textContent = msg;
+        lastWords(msg);
         notice(msg);
       }
     }
@@ -1190,7 +1335,7 @@ export function voiceAssistantUI(
       const reason = event.reason;
       void stop().then(() => {
         if (reason && reason !== 'replaced' && reason !== 'cancelled') {
-          statusEl.textContent = reason;
+          lastWords(reason);
           notice(reason);
         }
       });

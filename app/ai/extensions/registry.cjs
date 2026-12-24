@@ -1,7 +1,7 @@
 'use strict';
 // v1.1.8: Built-in AI Extensions registry & persistent preferences store.
 //
-// All 13 built-in AI extensions start DISABLED by default (zero token overhead, zero
+// All built-in AI extensions start DISABLED by default (zero token overhead, zero
 // background work, zero downloads until the user explicitly opts in under
 // Settings -> AI Eklentileri or toggles an available extension per chat).
 const fs = require('node:fs');
@@ -22,6 +22,12 @@ const CATEGORIES = [
  *          | 'all' (applies in both Chat and Project mode when enabled)
  */
 const CATALOG = [
+  {
+    id: 'cli_anything', category: 'coding', name: 'CLI-Anything', shortName: 'CLI-Anything',
+    description: 'Kurulu CLI-Anything araçlarını keşfeder ve yeni uygulamalar için CLI iskeleti hazırlar. Çalıştırma yalnızca Tam erişimli ana ajanda açıktır.',
+    installKind: 'builtin', optionalDownload: false, downloadSizeMb: 0, scope: 'all',
+    network: false, license: 'GPL-3.0', tools: ['cli_anything'], estTokens: 320, defaultConfig: {},
+  },
   // ── 1. Token & quota saving ─────────────────────────────────────────────────────────────
   {
     id: 'repomap',

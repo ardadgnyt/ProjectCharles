@@ -1,14 +1,13 @@
 ## Install and update
 
-Download **CharlesSetup.exe** from [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases). There is no zip to unpack and no
-command window: the setup is one program.
+Download the setup ZIP and its matching SHA-256 file from [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases). Verify the ZIP, extract it and run **CharlesSetup.exe**. The update ZIP is for the in-app updater.
 
 <table>
 <tr><td width="50%" valign="top">
 
 #### 🇬🇧 English
 
-1. Download **CharlesSetup.exe** from [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases) and double-click it.
+1. Extract the verified setup ZIP and open **CharlesSetup.exe**.
 2. Choose English or Turkish, read and accept the license, choose a folder, then press **Install**.
 3. Start Charles and sign in with your AI account in **Settings → AI models**.
 
@@ -32,7 +31,7 @@ box to delete it. Your chats, settings and keys are kept in `%APPDATA%\Charles`.
 
 #### 🇹🇷 Türkçe <a id="kurulum-ve-güncelleme"></a>
 
-1. **CharlesSetup.exe** dosyasını [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases) sayfasından indirin ve çift tıklayın.
+1. Kurulum ZIP’inin SHA-256 değerini doğrulayın, arşivi çıkarın ve **CharlesSetup.exe** dosyasına çift tıklayın.
 2. Türkçe veya İngilizce seçin, lisansı okuyup kabul edin, klasörü seçin ve **Kur** düğmesine basın.
 3. Charles’ı başlatın ve **Ayarlar → Yapay zekâ modelleri** bölümünden yapay zekâ hesabınızla giriş yapın.
 
@@ -59,7 +58,7 @@ işaretlemediğiniz sürece silinmez. Sohbetleriniz, ayarlarınız ve anahtarlar
 
 #### 🇩🇪 Deutsch
 
-1. Lade **CharlesSetup.exe** unter [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases) herunter und doppelklicke darauf.
+1. Entpacke die geprüfte Setup-ZIP und starte **CharlesSetup.exe**.
 2. Wähle Englisch oder Türkisch, lies und akzeptiere die Lizenz, wähle einen Ordner und klicke auf **Install**.
 3. Starte Charles und melde dich unter **Einstellungen → KI-Modelle** mit deinem KI-Konto an.
 
@@ -86,7 +85,7 @@ du nicht das separate Kästchen zum Löschen ankreuzt. Chats, Einstellungen und 
 
 #### 🇫🇷 Français
 
-1. Téléchargez **CharlesSetup.exe** depuis [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases) et double-cliquez dessus.
+1. Extrayez le ZIP vérifié puis ouvrez **CharlesSetup.exe**.
 2. Choisissez l’anglais ou le turc, lisez et acceptez la licence, choisissez un dossier et cliquez sur **Install**.
 3. Lancez Charles et connectez-vous à votre compte d’IA dans **Réglages → Modèles d’IA**.
 
@@ -115,7 +114,7 @@ clés se trouvent dans `%APPDATA%\Charles`.
 
 #### 🇪🇸 Español
 
-1. Descarga **CharlesSetup.exe** desde [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases) y haz doble clic en él.
+1. Extrae el ZIP verificado y abre **CharlesSetup.exe**.
 2. Elige inglés o turco, lee y acepta la licencia, elige una carpeta y pulsa **Install**.
 3. Inicia Charles y entra con tu cuenta de IA en **Ajustes → Modelos de IA**.
 
@@ -142,7 +141,7 @@ salvo que marques la casilla aparte para borrarlos. Tus chats, ajustes y claves 
 
 #### 🇨🇳 简体中文
 
-1. 从 [**Releases**](https://github.com/ardadgnyt/ProjectCharles/releases) 下载 **CharlesSetup.exe** 并双击运行。
+1. 解压已验证的安装包，双击运行 **CharlesSetup.exe**。
 2. 选择英语或土耳其语，阅读并接受许可协议，选择文件夹，然后点击 **Install**。
 3. 启动 Charles，在 **设置 → AI 模型** 中登录您的 AI 账户。
 

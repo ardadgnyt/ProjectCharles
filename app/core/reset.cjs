@@ -25,7 +25,8 @@ const DATA_FILES = [
   'computer-time.json',
   'shortcuts.json',
 ];
-const DATA_DIRS = ['chat-workspace', 'inbox', 'voice-temp'];
+// v1.2.4: the pictures and videos of the chats go with them
+const DATA_DIRS = ['chat-workspace', 'inbox', 'voice-temp', 'history-images', 'history-videos'];
 
 function request(dir, scope) {
   if (!['all', 'accounts'].includes(scope)) throw Error('Geçersiz sıfırlama seçimi.');

@@ -73,6 +73,10 @@ async function limitedBody(res, max) {
 }
 const DEVICE = 'charles';
 const SEND_LIMIT = [8, 60000]; // messages per minute
+// v1.2.4: message ids remembered while Charles runs, so none is notified twice. Busy groups pass a thousand
+// in a day, and a forgotten one comes again when the gateway repeats its history.
+const SEEN_MAX = 20000;
+const MUTE_RETRIES = 6; // tries to read whether a chat is muted while the gateway writes its database
 const DEFAULT_REPLIES = ['Tamam, bakıyorum', 'Birazdan döneceğim', 'Teşekkürler', 'Şimdi müsait değilim'];
 const MEDIA = {
   image: 'Fotoğraf',
@@ -135,7 +139,8 @@ function parseWebhook(body) {
   if (!id || !chat) return null;
   const media = Object.keys(MEDIA).find((k) => p[k] !== undefined && p[k] !== null) || null;
   const caption = media && p[media] && typeof p[media] === 'object' ? String(p[media].caption || '') : '';
-  const at = Date.parse(p.timestamp);
+  // A replay without a trustworthy time cannot establish that it is new.
+  const at = typeof p.timestamp === 'string' ? Date.parse(p.timestamp) : NaN;
   // v0.8.9: a group message is recognised by every hint the gateway gives, not only chat_id
   const group =
     /@g\.us$/.test(chat) ||
@@ -151,7 +156,7 @@ function parseWebhook(body) {
     text: String(p.body || caption || '').slice(0, 4000),
     media: media ? MEDIA[media] : null,
     kind: media || null,
-    at: Number.isFinite(at) ? at : now(),
+    at: Number.isFinite(at) ? at : 0,
     mine: p.is_from_me === true,
     ...((p.is_muted === true || p.muted === true || p.is_archived === true || p.archived === true) ? { silent: true } : {}),
   };
@@ -242,14 +247,17 @@ const freePort = () =>
 class WhatsAppLive extends EventEmitter {
   /**
    * dir: %APPDATA%\Charles\whatsapp. fetch: global fetch (tests pass a fake). spawn: child_process.spawn.
-   * unzip: (bytes) → { name: Uint8Array } (fflate.unzipSync).
+   * unzip: (bytes) → { name: Uint8Array } (fflate.unzipSync). startedAt: when Charles was opened, not
+   * the gateway: that starts seconds later, and a message sent in between is new.
    */
-  constructor({ dir, fetch = globalThis.fetch, spawn = require('node:child_process').spawn, unzip = (b) => require('fflate').unzipSync(b), platform = process.platform, thumbnail = null }) {
+  constructor({ dir, startedAt = now(), fetch = globalThis.fetch, spawn = require('node:child_process').spawn, unzip = (b) => require('fflate').unzipSync(b), platform = process.platform, thumbnail = null }) {
     super();
     this.thumbnail = thumbnail; // v0.8.11: (bytes, type) → small data URL or null
     this.photoJobs = new Map();
     this.photoGeneration = 0;
     this.dir = dir;
+    this.startedAt = startedAt; // only messages sent from here on are notified
+    this.seen = new Set(); // ids of this run's messages: a restarted gateway repeats none of them
     this.fetchImpl = fetch;
     this.spawnImpl = spawn;
     this.unzip = unzip;
@@ -395,6 +403,8 @@ class WhatsAppLive extends EventEmitter {
 
   // ── run ─────────────────────────────────────────────────────────────────────
   async enable(on) {
+    // v1.2.4: turned on in Settings (a restart finds it on): what was sent before that is old
+    if (on && !this.settings.enabled) this.startedAt = Math.floor(now() / 1000) * 1000;
     this.settings.enabled = !!on;
     this.saveSettings();
     if (on) await this.start();
@@ -431,8 +441,6 @@ class WhatsAppLive extends EventEmitter {
       stdio: 'ignore', // the gateway's own output may quote messages: it goes nowhere
     });
     this.child = child;
-    // v0.9.13: messages older than this run arrived while Charles was closed: shown, but quietly
-    this.startedAt = now();
     try {
       fs.writeFileSync(path.join(cwd, 'gateway.pid'), String(child.pid || ''));
     } catch {}
@@ -600,15 +608,17 @@ class WhatsAppLive extends EventEmitter {
       const s = await this.api('GET', `/devices/${DEVICE}/status`);
       if (s?.is_logged_in) {
         const was = this.link;
+        const failed = !!this.error;
         this.link = s.is_connected ? 'connected' : 'connecting';
         this.qr = null;
+        this.error = ''; // an earlier poll's error is over
         if (!this.me) {
           try {
             const st = await this.api('GET', '/app/status');
             this.me = String(st?.jid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
           } catch {}
         }
-        if (was !== this.link) this.changed();
+        if (was !== this.link || failed) this.changed();
         return;
       }
       // not linked: a fresh QR code (they last ~30 s)
@@ -628,7 +638,10 @@ class WhatsAppLive extends EventEmitter {
         this.changed();
       }
     } catch (e) {
-      if (e.code === 'ALREADY_LOGGED_IN') return;
+      // v1.2.4: SESSION_SAVED_ERROR: the saved session is still connecting, usual at the first poll. No
+      // state is sent for it: main.cjs takes every WhatsApp card away when the link is not "connected",
+      // also those of new messages that came before this poll.
+      if (e.code === 'ALREADY_LOGGED_IN' || e.code === 'SESSION_SAVED_ERROR') return;
       if (this.link !== 'error') {
         this.error = e.message;
         this.changed();
@@ -660,6 +673,13 @@ class WhatsAppLive extends EventEmitter {
     if (m.group || isGroup(m.chat) || !isPerson(m.chat)) {
       if (!this.settings.groups || !/@g\.us$/.test(m.chat)) return;
     }
+    // Gateway history remains available through conversation(). Replays must never
+    // change a live preview, unread count or trigger a delayed photo/avatar update.
+    if (!Number.isFinite(m.at) || m.at < this.startedAt) return;
+    // each message once, also after stop() cleared or conversation() replaced the chat's list
+    if (this.seen.has(m.id)) return;
+    this.seen.add(m.id);
+    if (this.seen.size > SEEN_MAX) this.seen.delete(this.seen.values().next().value);
     m.chat = bareJid(m.chat);
     let c = this.chats.get(m.chat);
     if (!c) {
@@ -676,7 +696,26 @@ class WhatsAppLive extends EventEmitter {
       // v0.9.13: muted or archived chats are kept (the chat still shows them) but never notify
       c.silent = !!m.silent;
       c.sender = m.from;
-      if (c.silent || this.silenced(m.chat, m.from)) return;
+      this.announce(c, m);
+    } else c.unread = 0; // answered on the phone
+  }
+  /**
+   * Shows a new message. While the gateway's database is locked nobody can say whether the chat is muted:
+   * it is asked again a moment later, instead of losing the message or notifying a muted chat.
+   */
+  announce(c, m, tries = 0) {
+      if (c.silent) return;
+      const quiet = this.silenced(m.chat, m.from);
+      if (quiet === 'unknown') {
+        if (tries >= MUTE_RETRIES) return;
+        const before = this.photoGeneration;
+        setTimeout(() => {
+          // read or answered meanwhile, a newer message of this chat, or WhatsApp was closed
+          if (before === this.photoGeneration && this.chats.get(c.jid) === c && c.unread && c.messages.filter((x) => !x.mine).at(-1)?.id === m.id) this.announce(c, m, tries + 1);
+        }, 250 * (tries + 1)).unref?.();
+        return;
+      }
+      if (quiet) return;
       const generation = this.photoGeneration;
       const refresh = () => {
         if (generation !== this.photoGeneration || c.silent || this.silenced(c.jid, c.sender)) return;
@@ -685,7 +724,6 @@ class WhatsAppLive extends EventEmitter {
       };
       if (PHOTO_KINDS.includes(m.kind)) void this.photo(c, m).then((ok) => ok && refresh());
       if (this.port && !(c.avatarUntil > now())) void this.loadAvatar(c).then((ok) => ok && refresh());
-      const quiet = !this.startedAt || m.at < this.startedAt - 1000;
       // v0.8.9: a group shows as the group (its name), with who wrote in the line below
       if (isGroup(m.chat) && !c.name) void this.groupName(m.chat).then((name) => {
         if (name && !c.name) {
@@ -693,8 +731,7 @@ class WhatsAppLive extends EventEmitter {
           refresh();
         }
       });
-      this.emit('message', { ...this.preview(c), ...(quiet ? { quiet: true } : {}) });
-    } else c.unread = 0; // answered on the phone
+      this.emit('message', this.preview(c));
   }
   // Check current settings before every notification, including late photo updates.
   // Never apply a group member's personal mute to the group.
@@ -702,7 +739,8 @@ class WhatsAppLive extends EventEmitter {
     const ids = [bareJid(jid)];
     if (isPerson(jid) && isPerson(sender)) ids.push(bareJid(sender));
     const flags = this.chatFlags(ids);
-    return flags.unavailable || ids.some((id) => flags.muted.has(id) || flags.archived.has(id));
+    if (flags.unavailable) return 'unknown';
+    return ids.some((id) => flags.muted.has(id) || flags.archived.has(id));
   }
   chatFlags(ids = []) {
     const flags = { muted: new Set(), archived: new Set() };
@@ -731,7 +769,7 @@ class WhatsAppLive extends EventEmitter {
           for (const set of [flags.muted, flags.archived]) addLinkedJids(set, pairs);
         } catch {}
       } catch {
-        // A locked database is not evidence of an unmuted chat. Retry on the next message.
+        // A locked database is not evidence of an unmuted chat: announce() asks again.
         return { ...flags, unavailable: true };
       } finally {
         try {
@@ -873,7 +911,12 @@ class WhatsAppLive extends EventEmitter {
           if (o?.image) x.image = o.image;
           if (o?.photoRetryAt) x.photoRetryAt = o.photoRetryAt;
         }
-        c.messages = list.slice(-20);
+        // v1.2.4: a message that came while the list was read, or that the gateway has not stored yet, stays;
+        // a reply sent from Charles without an id is the same one when the list has its text
+        const listed = new Set(list.map((x) => x.id));
+        const mine = new Set(list.filter((x) => x.mine).map((x) => x.text));
+        const kept = c.messages.filter((x) => !listed.has(x.id) && !(x.mine && x.id.startsWith('me-') && mine.has(x.text)));
+        c.messages = [...list, ...kept].sort((a, b) => a.at - b.at).slice(-20);
       }
     } catch {}
     if (isGroup(jid) && !c.name) c.name = await this.groupName(jid);

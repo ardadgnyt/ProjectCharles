@@ -1,8 +1,17 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.2.3 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.2.4 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#install-and-update). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.2.4
+
+- **Settings → AI Models → Uncensored local models**: press **Download** next to a model to run it on this computer. See [Models on this computer](#models-on-this-computer).
+- **Settings → Access → Internet access for the AIs**: lets the chosen AI search the web and read pages for any message you write. See [Internet access](#internet-access).
+- **Hand over the work** on the low-usage notice puts a ready prompt in the message box: your requests, what is done and what is left. Pick another model and send it.
+- Select **+ → Video oluştur**. Describe the subject, length and language. Specify vertical framing or a silent clip if needed. The selected AI connection creates the storyboard. Charles renders up to six illustrated scenes on this computer with FFmpeg and local Piper voices (Turkish or English). Play the result in the chat or save a copy as MP4. Temporary chat clips are discarded on normal exit.
+- With Gemini selected, **Gemini Omni · API** sends a text-only brief to Google after confirmation. It uses the Google API key saved in Voice Assistant. Model availability and billing depend on your Google API project. Antigravity sign-in alone does not supply an API key.
+- Enable **Settings → AI Eklentileri → CLI-Anything** to discover Windows cli-anything-* executables on PATH and build a new harness from source. Ask for the app by name. Full access is required to run a harness. Child agents can inspect the catalog, prepare files when permitted and return command suggestions. No packages are installed automatically.
 
 ## New in 1.2.3
 
@@ -222,12 +231,14 @@ colour in the right column. Click the Slime for a reaction or the task title to 
 activity, images and reply. The arrow returns to the task list.
 
 **Subagents.** OpenAI Codex (GPT), EVREN, Claude Code, Antigravity, Cursor (Chat mode), and GitHub
-Copilot have direct subagent tools (`list_subagent_providers` and `run_subagents`) so the main AI
+Copilot have direct subagent tools (`list_subagent_providers`, `run_subagents` and `wait_subagents`) so the main AI
 can launch subtasks on its own or at your request (up to 6
-per call, max 3 concurrent, depth 1, with parallel and `dependsOn` staged execution) across your
+per call, all running at the same time, depth 1; only a task with `dependsOn` waits) across your
 connected providers. Live status, logs, results, and cancel controls appear in the island and the
 right-side subagents column of the app window. **Abacus AI** does not support calling subagents as
 the main agent (when signed in, it can still run as a delegated subagent).
+The main AI waits without asking: it is told when all subagents are done, and at once when one fails
+or you stop one. The others go on, and a task you stopped is not started again unless you ask.
 
 **Claude subagent effort.** Under **Settings → AI Models → Claude**, select Auto, Low,
 Medium, High, Extra High or Max. The default applies to supported Claude models. You can
@@ -252,6 +263,56 @@ Claude, EVREN and GitHub Copilot draw them, and Charles shows the drawing as a p
 Antigravity and Claude can search the web and do deep research. A message that carries outside
 content (a mail Charles opened or found, or what he read when you dropped him on a window) is sent
 with web search off, and the chat says so.
+
+### Internet access
+
+Charles leaves each connection’s own web tools as they are until you turn on **Settings → Access →
+Internet access for the AIs** (off by default).
+
+| Connection | Switch off | Switch on |
+| --- | --- | --- |
+| Codex (GPT) | Its own web search from a stored index; live with **Search the web**, **Deep research** or Full access | Live web search |
+| Antigravity | Built-in search; opens public pages with Charles’ own reader in Project mode, Full access or a web task | Also opens pages in chat |
+| Claude | Web tools in Project mode, Full access or a web task | Also in chat |
+| Cursor | No web pages in chat | Web tools allowed |
+| GitHub Copilot | Off | Web pages allowed |
+| Abacus AI | Web search in plain chat | Web search and pages |
+| EVREN and local models | Off | Wikipedia search and pages whose address is known; no general web search |
+
+A message that carries outside content never gets internet access from this switch. Commands keep the
+network permission of your access mode.
+
+### Models on this computer
+
+**Settings → AI Models → Uncensored local models** lets you search by name and download a model. These community builds can refuse fewer requests and may give inaccurate or harmful answers. Memory requirements are estimates. Long conversations, pictures and simultaneous tasks can use more memory.
+
+| Model | Download | Minimum | Recommended | Requires separate Qwen3.5 4B for |
+| --- | --- | --- | --- | --- |
+| [Qwen3.5 4B](https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF) | 3.1 GB | 8 GB RAM | 16 GB RAM, 6 GB VRAM | None |
+| [Qwen3.5 9B](https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF) | 6.3 GB | 16 GB RAM | 16 GB RAM, 8 GB VRAM | None |
+| [Qwen3.8 27B](https://huggingface.co/mradermacher/Huihui-Qwen3.8-27B-abliterated-GGUF) | 17.4 GB | 32 GB RAM, 12 GB VRAM | 32 GB RAM, 24 GB VRAM | None |
+| [Qwen3.6 35B A3B](https://huggingface.co/mradermacher/Huihui-Qwen3.6-35B-A3B-abliterated-GGUF) | 21.8 GB | 32 GB RAM, 8 GB VRAM | 48 GB RAM, 16 GB VRAM | None |
+| [Gemma 4 E4B](https://huggingface.co/mradermacher/Huihui-gemma-4-E4B-it-abliterated-GGUF) | 5.9 GB | 12 GB RAM | 16 GB RAM, 10 GB VRAM | None |
+| [Gemma 4 12B](https://huggingface.co/mradermacher/Huihui-gemma-4-12B-it-abliterated-GGUF) | 7.5 GB | 16 GB RAM | 24 GB RAM, 12 GB VRAM | None |
+| [Gemma 4 26B A4B](https://huggingface.co/mradermacher/Huihui-gemma-4-26B-A4B-it-abliterated-GGUF) | 17.6 GB | 32 GB RAM, 8 GB VRAM | 32 GB RAM, 24 GB VRAM | None |
+| [Forgotten Abomination 70B v5.0](https://huggingface.co/mradermacher/Forgotten-Abomination-70B-v5.0-GGUF) | 42.5 GB | 64 GB RAM | 96 GB RAM, 64 GB VRAM | Images and tools |
+| [Qwen3 14B](https://huggingface.co/mradermacher/Qwen3-14B-abliterated-i1-GGUF) | 9.0 GB | 16 GB RAM | 32 GB RAM, 16 GB VRAM | Images |
+| [Gemma 3 12B Heretic X](https://huggingface.co/mradermacher/gemma-3-12b-it-heretic-x-i1-GGUF) | 7.3 GB | 16 GB RAM | 24 GB RAM, 12 GB VRAM | Images and tools |
+| [DeepSeek R1 Distill Qwen 14B](https://huggingface.co/mradermacher/DeepSeek-R1-Distill-Qwen-14B-abliterated-i1-GGUF) | 9.0 GB | 16 GB RAM | 32 GB RAM, 16 GB VRAM | Images and tools |
+| [Rocinante X 12B v1](https://huggingface.co/mradermacher/Rocinante-X-12B-v1-Heretic-Uncensored-GGUF) | 7.5 GB | 16 GB RAM | 24 GB RAM, 16 GB VRAM | Images |
+| [MN Violet Lotus 12B](https://huggingface.co/mradermacher/MN-Violet-Lotus-12B-Heretic-GGUF) | 7.5 GB | 16 GB RAM | 24 GB RAM, 16 GB VRAM | Images and tools |
+| [Hermes 4 14B](https://huggingface.co/mradermacher/Hermes-4-14B-BF16-abliterated-GGUF) | 9.0 GB | 16 GB RAM | 32 GB RAM, 16 GB VRAM | Images |
+| [Gemma The Writer 9B](https://huggingface.co/mradermacher/Gemma-The-Writer-9B-HERETIC-Uncensored-Abliterated-GGUF) | 5.8 GB | 12 GB RAM | 16 GB RAM, 10 GB VRAM | Images and tools |
+| [Qwen3 30B A3B](https://huggingface.co/mradermacher/Qwen3-30B-A3B-abliterated-GGUF) | 18.6 GB | 32 GB RAM, 8 GB VRAM | 48 GB RAM, 24 GB VRAM | Images |
+| [Mistral Small 3.2 24B Instruct](https://huggingface.co/mradermacher/Mistral-Small-3.2-24B-Instruct-2506-ultra-uncensored-heretic-i1-GGUF) | 14.3 GB | 32 GB RAM | 32 GB RAM, 24 GB VRAM | Images |
+| [Dolphin Mistral GLM 4.7 Flash 24B Venice](https://huggingface.co/mradermacher/Dolphin-Mistral-GLM-4.7-Flash-24B-Venice-Edition-Thinking-Uncensored-GGUF) | 14.3 GB | 32 GB RAM | 32 GB RAM, 24 GB VRAM | Images and tools |
+
+- Download sizes include the model’s own vision file when available. The first download also installs llama.cpp. Charles verifies each file against its pinned SHA-256. You can stop and resume downloads.
+- The last column lists features that use Qwen3.5 4B locally. Install it separately from the same list. Images also need its vision file. Use **Download vision file** if an earlier install lacks one.
+- You can chat without the helper. Removing it disables the features that depend on it. Models with their own vision file process images directly. Others use a description produced by Qwen, which may miss details.
+- Tools include AI Extensions and subagents. For models without tool support in their chat template, Qwen selects the tools and the selected model writes the answer. A model may choose the wrong tool or fail to call it. The same permissions apply as in other chats.
+- The engine runs locally and releases memory after ten idle minutes. Switching models can take time. Online tools and remote subagents can send data outside the computer.
+- The files are in `%APPDATA%\Charles\local-models`.
 
 **Looking at a picture.** Click a picture in the chat to see it large. The bar above it has
 **Add to chat** (the picture goes into the message box), **Copy image** and **Save a copy**. Saving
@@ -358,7 +419,7 @@ In the Turkish interface, Slime holds a Turkish flag on 19 May, 30 August, 29 Oc
 | **Voice Assistant** | Spoken language (Turkish or English), connected AI provider (**Claude**, **Codex**, or **Antigravity**), speech engine (**Built-in Piper TTS**, **Microsoft William Multilingual**, or **Google TTS / Fenrir** with automatic Piper fallback), per-language voice selection and preview, encrypted Azure Speech / Google TTS key settings (**Get the key with Charles** walks through creating the free Azure Speech key step by step, next to Slime), optional migration/removal of a legacy Gemini Live key, Hey Charles toggle and training, follow-up window (off / 5 / 8 / 15 s), and speech interruption |
 | **Appearance** | Text size, panel size, character size, **Island size** (Large is the usual size; Small shows the whole island at 3/4 of its width and height, for a laptop screen; the app window keeps its size), screen choice, Slime studio |
 | **Memory** | Things Charles should remember; **Get to know me from the AI I use**: pick ChatGPT, Claude or Antigravity, paste its answer and choose what to keep |
-| **Access** | How much the AI may do without asking, as three short lines (see [Project mode](#project-mode)) |
+| **Access** | How much the AI may do without asking, as three short lines (see [Project mode](#project-mode)); **Internet access for the AIs** (see [Internet access](#internet-access)) |
 | **Plugins** | **Notifications** (show important mail and calendar reminders on the island, words that are always important to you, and **Let the AI decide what is important**), Google (Gmail, Calendar, Drive), Microsoft (Outlook, Calendar), Home Assistant, POP3/IMAP mail, Google Calendar (add events), WhatsApp and its contacts. A connected account shows the same status line as the AI cards; **Check connection** and the button that removes the connection appear while it is connected, and the sign-in button comes back after you remove it. The WhatsApp card shows its connection state in one place: off, waiting, the QR code, an error, or connected with the number |
 | **Shortcuts** | Change any global shortcut; push to talk |
 | **Weekly summary** | This week or last week: time at the computer (active and idle), AI requests through Charles per day and per model, and the most used apps. Daily charts have an axis and a legend; a value that was not measured shows as “—”, never as 0. It can be shown on Monday morning |

@@ -1,8 +1,9 @@
 // v0.9.27: "Düşünme ve işlem adımları" — what Charles did during one answer, as a compact list.
 //
-// One line while collapsed (the step that is running, or a short summary once it is over), a list of
-// short rows when opened, and a row opens further only when it has something to show. The list is
-// made of what the AI connection already reports for the user: command lines and their output, file
+// One line while collapsed, a list of short rows when opened, and a row opens further only when it has
+// something to show. v1.2.4: while the answer is worked on that line stands still (same title, same
+// turning ring, from the first step on) and only its numbers grow; it used to change its title, its
+// mark and its layout at the start and end of every step. The list is made of what the AI connection already reports for the user: command lines and their output, file
 // names and diffs, search queries, tool names, the plan, and the *summary* of the reasoning when the
 // model publishes one. The reasoning itself is never read here.
 //
@@ -18,8 +19,8 @@
 
 export type StepStatus = 'running' | 'done' | 'failed' | 'cancelled';
 /**
- * v1.0.1: what a whole list came to (its header). 'warning': the turn completed, but a step that
- * failed (or was declined) was never followed by a step that worked.
+ * v1.0.1: what a whole list came to (its header). 'warning': some of its steps worked and some did not
+ * (failed, declined or stopped); the header says how many of each.
  */
 export type ListStatus = StepStatus | 'warning';
 /** How the turn ended, as the connection reported it (turn/completed). */
@@ -215,38 +216,35 @@ export function retriedRows(rows: Line[]): Set<number> {
   return out;
 }
 
-/**
- * v1.0.1: the header's state. It is decided by how the whole turn ended, not by its worst row: a
- * step that failed along the way and was followed by one that worked (the same step again, or
- * another way) does not make a finished answer read as an error. A text being written is not
- * taken for success either: when the last thing that went wrong was never followed by a step that
- * worked, a completed turn reads "partly done" ('warning'), never "done".
- * Without a turn end (a list whose turn never reported one) the rows decide, as before v1.0.1.
- */
-export function listStatus(rows: Line[], turn: TurnEnd | null): ListStatus {
-  if (!turn) {
-    if (rows.some((r) => r.status === 'running')) return 'running';
-    if (rows.some((r) => r.status === 'failed')) return 'failed';
-    return rows.some((r) => r.status === 'cancelled') ? 'cancelled' : 'done';
-  }
-  if (turn === 'steered') return 'done';
-  if (turn === 'interrupted') return 'cancelled';
-  if (turn === 'failed') return 'failed';
-  const unresolved = rows.some(
-    (r, i) => (r.status === 'failed' || r.status === 'cancelled') && !rows.some((later, j) => j > i && later.status === 'done' && later.type !== 'reasoning'),
-  );
-  return unresolved ? 'warning' : 'done';
+/** v1.2.4: how many steps of a list worked, failed and were stopped. A summary of the thinking is no step here. */
+export function listTally(rows: Line[]) {
+  const tally = { done: 0, failed: 0, cancelled: 0 };
+  for (const r of rows) if (r.type !== 'reasoning' && r.status !== 'running') tally[r.status]++;
+  return tally;
 }
 
-/** The word after the step count; '' = no word (a list that is still running). */
+/**
+ * v1.2.4: the header's colour. One failed step no longer turns the whole list into an error: green when every
+ * step worked, red when none did, yellow for anything in between (while the answer is being worked on too).
+ * An answer that was stopped or never finished says so (v1.0.1): that is about the answer, not its steps.
+ */
+export function listStatus(rows: Line[], turn: TurnEnd | null): ListStatus {
+  if (!turn && rows.some((r) => r.status === 'running')) return 'running';
+  if (turn === 'interrupted') return 'cancelled';
+  if (turn === 'failed') return 'failed';
+  const { done, failed, cancelled } = listTally(rows);
+  if (!failed && !cancelled) return 'done';
+  if (done) return 'warning';
+  return failed ? 'failed' : 'cancelled';
+}
+
+/** The word after the step count; '' = none (a running list, or one whose counts say it all). */
 export function listStateText(status: ListStatus, turn: TurnEnd | null) {
-  if (status === 'running') return '';
   if (turn === 'steered') return 'Ek talimata geçildi';
-  if (status === 'warning') return 'Kısmen tamamlandı';
-  if (status === 'failed') return turn === 'failed' ? 'Tamamlanamadı' : 'Hata';
-  if (status === 'cancelled') return 'Durduruldu';
+  if (turn === 'interrupted') return 'Durduruldu';
+  if (turn === 'failed') return 'Tamamlanamadı';
   // a list whose turn never said how it ended keeps its tick alone, as before
-  return turn ? 'Tamamlandı' : '';
+  return status === 'done' && turn ? 'Tamamlandı' : '';
 }
 
 type Row = { gallery?: HTMLElement; item: any; view: StepView; el: HTMLElement; pre: HTMLElement | null; completed: boolean; group: Group };
@@ -254,10 +252,12 @@ type Group = {
   el: HTMLDetailsElement;
   body: HTMLElement;
   title: HTMLElement;
-  preview: HTMLElement;
   count: HTMLElement;
   state: HTMLElement;
+  tally: HTMLElement;
   rows: Row[];
+  /** v1.2.4: drawn while its turn ran, so it has its header line also with one step */
+  live: boolean;
   notes: number;
   over: StepStatus | null;
   /** v1.0.1: how the turn ended (null while it runs, or when it never said) */
@@ -282,6 +282,8 @@ const setText = (n: HTMLElement, value: string) => {
 export function stepLists(deps: {
   images?: (files: string[]) => HTMLElement;
   replaying?: () => boolean;
+  /** is an answer being worked on now? */
+  busy?: () => boolean;
   append: (node: HTMLElement) => void; liveText: (box: HTMLElement, text: string) => void; changed: (pre?: HTMLElement | null) => void }) {
   let group: Group | null = null;
   /** v1.0.1: the list whose turn ended last, until the next turn starts (late items go there) */
@@ -298,21 +300,41 @@ export function stepLists(deps: {
     const icon = el('span', 'step-icon');
     icon.setAttribute('aria-hidden', 'true');
     const title = el('span', 'steps-title');
-    const preview = el('span', 'steps-preview');
-    preview.setAttribute('translate', 'no');
     const count = el('span', 'steps-count');
     const state = el('span', 'steps-state');
+    const tally = el('span', 'steps-tally');
     const chevron = el('span', 'steps-chevron');
     chevron.setAttribute('aria-hidden', 'true');
-    head.append(icon, title, preview, count, state, chevron);
+    head.append(icon, title, count, state, tally, chevron);
     const body = el('div', 'steps-body');
     box.append(head, body);
     deps.append(box);
-    group = { el: box, body, title, preview, count, state, rows: [], notes: 0, over: null, turn: null, listed: false };
+    group = { el: box, body, title, count, state, tally, rows: [], live: false, notes: 0, over: null, turn: null, listed: false };
     return group;
   }
 
-  /** The collapsed line: the step that runs now, or what the whole list came to. */
+  /** v1.2.4: "34 başarılı · 3 hata", shown as soon as something went wrong; without it the tick says it all. */
+  function paintTally(g: Group, t: ReturnType<typeof listTally>) {
+    const parts: [string, string][] = t.failed || t.cancelled
+      ? ([['done', t.done && t.done + ' başarılı'], ['failed', t.failed && t.failed + ' hata'], ['cancelled', t.cancelled && t.cancelled + ' durduruldu']]
+          .filter(([, words]) => words) as [string, string][])
+      : [];
+    g.tally.hidden = !parts.length;
+    const key = parts.map(([, words]) => words).join('|');
+    if (g.tally.dataset.key === key) return;
+    g.tally.dataset.key = key;
+    if (parts.length === g.tally.childElementCount &&
+        parts.every(([kind], i) => g.tally.children[i].className === 'tally-' + kind)) {
+      parts.forEach(([, words], i) => setText(g.tally.children[i] as HTMLElement, words));
+    } else {
+      g.tally.replaceChildren(...parts.map(([kind, words]) => el('span', 'tally-' + kind, words)));
+    }
+  }
+
+  /** v1.2.4: the list of the answer that is being worked on right now. */
+  const working = (g: Group) => g === group && !g.over && !deps.replaying?.() && (deps.busy?.() ?? true);
+
+  /** The collapsed line: how many steps so far, or what the whole list came to. */
   function paintHead(g: Group) {
     const n = g.rows.length;
     const images = g.rows.reduce((sum,r)=>sum+(r.gallery?.childElementCount || 0),0);
@@ -326,33 +348,31 @@ export function stepLists(deps: {
       const word = r.el.querySelector<HTMLElement>(':scope > .step-line > .step-state');
       if (word) setText(word, again ? RETRIED_TEXT : STATE_TEXT[r.view.status]);
     });
-    const running = [...g.rows].reverse().find((r) => r.view.status === 'running');
+    // v1.2.4: between two steps the answer is still being worked on, so the ring keeps turning
+    const now = working(g);
+    if (now) g.live = true;
     // a list over (or with nothing running) is decided by its turn's end (v1.0.1)
-    const status: ListStatus = running && !g.over ? 'running' : listStatus(lines, g.turn);
-    g.el.dataset.status = status;
-    // one step: the list is that step itself, with no header line above it
-    g.el.classList.toggle('single', n === 1 && !g.notes);
-    // Notes always keep their disclosure header, including note-only groups.
-    if (n <= 1 && !g.notes) g.el.open = true;
-    else if (n === 0 && g.notes > 0) {
-      if (!g.over) g.el.open = true;
-    }
-    else if (!g.listed) {
-      // Keep live explanations visible when the second step turns a single row into a list.
+    const status: ListStatus = now ? 'running' : listStatus(lines, g.turn);
+    if (g.el.dataset.status !== status) g.el.dataset.status = status;
+    // one step in an older answer: the list is that step itself, with no header line above it
+    const single = n === 1 && !g.notes && !g.live;
+    g.el.classList.toggle('single', single);
+    if (single) g.el.open = true;
+    else if (n && !g.listed) {
+      // decided once: a later step never opens or closes the list. Live explanations stay visible.
       g.listed = true;
-      g.el.open = (!!images || g.notes > 0) && !deps.replaying?.();
+      g.el.open = !deps.replaying?.() && (!!images || (g.notes > 0 && g.el.open));
     }
     const thinking = g.rows.some((r) => r.view.type === 'reasoning');
     const doing = g.rows.some((r) => r.view.type !== 'reasoning');
-    const shown = status === 'running' && running ? running : null;
-    setText(g.title, shown ? shown.view.label : thinking && doing ? 'Düşünme ve işlem adımları' : thinking ? 'Düşünme özeti' : 'İşlem adımları');
-    setText(g.preview, shown ? shown.view.preview : '');
-    g.preview.hidden = !shown || !shown.view.preview;
-    setText(g.count, n > 1 ? n + ' adım' + (images ? ' · ' + images + ' görsel' : '') : '');
-    g.count.hidden = n < 2;
+    setText(g.title, status === 'running' || !thinking ? 'İşlem adımları' : doing ? 'Düşünme ve işlem adımları' : 'Düşünme özeti');
+    const steps = lines.filter((r) => r.type !== 'reasoning').length || n; // as listTally counts them
+    setText(g.count, n ? steps + ' adım' + (images ? ' · ' + images + ' görsel' : '') : '');
+    g.count.hidden = !n;
     const word = listStateText(status, g.turn);
     setText(g.state, word);
     g.state.hidden = !word;
+    paintTally(g, listTally(lines));
     g.el.setAttribute('aria-busy', String(status === 'running'));
   }
 
@@ -462,6 +482,8 @@ export function stepLists(deps: {
     const g = open();
     g.notes++;
     g.body.append(node);
+    // the first explanation at the start of an answer opens the list, so it is read; later ones leave it as it is
+    if (g.notes === 1 && (!g.rows.length || (g.rows.length === 1 && !deps.replaying?.()))) g.el.open = true;
     paintHead(g);
   }
 
@@ -508,10 +530,17 @@ export function stepLists(deps: {
 
   /** The next step starts a list of its own (a new turn, a message in between). */
   function next() {
-    if (group) fold(group);
+    const g = group;
     group = null;
     last = null;
+    if (!g) return;
+    paintHead(g); // no longer the one being worked on: its ring stops
+    fold(g);
   }
+  /** v1.2.4: a chat reopened while its answer is being worked on: its last list goes on. */
+  const resume = () => {
+    if (group?.rows.length) paintHead(group);
+  };
   function clear() {
     group = null;
     last = null;
@@ -524,5 +553,5 @@ export function stepLists(deps: {
     group = kept.group;
     last = kept.last;
   };
-  return { update, output, note, finish, next, clear, hold, restore, has: (id: string) => rows.has(String(id)) };
+  return { update, output, note, finish, next, resume, clear, hold, restore, has: (id: string) => rows.has(String(id)) };
 }

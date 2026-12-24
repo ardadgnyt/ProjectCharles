@@ -104,64 +104,105 @@ function buildMicrosoftSsml(text, lang = 'tr') {
   return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-AU"><voice name="${MICROSOFT_VOICE}">${inner}</voice></speak>`;
 }
 
-function sanitizeError(err, key = '', en = false) {
+function sanitizeError(err, key = '', en = false, allowFallback = true) {
   let text = String(err?.message || err || '');
   if (key) text = text.split(key).join('[redacted]');
   text = text
     .replace(/(?:AIza[A-Za-z0-9_-]+|AQ\.[A-Za-z0-9._~-]+)/g, '[redacted]')
     .replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]');
+  const suffix = (trFallback, enFallback) => (allowFallback ? (en ? ' ' + enFallback : ' ' + trFallback) : '');
+  if (/legacy.*migrat|henüz Google TTS’ye taşınmadı|henuz Google TTS'ye tasinmadi/i.test(text))
+    return (
+      (en
+        ? 'Legacy Gemini Live key has not been migrated to Google TTS yet. Migrate it or enter a new key first.'
+        : 'Eski Gemini Live anahtarı henüz Google TTS’ye taşınmadı. Önce anahtarı taşı veya yeni bir anahtar gir.') +
+      suffix('Dahili Piper TTS kullanılıyor.', 'Using Built-in Piper TTS.')
+    );
+  if (/decrypt|okunamıyor|cannot be read/i.test(text))
+    return (
+      (en
+        ? 'Saved Google TTS key cannot be read in this Windows profile. Enter the key again.'
+        : 'Kayıtlı Google TTS anahtarı bu Windows profilinde okunamıyor. Anahtarı yeniden gir.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/API_KEY_INVALID|API key not valid|invalid api key|401|unauthenticated/i.test(text))
-    return en
-      ? 'Google TTS API key was rejected. Falling back to Built-in Piper TTS.'
-      : 'Google TTS API anahtarı reddedildi. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en ? 'Google TTS API key was rejected.' : 'Google TTS API anahtarı reddedildi.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/RESOURCE_EXHAUSTED|quota|429/i.test(text))
-    return en
-      ? 'Google TTS quota is exhausted. Falling back to Built-in Piper TTS.'
-      : 'Google TTS kotası dolu. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en ? 'Google TTS quota is exhausted.' : 'Google TTS kotası dolu.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/403|permission|forbidden/i.test(text))
-    return en
-      ? 'Google TTS access was denied for this API key. Falling back to Built-in Piper TTS.'
-      : 'Bu API anahtarıyla Google TTS erişimi reddedildi. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en ? 'Google TTS access was denied for this API key.' : 'Bu API anahtarıyla Google TTS erişimi reddedildi.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/404|not found|not supported/i.test(text))
-    return en
-      ? 'Google TTS model is currently unavailable for this key. Falling back to Built-in Piper TTS.'
-      : 'Google TTS modeli bu anahtar için kullanılamıyor. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en ? 'Google TTS model is currently unavailable for this key.' : 'Google TTS modeli bu anahtar için kullanılamıyor.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/not configured|kayıtlı değil/i.test(text))
-    return en
-      ? 'Google TTS API key is not configured. Using Built-in Piper TTS.'
-      : 'Google TTS API anahtarı kayıtlı değil. Dahili Piper TTS kullanılıyor.';
+    return (
+      (en ? 'Google TTS API key is not configured.' : 'Google TTS API anahtarı kayıtlı değil.') +
+      suffix('Dahili Piper TTS kullanılıyor.', 'Using Built-in Piper TTS.')
+    );
   if (/ENOTFOUND|ECONN|network|fetch|socket|offline|timeout|timed out/i.test(text))
-    return en
-      ? 'Could not reach Google TTS. Falling back to Built-in Piper TTS.'
-      : 'Google TTS sunucusuna ulaşılamadı. Dahili Piper TTS’ye geçiliyor.';
-  return en
-    ? 'Google TTS unavailable. Falling back to Built-in Piper TTS.'
-    : 'Google TTS kullanılamıyor. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en ? 'Could not reach Google TTS.' : 'Google TTS sunucusuna ulaşılamadı.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
+  return (
+    (en ? 'Google TTS unavailable.' : 'Google TTS kullanılamıyor.') +
+    suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+  );
 }
 
-function sanitizeMicrosoftError(err, key = '', en = false) {
+function sanitizeMicrosoftError(err, key = '', en = false, allowFallback = true) {
   let text = String(err?.message || err || '');
   if (key) text = text.split(key).join('[redacted]');
   text = text.replace(/\b[a-f0-9]{32}\b/gi, '[redacted]');
+  const suffix = (trFallback, enFallback) => (allowFallback ? (en ? ' ' + enFallback : ' ' + trFallback) : '');
+  if (/decrypt|okunamıyor|cannot be read/i.test(text))
+    return (
+      (en
+        ? 'Saved Microsoft Speech key cannot be read in this Windows profile. Enter the key again.'
+        : 'Kayıtlı Microsoft Speech anahtarı bu Windows profilinde okunamıyor. Anahtarı yeniden gir.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/401|403|unauthori|forbidden|invalid.*key|access denied/i.test(text))
-    return en
-      ? 'Microsoft Speech API key or region was rejected. Check Settings → Voice Assistant. Falling back to Built-in Piper TTS.'
-      : 'Microsoft Speech anahtarı veya bölgesi reddedildi. Ayarlar → Sesli Asistan’dan kontrol et. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en
+        ? 'Microsoft Speech API key or region was rejected. Check Settings → Voice Assistant.'
+        : 'Microsoft Speech anahtarı veya bölgesi reddedildi. Ayarlar → Sesli Asistan’dan kontrol et.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/429|quota|too many requests|limit|exhausted/i.test(text))
-    return en
-      ? 'Microsoft William Multilingual quota is exhausted. Falling back to Built-in Piper TTS.'
-      : 'Microsoft William Multilingual kullanım hakkı doldu. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en
+        ? 'Microsoft William Multilingual quota is exhausted.'
+        : 'Microsoft William Multilingual kullanım hakkı doldu.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
   if (/not configured|kayıtlı değil/i.test(text))
-    return en
-      ? 'Microsoft Speech key is not configured. Using Built-in Piper TTS.'
-      : 'Microsoft Speech anahtarı kayıtlı değil. Dahili Piper TTS kullanılıyor.';
+    return (
+      (en ? 'Microsoft Speech key is not configured.' : 'Microsoft Speech anahtarı kayıtlı değil.') +
+      suffix('Dahili Piper TTS kullanılıyor.', 'Using Built-in Piper TTS.')
+    );
   if (/ENOTFOUND|ECONN|network|fetch|socket|offline|timeout|timed out|region/i.test(text))
-    return en
-      ? 'Could not reach Microsoft Speech service. Check region and internet connection. Falling back to Built-in Piper TTS.'
-      : 'Microsoft Speech sunucusuna ulaşılamadı. Bölgeyi ve internet bağlantını kontrol et. Dahili Piper TTS’ye geçiliyor.';
-  return en
-    ? 'Microsoft William Multilingual unavailable. Falling back to Built-in Piper TTS.'
-    : 'Microsoft William Multilingual kullanılamıyor. Dahili Piper TTS’ye geçiliyor.';
+    return (
+      (en
+        ? 'Could not reach Microsoft Speech service. Check region and internet connection.'
+        : 'Microsoft Speech sunucusuna ulaşılamadı. Bölgeyi ve internet bağlantını kontrol et.') +
+      suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+    );
+  return (
+    (en ? 'Microsoft William Multilingual unavailable.' : 'Microsoft William Multilingual kullanılamıyor.') +
+    suffix('Dahili Piper TTS’ye geçiliyor.', 'Falling back to Built-in Piper TTS.')
+  );
 }
 
 /** Strips a RIFF/WAVE header if the server sends WAV instead of raw L16 PCM. */
@@ -204,6 +245,17 @@ async function googleSynth(key, text, voice, lang, signal, onChunk) {
     { signal, maxRetries: 0 },
   );
   let bytes = 0;
+  let carry = Buffer.alloc(0);
+  const emit = (pcm, sampleRate) => {
+    const combined = carry.length ? Buffer.concat([carry, pcm]) : pcm;
+    const even = combined.length - (combined.length % 2);
+    carry = even < combined.length ? Buffer.from(combined.subarray(even)) : Buffer.alloc(0);
+    if (!even) return;
+    const slice = combined.subarray(0, even);
+    bytes += slice.length;
+    if (bytes > MAX_AUDIO_BYTES) throw Error('Audio output exceeded size limit.');
+    onChunk(slice, sampleRate);
+  };
   for await (const e of stream) {
     signal?.throwIfAborted?.();
     if (e.event_type === 'error') throw Error(e.error?.message || 'Google TTS error');
@@ -211,19 +263,13 @@ async function googleSynth(key, text, voice, lang, signal, onChunk) {
       const raw = Buffer.from(e.delta.data, 'base64');
       const { pcm, sampleRate } = unpackAudioChunk(raw, e.delta.sample_rate || 24000);
       if (!pcm.length) continue;
-      bytes += pcm.length;
-      if (bytes > MAX_AUDIO_BYTES) throw Error('Audio output exceeded size limit.');
-      onChunk(pcm, sampleRate);
+      emit(pcm, sampleRate);
     } else if (e.event_type === 'interaction.completed' && !bytes) {
       const out = e.interaction?.output_audio?.data || e.output_audio?.data;
       if (typeof out === 'string' && out) {
         const raw = Buffer.from(out, 'base64');
         const { pcm, sampleRate } = unpackAudioChunk(raw, 24000);
-        if (pcm.length) {
-          bytes += pcm.length;
-          if (bytes > MAX_AUDIO_BYTES) throw Error('Audio output exceeded size limit.');
-          onChunk(pcm, sampleRate);
-        }
+        if (pcm.length) emit(pcm, sampleRate);
       }
     }
   }
@@ -404,7 +450,7 @@ class Speech {
     if (!raw) return { exists: false, readable: false, record: null };
     try {
       const dec = this.encryption.decryptString(Buffer.from(raw, 'base64'));
-      return { exists: true, readable: typeof dec === 'string' && dec.length >= minLen, record: rec };
+      return { exists: true, readable: typeof dec === 'string' && dec.trim().length >= minLen, record: rec };
     } catch {
       return { exists: true, readable: false, record: rec };
     }
@@ -492,7 +538,7 @@ class Speech {
           if (this.canDecrypt(this.file).readable) return this.status();
           throw Error(en ? 'No legacy Gemini Live key found.' : 'Taşınacak eski Gemini Live anahtarı bulunamadı.');
         }
-        rawKey = this.encryption.decryptString(Buffer.from(legacyRaw, 'base64'));
+        rawKey = String(this.encryption.decryptString(Buffer.from(legacyRaw, 'base64')) || '').trim();
       } else if (action === 'save') {
         rawKey = String(key || '').trim();
       } else {
@@ -520,7 +566,7 @@ class Speech {
     } catch (e) {
       if (!rawKey && /^(?:Windows secure key storage|Windows güvenli anahtar|Taşınacak|No legacy|Invalid key action|Geçersiz anahtar işlemi)/i.test(e?.message || '')) throw e;
       if (/^(?:Invalid API key format|Geçersiz API anahtarı biçimi)/.test(e?.message || '')) throw e;
-      throw Error(sanitizeError(e, rawKey, en));
+      throw Error(sanitizeError(e, rawKey, en, false));
     } finally {
       this.saving = false;
     }
@@ -576,7 +622,7 @@ class Speech {
       if (/^(?:Windows secure key storage|Windows güvenli anahtar|Invalid key action|Geçersiz anahtar işlemi|Invalid Azure region|Geçersiz Azure bölgesi|Invalid API key format|Geçersiz API anahtarı biçimi)/.test(e?.message || '')) {
         throw e;
       }
-      throw Error(sanitizeMicrosoftError(e, rawKey, en));
+      throw Error(sanitizeMicrosoftError(e, rawKey, en, false));
     } finally {
       this.saving = false;
     }
@@ -628,7 +674,7 @@ class Speech {
     }
   }
 
-  async speak({ token, p, output, private: isPrivate = false }, forceLocal = false) {
+  async speak({ token, p, output, private: isPrivate = false }, forceLocal = false, { allowFallback = true } = {}) {
     this.stop();
     const job = (this.job = new AbortController());
     const lang = p?.language === 'en' ? 'en' : 'tr';
@@ -639,17 +685,26 @@ class Speech {
     let warning = '';
 
     // 1. Google TTS (cloud) -> automatic fallback to Built-in Piper TTS on any error/quota/offline
+    //    (disabled during explicit voice preview so "Sesi dene" never masquerades Piper as Google)
     if (!localOnly && p?.engine === 'google') {
       let rawKey = '';
       try {
         const enc = this.secret(this.file);
-        if (!enc)
+        if (!enc) {
+          if (!allowFallback && this.canDecrypt(this.old, 20).exists) {
+            throw Error(
+              en
+                ? 'Legacy Gemini Live key has not been migrated to Google TTS yet.'
+                : 'Eski Gemini Live anahtarı henüz Google TTS’ye taşınmadı.',
+            );
+          }
           throw Error(
             en
               ? 'Google TTS API key is not configured.'
               : 'Google TTS API anahtarı kayıtlı değil.',
           );
-        rawKey = this.encryption.decryptString(Buffer.from(enc, 'base64'));
+        }
+        rawKey = String(this.encryption.decryptString(Buffer.from(enc, 'base64')) || '').trim();
         const voice = GOOGLE_NAMES.includes(chosen('google')) ? chosen('google') : DEFAULT_GOOGLE_VOICE;
         await this.synth(
           rawKey,
@@ -671,7 +726,11 @@ class Speech {
       } catch (e) {
         if (job.signal.aborted) throw e;
         this.send({ type: 'audio-reset', token });
-        warning = sanitizeError(e, rawKey, en);
+        warning = sanitizeError(e, rawKey, en, allowFallback);
+        if (!allowFallback) {
+          if (this.job === job) this.job = null;
+          throw Error(warning);
+        }
       }
     }
 
@@ -686,7 +745,7 @@ class Speech {
               ? 'Microsoft Speech key is not configured.'
               : 'Microsoft Speech anahtarı kayıtlı değil.',
           );
-        rawKey = this.encryption.decryptString(Buffer.from(rec.secret, 'base64'));
+        rawKey = String(this.encryption.decryptString(Buffer.from(rec.secret, 'base64')) || '').trim();
         const region =
           typeof rec.region === 'string' && /^[a-z0-9]{2,32}$/.test(rec.region)
             ? rec.region
@@ -711,7 +770,11 @@ class Speech {
       } catch (e) {
         if (job.signal.aborted) throw e;
         this.send({ type: 'audio-reset', token });
-        warning = sanitizeMicrosoftError(e, rawKey, en);
+        warning = sanitizeMicrosoftError(e, rawKey, en, allowFallback);
+        if (!allowFallback) {
+          if (this.job === job) this.job = null;
+          throw Error(warning);
+        }
       }
     }
 
@@ -776,8 +839,9 @@ class Speech {
       engine: eng,
       voices: { [lang + '-' + eng]: String(voice || '').slice(0, 160) },
     };
-    // Preview ALWAYS uses the fixed sample phrase, never chat content.
-    return this.speak({ token, p, output: sample(lang), private: false }, false);
+    // Preview ALWAYS uses the fixed sample phrase, never chat content, and never silently
+    // falls back to Piper when a cloud engine is unconfigured, unmigrated, or fails.
+    return this.speak({ token, p, output: sample(lang), private: false }, false, { allowFallback: false });
   }
 }
 

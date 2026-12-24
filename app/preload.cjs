@@ -210,6 +210,16 @@ contextBridge.exposeInMainWorld('charles', {
   evrenTerms: () => invoke('evren-terms'),
   evrenTermsAccept: (version) => invoke('evren-terms-accept', version),
   evrenConnect: (key) => invoke('evren-connect', key),
+  // v1.2.4: the uncensored Qwen models on this computer
+  localModels: () => invoke('local-models'),
+  localModelDownload: (id) => invoke('local-model-download', id),
+  localModelCancel: (id) => invoke('local-model-cancel', id),
+  localModelRemove: (id) => invoke('local-model-remove', id),
+  onLocalModels: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('local-models-changed', listener);
+    return () => ipcRenderer.removeListener('local-models-changed', listener);
+  },
   providersKitTest: (id) => invoke('providers-kit-test', id),
   // v0.9.27: the models a GitHub Copilot plan has were read again and are not what they were
   onProviderModels: (cb) => ipcRenderer.on('provider-models-changed', (_e, value) => cb(value)),
@@ -315,6 +325,9 @@ contextBridge.exposeInMainWorld('charles', {
   editPaste: () => invoke('edit-paste'),
   onReleaseNotes: (cb) => ipcRenderer.on('release-notes', (_e, v) => cb(v)),
   releaseNotesAttach: (version) => invoke('release-notes-attach', version),
+  videoPoster: id => invoke('video-poster',id),
+  videoRead: id => invoke('video-read',id),
+  videoSave: id => invoke('video-save',id),
   imageSave: (dataUrl, name) => invoke('image-save', dataUrl, name),
   imageAttach: (dataUrl, name) => invoke('image-attach', dataUrl, name),
   appIcon: (dataUrl) => invoke('app-icon', dataUrl),
@@ -348,6 +361,8 @@ contextBridge.exposeInMainWorld('charles', {
   onProposal: (cb) => ipcRenderer.on('charles-proposal', (_e, v) => cb(v)),
   proposalAnswer: (id, action, said = '') => invoke('proposal-answer', id, action, said),
   chatLocal: (prompt, message, quota) => invoke('chat-local', prompt, message, quota),
+  quotaClosed: (provider, roomId) => invoke('quota-closed', provider, roomId),
+  chatHandoff: (roomId, model) => invoke('chat-handoff', roomId, model),
   charlesBubble: (v) => invoke('charles-bubble', v),
   onSweat: (cb) => ipcRenderer.on('charles-sweat', (_e, v) => cb(v)),
   wakeTrainingArm: () => invoke('wake-training-arm'),

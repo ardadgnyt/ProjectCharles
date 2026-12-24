@@ -6,6 +6,38 @@ This changelog lists new features, changes and fixes since the first desktop rel
 
 Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta** to reflect its beta status. The beta series continued through v0.x and ended with the stable v1.0 release.
 
+## v1.2.4 Stable — December 24, 2026
+
+- **Local models.** Search 18 opt-in builds by name, including Gemma, DeepSeek, Mistral and Forgotten Abomination. Each entry shows the size, estimated memory requirements and hardware fit. Downloads resume and each file has a pinned SHA-256.
+- **Images, AI Extensions and subagents.** The settings list identifies features that need a separate Qwen3.5 4B download. Text chat remains available without it. [Model table](docs/USER-GUIDE.md#models-on-this-computer)
+- **Chat.** The step counter keeps its position and spinner while results arrive. Status dots have no glow. The input shortcut hint is gone. Continuing with the same model dismisses the quota warning in the saved conversation too.
+- **Taskbar icon.** Start Menu root shortcuts left behind for deleted `charles-host-*.exe` copies (with an empty icon) are removed automatically, and live host shortcuts are repaired to point to `Charles.exe` with its icon so Windows no longer shows a blank taskbar icon.
+- **Voice preview.** Changing the speech engine updates the preview voice. The settings protect the latest selection from older responses.
+- **Internet access for the AIs.** **Settings → Access** has a new switch, off by default. When it is on, the chosen AI can search the web and read pages for any message you write. EVREN and local models search Wikipedia and read pages whose address is known; they have no general web search. GitHub Copilot only opens pages. Messages with outside content never get it, and the network permission of commands does not change. It works in normal chats too. Antigravity could only search there, because its command-line version gives the model no page reader; it now opens pages with the one of Charles, which reads public addresses only.
+- The remaining texts of v1.2.3 are now in German, French, Spanish and Chinese.
+- **Subagents really work at the same time.** Every task of a call starts at once, on the same connection and in the same folder too. Antigravity agents no longer take turns: each has its own profile. Only a task that needs the result of another one waits, and Charles no longer guesses that from words in the task. Agents that edit files together are told about each other's tasks. An extra instruction during an Antigravity, Cursor or Copilot answer no longer cancels its subagents.
+- **The main AI is told when its subagents are done.** It no longer looks at them every few minutes. It hears from them when all are finished, and at once when one fails or you stop one; the others go on, and it does not restart what you stopped. Cursor ends every tool call after a minute, so its answer pauses there and Charles continues the same conversation when there is news.
+- **Less usage for the same work.**
+  - Waiting for subagents costs nothing: the 50-second rounds, each of which read the whole conversation again, are gone. An instruction you send meanwhile still arrives at once, and each result is handed over once.
+  - Long conversations are summarised earlier: Codex at 150,000 tokens instead of about 245,000, Claude Code at 200,000 instead of about 400,000.
+  - GPT keeps its conversation when the hourly model check runs, when the PC wakes up and when a project file changes. Your saved memory goes to it once instead of with every message.
+  - The chat history sent to the other AIs is at most 80,000 characters instead of 160,000. The beginning and the newest messages stay whole.
+  - Filing chats and sorting mail use a light model on Codex, Claude and Antigravity. On Claude and Antigravity these jobs asked for a model name that no longer exists and failed.
+- **Antigravity’s model list** shows only what your account really has. “Pro” and “Flash” were two rows written into Charles; they stayed after Google had removed both models. A chat that still uses one goes on with Auto. When Google refuses a model, Charles says so and reads the list again.
+- **Steps of an answer.** One failed step no longer marks the whole list as an error. The header is green when every step worked, red when none did, and yellow with the number of each in between. Coloured dots replace the tick and the exclamation mark.
+- The installer comes with Codex 0.180.0, Claude Code 2.1.357, Antigravity 1.6.3 and Cursor 2026.12.23.
+- **Hand over the work.** The low-usage notice has a third button. The AI of the chat writes a prompt with what you asked for, what is done and what is left, and Charles puts it in the message box. Pick another model and send it. If that AI can no longer answer, Charles prepares the text from the chat history.
+- **Push to talk outside Charles.** Ctrl+Alt+D in another program now writes into the field you are typing in instead of opening the panel. The **Copy** and **Close** buttons on the card with unwritten text can be clicked while the panel is open. Browsers that name their text box a moment late are no longer mistaken for a changed field.
+- The message “Voice action stopped.” disappears after five seconds, and so does the reason the voice assistant closed.
+- WhatsApp now suppresses startup backlog before it reaches the notification queue. A short connection break keeps the cards on screen, a new message is no longer lost while the gateway writes its database, and opening a card keeps messages the gateway has not stored yet.
+- An answer written as bold questions with short lists stays readable text; only a real choice becomes a question card.
+- Stopping a CLI-Anything command, or its time limit, ends every program it started.
+- Resetting all data also moves the pictures and videos of the chats into the backup folder.
+- Voice Assistant has a dedicated microphone icon. Multiple-choice prompts use Charles question cards.
+- Added the optional CLI-Anything integration for main agents and delegated tasks. Children can discover harnesses and design new ones. Command execution stays with the full-access main agent.
+- Added local illustrated MP4 creation with FFmpeg and Turkish or English Piper narration. Gemini Omni generation is a separate, confirmed API request.
+- Updated the module guide with FRP Atlas and clarified subagent permissions.
+
 ## v1.2.3 Stable — December 21, 2026
 
 - **Local-first Voice Assistant (`Settings → Voice Assistant`):** Replaces Gemini Live with local CPU Whisper speech recognition and unified Turkish/English command routing. Media controls, volume changes, app launches, and Charles tools run offline on your computer without sending microphone audio to the cloud.

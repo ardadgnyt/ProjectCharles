@@ -14,17 +14,19 @@ const path = require('node:path');
 
 /** The + menu per connection: attach, image (create), web, research. Keep src/chat/capabilities.ts the same. */
 const CAPABILITIES = {
-  gpt: ['attach', 'image', 'web', 'research'],
-  gemini: ['attach', 'image', 'web', 'research'],
-  claude: ['attach', 'image', 'web', 'research'],
-  cursor: ['attach'],
-  abacus: ['attach'],
-  evren: ['attach', 'image'],
+  gpt: ['attach', 'video', 'image', 'web', 'research'],
+  gemini: ['attach', 'video', 'video-native', 'image', 'web', 'research'],
+  claude: ['attach', 'video', 'image', 'web', 'research'],
+  cursor: ['attach', 'video'],
+  abacus: ['attach', 'video'],
+  evren: ['attach', 'video', 'image'],
   // v0.9.27: pictures are drawn as with Claude and EVREN
-  copilot: ['attach', 'image'],
+  copilot: ['attach', 'video', 'image'],
+  // v1.2.4: the Qwen models on this computer read documents and pictures; image generation is separate
+  local: ['attach'],
 };
 function providerOf(model) {
-  const m = /^(gemini|claude|cursor|abacus|evren|copilot):/.exec(String(model || ''));
+  const m = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(String(model || ''));
   return m ? m[1] : 'gpt';
 }
 function supports(model, task) {

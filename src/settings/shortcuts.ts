@@ -182,7 +182,6 @@ export function shortcutsUI(api: any, notice: (s: string) => void) {
       $('settings-toggle').click();
       document.querySelector<HTMLButtonElement>('[data-category=weekly]')!.click();
     } else if (id === 'voice') $('voice-call').click();
-    else if (id === 'dictate') $('voice-mic').click();
     else if (id === 'wardrobe') {
       $('settings-toggle').click();
       document.querySelector<HTMLButtonElement>('[data-category=look]')!.click();
