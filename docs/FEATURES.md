@@ -1,4 +1,4 @@
-# Charles feature guide · v1.2.5 Stable
+# Charles feature guide · v1.2.6 Stable
 
 [Features](../README.md#features) · [Full user guide](USER-GUIDE.md) · [Service setup](PLUGINS-SETUP.md)
 
@@ -52,7 +52,7 @@ Use **Settings → General** to choose Turkish, English, German, French, Spanish
 
 ### AI connections and usage
 
-Connect an account under **Settings → AI Models**. Choose the provider and model in the composer, then open **AI usage** on the island. The illustration uses sample quotas. Abacus AI does not report quotas and Copilot availability depends on the account.
+Connect an account under **Settings → AI Models**. Choose the provider and model in the composer, then open **AI usage** on the island or from the sidebar button above **Settings**. The illustration uses sample quotas. Abacus AI does not report quotas and Copilot availability depends on the account.
 
 ![AI connections and usage](images/ai-usage.png)
 
@@ -134,7 +134,13 @@ Select **Hand over the work** on the quota notice. Check the draft summary of yo
 
 ### AI extensions
 
-Choose defaults under **Settings → AI Extensions** or enable available tools in one chat. Verification needs command access. For a UI check, provide a local page and request both desktop and mobile sizes. [Extension guide](USER-GUIDE.md#new-in-118).
+Choose defaults under **Settings → AI Extensions** or enable available tools in one chat. Enabled extensions are used proactively by models, and Graphify refreshes its knowledge graph automatically when write access is available. Verification needs command access. For a UI check, provide a local page and request both desktop and mobile sizes. [Extension guide](USER-GUIDE.md#new-in-118).
+
+<a id="feature-mcp"></a>
+
+### MCP servers
+
+Add local `stdio` executables or remote `Streamable HTTP` MCP servers under **Settings → MCP Servers**. Set per-tool permissions (`Block`, `Ask every time`, `Allow for this session`, `Always allow`), review live chat approval cards with project-scoped approval, and inspect local call statistics. [MCP guide](USER-GUIDE.md#new-in-126).
 
 <a id="feature-cli"></a>
 

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.5-stable" aria-label="v1.2.5 Stable" title="v1.2.5 Stable"><img alt="v1.2.5 Stable" src="https://img.shields.io/badge/version-v1.2.5%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.6-stable" aria-label="v1.2.6 Stable" title="v1.2.6 Stable"><img alt="v1.2.6 Stable" src="https://img.shields.io/badge/version-v1.2.6%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -28,8 +28,8 @@
 
 | Windows x64 | Package | Checksum |
 | --- | --- | --- |
-| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-setup-1.2.5.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-setup-1.2.5.zip.sha256) |
-| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-update-1.2.5.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-update-1.2.5.zip.sha256) |
+| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-setup-1.2.6.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-setup-1.2.6.zip.sha256) |
+| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-update-1.2.6.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-update-1.2.6.zip.sha256) |
 
 For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is unsigned. The archive includes the executable’s own checksum.
 
@@ -64,7 +64,8 @@ Select a feature for instructions and screenshots.
 - **[Agent messages and images](docs/FEATURES.md#feature-sharing)** — Pass a screenshot or finding to the lead or another task.
 - **[Second opinions](docs/FEATURES.md#feature-review)** — Request an independent read-only check.
 - **[Model handover](docs/FEATURES.md#feature-handoff)** — Continue a job when the current provider runs low on quota.
-- **[AI extensions](docs/FEATURES.md#feature-extensions)** — Trace symbols, map code, shorten logs and check builds or page layouts.
+- **[AI extensions](docs/FEATURES.md#feature-extensions)** — Trace symbols, map code, build knowledge graphs, shorten logs and check builds or page layouts.
+- **[MCP servers](docs/FEATURES.md#feature-mcp)** — Connect external stdio or HTTP MCP servers with per-tool permissions, approval cards and local statistics.
 - **[CLI-Anything](docs/FEATURES.md#feature-cli)** — Find installed desktop automation tools and prepare command suggestions.
 - **[Web access and research](docs/FEATURES.md#feature-web)** — Let the selected AI search for current information.
 - **[Image and video creation](docs/FEATURES.md#feature-video)** — Ask for an illustration or render up to six scenes into an MP4.
