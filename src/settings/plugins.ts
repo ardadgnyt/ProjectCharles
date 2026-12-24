@@ -323,7 +323,7 @@ export function pluginsUI(api: any, notice: (s: string) => void) {
       if (document.activeElement !== keywords) keywords.value = rules || '';
     }
     for (const id of Object.keys(fields)) {
-      const config = v.configs[id] || {};
+      const config = v.configs?.[id] || {};
       if (full) for (const [key, input] of Object.entries(fields[id])) {
         if (input instanceof HTMLInputElement && input.type === 'password') {
           input.value = '';
@@ -335,14 +335,14 @@ export function pluginsUI(api: any, notice: (s: string) => void) {
             config[key] || (key === 'port' ? 993 : key === 'protocol' ? 'imap' : ''),
           );
       }
-      const on = !!v.connected[id];
+      const on = !!v.connected?.[id] || v.details?.[id]?.state === 'connected';
       const detail = v.details?.[id];
       const isOAuth = id === 'google' || id === 'microsoft';
       const state =
         detail?.state ||
         (on ? 'connected' : isOAuth && config.clientId ? 'configured' : 'unconfigured');
       const needsReauth = state === 'reauth_required' || state === 'scope_missing';
-      const canCheck = detail ? !!detail.canCheck : on;
+      const canCheck = on || !!detail?.canCheck;
       const login = loginButtons[id];
       if (login) {
         login.disabled = on && !needsReauth;
@@ -361,14 +361,14 @@ export function pluginsUI(api: any, notice: (s: string) => void) {
       if ((id === 'home' || id === 'school') && (full || wasConnected[id] !== on))
         toolRows[id].config.open = !on;
       wasConnected[id] = on;
-      const isHealthyConnected = state === 'connected';
+      const isHealthyConnected = state === 'connected' || (id === 'google' && on && !needsReauth);
       notes[id].connected = isHealthyConnected;
       const summary = serviceSummary(id, detail?.services);
       const checked = formatCheckedAt(detail?.checkedAt);
       if (isHealthyConnected) {
         const parts: string[] = [];
         if (summary) parts.push(summary);
-        else if (detail?.message) parts.push(detail.message);
+        if ((!summary || state !== 'connected') && detail?.message) parts.push(detail.message);
         if (checked) parts.push(checked);
         notes[id].textContent = parts.join(' · ');
       } else if (state === 'configured') {

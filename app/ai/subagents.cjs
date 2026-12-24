@@ -538,6 +538,12 @@ class SubagentManager extends EventEmitter {
       key: String(spec.key || spec.id || `t${idx + 1}`).trim(),
     }));
 
+    const media = require('./agent-images.cjs');
+    const imageBus = !untrusted && !validSpecs.some(s=>/^second_opinion$/i.test(s.key || s.id || '') || /^(?:İkinci Görüş Ajanı|Second Opinion Agent)$/iu.test(s.role || ''))
+      ? media.exchange(batchRecords.map(({id,key})=>({id,key}))) : null;
+    const imageRoots = [...(safeMode==='project' ? [safeCwd] : []), ...safeFolders];
+    // Validate all selections before queueing any jobs.
+    const selections = new Map(batchRecords.map(({id,spec})=>[id,imageBus ? media.select(safeAttachments,spec,imageRoots,true) : safeAttachments]));
     // Map symbolic references (explicit id/key, "t1", 0-based/1-based index, unique role/title) to task UUIDs.
     const refToId = new Map();
     for (const rec of batchRecords) {
@@ -666,7 +672,7 @@ class SubagentManager extends EventEmitter {
         canWrite,
         cwd: safeCwd,
         folders: taskFolders,
-        attachments: safeAttachments,
+        attachments: selections.get(id), imageBus,
         timeoutMs: Math.max(1000, Number(spec.timeoutMs || timeoutMs) || DEFAULT_TIMEOUT_MS),
         retriesLeft: allowedRetries,
         resolve: resolveTask,
@@ -699,6 +705,7 @@ class SubagentManager extends EventEmitter {
       taskIds: createdIds.slice(),
       promise: allDone,
       createdAt: this.now(),
+      imageBus,
       delivered: new Set(), // tasks whose results the main AI already has (subagent-tool.cjs)
       ended: new Map(), // taskId -> the task as it ended
       watchers: new Set(), // waits to tell about a failed or stopped task
@@ -911,7 +918,7 @@ class SubagentManager extends EventEmitter {
   }
 
   async executeJob(job) {
-    const { task, spec, depIds = [], mode, access, cwd, folders = [], attachments = [], timeoutMs } = job;
+    const { task, spec, depIds = [], mode, access: parentAccess, cwd: project, folders: grants = [], attachments = [], timeoutMs } = job;
     if (task.status !== 'queued') {
       job.resolve(task);
       return;
@@ -961,12 +968,23 @@ class SubagentManager extends EventEmitter {
         },
       };
       this.active.set(task.id, handle);
-
+      let tree = null, keep = false;
       try {
+        if (task.canWrite && mode === 'project') {
+          tree = await require('./project-worktree.cjs').isolate(project,controller.signal);
+          controller.signal.throwIfAborted();
+        }
+        const cwd = tree?.cwd || project, folders = tree ? [] : grants, access = tree ? 'auto' : parentAccess;
         const siblings = [...this.active.keys(), ...this.queue.filter((j) => !j.depIds?.length).map((j) => j.task.id)]
           .map((id) => this.tasks.get(id))
           .filter((t) => t && t.id !== task.id && t.canWrite && t.parentId === task.parentId);
-        const prompt = this.buildSubagentPrompt(task, spec, { mode, access, folders, upstreamSummary, siblings });
+        let prompt = this.buildSubagentPrompt(task, spec, { mode, access, folders, upstreamSummary, siblings });
+        if (tree) {
+          const folder = path.resolve(project).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('\\\\','[\\\\/]');
+          prompt = prompt.replace(new RegExp(folder, process.platform === 'win32' ? 'gi' : 'g'), () => cwd);
+          prompt += '\nGit worktree: ' + cwd + '. Yalnız bu kopyada çalış. Charles tamamlanan değişiklikleri çakışma kontrolünden sonra projeye taşıyacak.';
+          this.appendLog(task,'Git worktree hazır','info');
+        }
         const stepLogger = (actionText, kind = 'step') => {
           if (task.status !== 'running' || controller.signal.aborted) return;
           touchActivity();
@@ -975,11 +993,14 @@ class SubagentManager extends EventEmitter {
         };
 
         const bounded = operation => Promise.race([interrupted, operation]);
+        const imageTools = require('./agent-images.cjs').toolsFor(job.imageBus,task.id,attachments,[...(mode==='project'?[cwd]:[]), ...folders],controller.signal,
+          task.cliAnything && !task.voice ? require('./extensions/cli-anything.cjs').childTools() : null);
         let answer;
         if (typeof this.runner === 'function') {
           answer = await bounded(this.runner({
             task: cloneTask(task),
             prompt,
+            imageTools,
             rawPrompt: spec.prompt || task.title,
             provider: task.provider,
             model: task.model === 'gpt' ? null : task.model,
@@ -994,7 +1015,7 @@ class SubagentManager extends EventEmitter {
           }));
         } else {
           answer = await bounded(this.executeWithProvider({
-            task,
+            imageTools, task,
             prompt,
             cwd,
             mode,
@@ -1019,6 +1040,17 @@ class SubagentManager extends EventEmitter {
         if (!cleanAnswer) {
           throw Error('Alt ajan boş yanıt döndürdü.');
         }
+        if (tree) {
+          try {
+            const count = await tree.integrate();
+            stepLogger('Git worktree · projeye aktarılan dosya: '+count);
+          } catch (err) {
+            if (controller.signal.aborted) throw controller.signal.reason;
+            keep = true;
+            job.retriesLeft = 0;
+            throw Error('Git worktree saklandı: '+tree.cwd+' · '+err.message);
+          }
+        }
         return cleanAnswer;
       } catch (err) {
         if (controller.signal.aborted) throw controller.signal.reason;
@@ -1031,6 +1063,7 @@ class SubagentManager extends EventEmitter {
             activeAgent.stop?.();
           } catch {}
         }
+        if (tree && !keep) await tree.dispose().catch(() => this.appendLog(task,'Worktree kaldırılamadı: '+tree.cwd,'warn'));
       }
     };
 
@@ -1073,7 +1106,7 @@ class SubagentManager extends EventEmitter {
     this.pump();
   }
 
-  async executeWithProvider({ task, prompt, cwd, mode, access, folders = [], attachments = [], signal, setAgent, onAction, onActivity }) {
+  async executeWithProvider({ imageTools, task, prompt, cwd, mode, access, folders = [], attachments = [], signal, setAgent, onAction, onActivity }) {
     const agent = this.makeAgent(this.root);
     const providers = this.resolveProviders();
     setAgent(agent);
@@ -1152,13 +1185,15 @@ class SubagentManager extends EventEmitter {
         }
         if (e.type !== 'agent') return;
         const { method, params } = e.data || {};
-        if (method === 'item/completed' && params?.item && this.userData && !task.privateTurn) {
+        if ((method === 'item/completed' || (method === 'item/started' && params?.item?.type === 'imageView')) && params?.item && this.userData && !task.privateTurn) {
           const item = require('./step-images.cjs').capture(params.item,{
-            dir:path.join(this.userData,'history-images'), roots:[cwd,...folders], seen:new Set(task.stepImages || []),
+            dir:path.join(this.userData,'history-images'),
+            roots:[cwd,...folders,agent.stagedImages,...attachments.filter(a=>a.type==='localImage').map(a=>a.path)],
+            seen:new Set(task.stepImages || []),
             store:require('./sessions.cjs').storeImage,
           });
           if (item.stepImages?.length) {
-            task.stepImages = [...(task.stepImages || []), ...item.stepImages].slice(-12);
+            task.stepImages = [...new Set([...(task.stepImages || []), ...item.stepImages])].slice(-12);
             onAction('Görsel incelendi','step');
           }
         }
@@ -1192,9 +1227,9 @@ class SubagentManager extends EventEmitter {
     done.catch(() => {});
 
     const modelArg = task.model === 'gpt' ? null : task.model;
-    const cli = task.cliAnything && !task.voice ? require('./extensions/cli-anything.cjs').childTools() : null;
+    const cli = imageTools || (task.cliAnything && !task.voice ? require('./extensions/cli-anything.cjs').childTools() : null);
     const sendArgs = {
-      ...(cli ? {cliAnythingChild:true, subagentTools:{...cli.codex, extraInstructions:cli.instructions}} : {}),
+      ...(cli ? {childTools:cli,cliAnythingChild:!!task.cliAnything, subagentTools:{...cli.codex, extraInstructions:cli.instructions}} : {}),
       cwd,
       mode,
       access,

@@ -71,6 +71,7 @@ const SUBAGENT_TOOL_SPECS = [
           items: {
             type: 'object',
             properties: {
+              ...require('./agent-images.cjs').selection,
               id: {
                 type: 'string',
                 description: 'Short task identifier (e.g. "t1", "t2") used by dependsOn in later tasks.',
@@ -139,6 +140,7 @@ const SUBAGENT_TOOL_SPECS = [
 ];
 
 const SUBAGENT_TOOL_INSTRUCTION =
+  'Referans görsellerini tarifle sınırlama. İlgili görevde imageIndexes ile bu mesajın görsellerini 1’den başlayarak seç ([] hiçbiri), imagePaths ile proje görseli ekle. Aynı gruptaki alt ajanlar send_agent_message ve read_agent_messages ile bilgi paylaşabilir. Sonucu beklemesi gereken göreve dependsOn ver. Alt ajanlar share_images ile ana ajana veya birbirlerine görsel iletebilir. ' +
   'Alt ajan araçları: Bu oturumda `list_subagent_providers`, `run_subagents` ve `wait_subagents` araçların var. ' +
   'Kullanıcı belirli bir sağlayıcı/model veya alt ajan istediğinde (ör. "Evren\'den deepseekflash ile raporu incelet", "Antigravity neon ile dene") ya da iş gerçekten büyük ve birbirinden bağımsız parçalara ayrıldığında bu araçları kendin çağır. ' +
   'Basit, tek adımlı işlerde alt ajan başlatma; kendin yap. ' +
@@ -305,6 +307,8 @@ function batchReply(ctx, batchId, outcome) {
     for (const id of given) batch.delivered.delete(id);
     batch.watchers?.forEach((tell) => tell()); // a wait that is open already
   };
+  const media = batch?.imageBus?.receive('main',given);
+  if (media?.count) return {ok:true,text:text+'\n\n'+media.text,images:media.images,undo};
   return { ok: true, text, undo };
 }
 /** The connection closed while the call waited: the news is kept for the next call (nobody reads this). */
@@ -548,6 +552,8 @@ async function executeSubagentTool(name, rawArgs, ctx = {}) {
     model = resolvedEffort.model;
     const effort = resolvedEffort.effort;
     prepared.push({
+      ...(entry.imageIndexes !== undefined ? { imageIndexes:entry.imageIndexes } : {}),
+      ...(entry.imagePaths !== undefined ? { imagePaths:entry.imagePaths } : {}),
       ...(effort ? { effort } : {}),
       key,
       role,
@@ -587,7 +593,9 @@ async function executeSubagentTool(name, rawArgs, ctx = {}) {
   const asked = JSON.stringify(finalTasks);
   const again = ctx.subagents.openBatches?.(ctx.parentId || ctx.roomId || 'default').find((b) => b.unheard === asked);
   if (again) again.unheard = null;
-  const runPromise = again?.promise || ctx.subagents.run({
+  let runPromise;
+  try {
+    runPromise = again?.promise || ctx.subagents.run({
     parentId: ctx.parentId || ctx.roomId || 'default',
     tasks: finalTasks,
     model: ctx.mainModel || null,
@@ -600,7 +608,8 @@ async function executeSubagentTool(name, rawArgs, ctx = {}) {
     context: !review && typeof ctx.context === 'string' ? ctx.context : '',
     untrusted: false,
     depth: Number(ctx.depth || 0),
-  });
+    });
+  } catch (error) { return {ok:false,text:error.message}; }
 
   const started = ctx.subagents.getBatch?.(runPromise.batchId);
   if (started) started.byAgent = true;

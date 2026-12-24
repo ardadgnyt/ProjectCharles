@@ -125,7 +125,7 @@ const requests = new Map<string | number, HTMLElement>();
 let messages = new Map<string, HTMLElement>();
 // v0.9.27: the steps of each answer (chat/steps.ts): one compact list per turn
 const steps = stepLists({
-  images: files => stepGallery(api,files),
+  images: (files, label) => stepGallery(api, files, label),
   replaying: () => replaying,
   busy: () => busy,
   append: (node) => {
@@ -1270,6 +1270,11 @@ function event(e: any) {
         agentMessage(p.itemId, p.delta);
       }
       if (method === 'item/completed' && p.item?.type === 'agentMessage') {
+        if (!replaying && p.item.phase !== 'commentary' && p.item.status !== 'failed') {
+          const node = messages.get(p.item.id);
+          const answer = p.item.text || (node && messageSource(node));
+          if (answer) document.dispatchEvent(new CustomEvent('charles-answer-ready', { detail: answer }));
+        }
         streaming.delete(p.item.id);
         splitAt.delete(p.item.id);
       }

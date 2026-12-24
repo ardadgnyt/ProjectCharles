@@ -1,8 +1,17 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.2.4 Stable** on Windows 10/11. For installation, see the
-[README](../README.md#install-and-update). For the full history of changes, see
+This guide covers Charles **v1.2.5 Stable** on Windows 10/11. For installation, see the
+[README](../README.md#download). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.2.5
+
+- In the island or panel, expand [Steps](FEATURES.md#feature-steps) to copy a command or view its output. [Picture viewed](FEATURES.md#feature-inspection) shows what the model opened. A preview is an image a tool returned.
+- Drop a Windows shortcut on [Tools → Added](FEATURES.md#feature-pins). Hover and press **Delete** to unpin.
+- Ask for a [self-contained interactive document](FEATURES.md#feature-interactive) to open a preview next to Terminal.
+- Use [worktrees](FEATURES.md#feature-worktrees) and [agent messages and images](FEATURES.md#feature-sharing) for coordinated project work.
+- Both [Google connections](FEATURES.md#feature-google) show their own status and actions.
+- Browse the [illustrated feature guide](FEATURES.md) and [module gallery](../README.md#modules).
 
 ## New in 1.2.4
 

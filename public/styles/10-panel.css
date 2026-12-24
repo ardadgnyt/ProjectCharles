@@ -1184,32 +1184,134 @@ body.workspace #workspace #feed :is(.math-display, .steps, .step) {
   box-shadow: none;
 }
 body.workspace #workspace #feed .steps {
-  margin: 6px 0 4px;
+  margin: 8px 0 6px;
+  --step-term-bg: rgba(0,0,0,.22);
   margin-left: 0;
+  font-size: var(--fs-a3);
 }
 body.workspace #workspace #feed .steps-head {
-  padding: 4px 0;
-}
-body.workspace #workspace #feed .steps-body {
-  margin: 2px 0 4px 6px;
-  padding: 0 0 0 12px;
-}
-body.workspace #workspace #feed .steps.single > .steps-body {
-  margin: 0;
-  padding: 0;
-}
-body.workspace #workspace #feed .steps.single .step-line {
-  padding: 4px 0;
-}
-body.workspace #workspace #feed :is(.steps-head, .step-line) {
-  font-size: var(--fs-a1);
+  padding: 5px 8px 5px 2px;
+  font-size: var(--fs-a3);
   font-weight: var(--fw-regular);
-  color: var(--ws-muted);
+  color: var(--ws-text);
   letter-spacing: normal;
   text-transform: none;
   animation: none;
 }
-body.workspace #workspace #feed .step-detail { border-left: 1px solid var(--ws-line-2); }
+body.workspace #workspace #feed .step-line {
+  padding: 6px 8px 6px 6px;
+  gap: 8px;
+  font-size: var(--fs-a3);
+  font-weight: var(--fw-regular);
+  color: var(--ws-text);
+  letter-spacing: normal;
+  text-transform: none;
+  animation: none;
+}
+body.workspace #workspace #feed .steps-head:hover,
+body.workspace #workspace #feed .step > summary.step-line:hover {
+  background: var(--step-hover);
+}
+body.workspace #workspace #feed .steps-count {
+  font-size: var(--fs-a2);
+}
+body.workspace #workspace #feed .steps-state,
+body.workspace #workspace #feed .steps-tally,
+body.workspace #workspace #feed .step-state,
+body.workspace #workspace #feed .step-preview {
+  font-size: var(--fs-a2);
+}
+body.workspace #workspace #feed .steps-body {
+  max-height: none;
+  margin: 4px 0 4px 9px;
+  padding: 2px 0 2px 16px;
+}
+body.workspace #workspace #feed .steps-body > .progress-message {
+  margin: 12px 0 10px 6px;
+  padding: 2px 72px 0 0 !important;
+  color: var(--ws-text);
+  font-size: var(--fs-a3);
+}
+body.workspace #workspace #feed .steps.single > .steps-body {
+  max-height: none;
+  margin: 0;
+  padding: 0;
+}
+body.workspace #workspace #feed .steps.single .step-line {
+  padding: 5px 8px 5px 2px;
+}
+body.workspace #workspace #feed code.step-code {
+  font-family: var(--pn-code);
+  font-size: var(--fs-a2);
+  color: #d4d6dc;
+  background: var(--step-chip-bg);
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+body.workspace #workspace #feed code.step-term-code {
+  font-family: var(--pn-code);
+  font-size: inherit;
+  color: var(--ws-text);
+  background: transparent;
+  padding: 0;
+}
+body.workspace #workspace #feed pre.step-detail {
+  margin: 5px 0 10px 22px;
+  padding: 10px 14px;
+  border: 1px solid var(--step-term-border);
+  border-radius: var(--r-md);
+  background: var(--step-term-bg);
+  color: #b9bbc2;
+  font-size: var(--fs-a2);
+  line-height: 1.6;
+}
+body.workspace #workspace #feed .step-term-head {
+  font-size: var(--fs-a2);
+}
+body.workspace #workspace #feed pre.step-term-out {
+  margin: 0;
+  padding: 10px 14px 12px;
+  border: 0;
+  border-top: 1px solid var(--step-term-line);
+  border-radius: 0;
+  background: transparent;
+  color: #b9bbc2;
+  font-size: var(--fs-a2);
+  line-height: 1.55;
+}
+body.workspace #workspace #feed .step-kind-icon svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65;
+}
+body.workspace #workspace #feed .steps-chevron svg,
+body.workspace #workspace #feed .step-chevron svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.7;
+}
+body.workspace #workspace #feed .step-term-copy {
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ws-muted);
+}
+body.workspace #workspace #feed .step-term-copy:is(:hover, :focus-visible) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ws-text);
+}
+body.workspace #workspace #feed .step-term-copy.copied {
+  color: var(--step-ok);
+}
+body.workspace #workspace #feed .step-term-copy svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.65;
+}
 
 /* The composer owns the border, including when changing between plain text and MathML. */
 body.workspace #workspace .ws-chat-body #composer {

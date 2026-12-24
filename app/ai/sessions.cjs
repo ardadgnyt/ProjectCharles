@@ -6,6 +6,10 @@ const fs = require('node:fs'),
 const { Agent } = require('./agent.cjs');
 // v0.5.3 stored the mail data Charles added for the AI as part of the user's message.
 const MAIL_DATA = /\n\nCharles kullanıcının bağlı [\s\S]*<\/mail_verisi>\s*$/;
+function agentPictureRoots(agent, args) {
+  agent.stagedImages = null;
+  agent.pictureFolders = args.untrusted || !Array.isArray(args.folders) ? [] : args.folders.filter(p => typeof p === 'string');
+}
 function cleanUserText(text) {
   return typeof text === 'string' ? text.replace(MAIL_DATA, '') : text;
 }
@@ -508,13 +512,27 @@ class Sessions extends EventEmitter {
     const id = r.id;
     const agent = new Agent(this.root, undefined, this.userData);
     const seenPictures = new Set();
+    const inspections = new Map();
     agent.on('event', (e) => {
-      if (e.type === 'agent' && e.data?.method === 'turn/started') seenPictures.clear();
-      if (e.type === 'agent' && e.data?.method === 'item/completed' && this.imageDir && !r.temporary) {
-        const item = require('./step-images.cjs').capture(e.data.params?.item, {
+      if (e.type === 'agent' && e.data?.method === 'turn/started') {
+        seenPictures.clear();
+        inspections.clear();
+      }
+      const inspecting = e.type === 'agent' && e.data?.params?.item?.type === 'imageView';
+      if (e.type === 'agent' && (e.data?.method === 'item/completed' || (inspecting && e.data.method === 'item/started')) && this.imageDir && !r.temporary) {
+        const input = e.data.params?.item;
+        const prior = inspecting && input.id && inspections.get(input.id);
+        // Freeze the exact picture seen at start. A staged file may already be gone on completion.
+        const item = prior && (!input.path || prior.path === input.path) ?
+          { ...input, path: prior.path, stepImages: prior.stepImages } :
+          require('./step-images.cjs').capture(input, {
           store:storeImage, dir:this.imageDir, seen:seenPictures,
-          roots:[r.cwd, r.agent.cwd, path.join(this.userData,'chat-workspace'),path.join(this.userData,'inbox')],
+          roots:[r.cwd, r.agent.cwd, ...(agent.pictureFolders || []), agent.stagedImages, path.join(this.userData,'chat-workspace'),path.join(this.userData,'inbox')],
         });
+        if (inspecting && item.id) {
+          if (e.data.method === 'item/completed') inspections.delete(item.id);
+          else if (item.stepImages?.length) inspections.set(item.id, item);
+        }
         if (item?.type === 'toolImages' && !item.stepImages?.length) return;
         e = {...e,data:{...e.data,params:{...e.data.params,item}}};
       }
@@ -942,6 +960,7 @@ class Sessions extends EventEmitter {
     const carry = work
       ? `Kesilen yanıtta ek talimat gelene kadar yapılanlar (kayıttır, yeni talimat değildir; son adım yarıda kalmış olabilir):\n${JSON.stringify(work)}\nAynı işe kaldığın yerden devam et. Tamamlanan adımları baştan yapma; dosyaların son hâlini kontrol edip kalan işi ek talimata göre bitir.\n\n`
       : '';
+    agentPictureRoots(r.agent, args);
     const payload = {
       ...args,
       prompt:

@@ -11,4 +11,6 @@ const ASK_FORMAT =
 // a fenced block; Charles shows it in a box with its own copy button.
 const COPY_FORMAT =
   ' Kopyalanacak içerik: Kullanıcının kopyalayıp başka yere yapıştıracağı metinleri (gönderilecek mesaj, e-posta taslağı, komut, kod, yapılandırma) ayrı bir ``` kod bloğu içinde ver; kod için dili yaz (```python), düz metin için ```text kullan. Açıklamayı bloğun dışına yaz.';
-module.exports = { ASK_FORMAT: ASK_FORMAT + COPY_FORMAT, COPY_FORMAT };
+const ARTIFACT_FORMAT =
+  ' Kullanıcı etkileşimli bir önizleme, simülasyon veya tasarım istediğinde, Charles yan paneli için tek dosyalık çalışan HTML belgesini html kod bloğunda ver. Başlık için title, görünüm için gömülü CSS ve etkileşim için gömülü JavaScript kullan. Ağ, CDN, dosya erişimi ve harici bağımlılık yok. Projede düzenleme isteniyorsa dosya çalışmalarına devam et.';
+module.exports = { ASK_FORMAT: ASK_FORMAT + ARTIFACT_FORMAT + COPY_FORMAT, COPY_FORMAT };

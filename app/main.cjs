@@ -150,7 +150,10 @@ const root = path.resolve(__dirname, '..');
 // whole seconds: WhatsApp's own times have no smaller part, and a message sent right after the start counts
 const charlesStartedAt = Math.floor(require('node:perf_hooks').performance.timeOrigin / 1000) * 1000;
 app.setName('Charles');
+const artifacts = require('./core/artifacts.cjs');
+const previews = artifacts.previews();
 protocol.registerSchemesAsPrivileged([
+  { scheme: 'charles-preview', privileges: { standard: true, secure: true } },
   {
     scheme: 'charles',
     privileges: { standard: true, secure: true, supportFetchAPI: true },
@@ -235,7 +238,7 @@ let extras,
   lastInside = Date.now();
 const demo = process.argv.includes('--demo');
 const csp =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src charles-preview://local";
 let layoutId = 0,
   layoutTarget = null,
   layoutPending = null,
@@ -1997,6 +2000,7 @@ else {
           } catch {}
         }, 60000).unref();
       // Serve only bundled files. No external web pages or executable renderer content.
+      protocol.handle('charles-preview', previews.serve);
       protocol.handle('charles', (request) => {
         const url = new URL(request.url);
         if (url.hostname !== 'app') return new Response('', { status: 403 });
@@ -2053,7 +2057,7 @@ else {
         callback({
           responseHeaders: {
             ...details.responseHeaders,
-            'Content-Security-Policy': [csp],
+            'Content-Security-Policy': [details.url.startsWith(artifacts.prefix) ? artifacts.policy : csp],
           },
         }),
       );
@@ -2547,6 +2551,7 @@ else {
           win.webContents.reload();
         }, 800);
       });
+      win.webContents.on('will-frame-navigate', previews.navigation);
       win.webContents.on('will-navigate', (event) => event.preventDefault());
       win.webContents.on('before-mouse-event',titleMouse);
       win.webContents.on('before-input-event', () => {
@@ -3626,6 +3631,11 @@ else {
       });
       // v0.9.15: Dosyalar → Dosya Rafı (app/files/file-rack.cjs)
       const rack = new (require('./files/file-rack.cjs').FileRack)(path.join(app.getPath('userData'), 'file-rack'));
+      const pins = require('./system/island-pins.cjs').pins(app.getPath('userData'), { app, shell });
+      safeHandler('pins-list', pins.list);
+      safeHandler('pins-add', pins.add);
+      safeHandler('pins-open', pins.open);
+      safeHandler('pins-remove', pins.remove);
       safeHandler('rack-list', () => rack.list());
       safeHandler('rack-add', (paths) => {
         if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string' && path.isAbsolute(p))) throw Error('Geçersiz dosya listesi.');
@@ -5507,6 +5517,7 @@ else {
       });
       // v0.7.2: side panel — files the AI wrote, opened read-only or in another program
       const fileRoots = () => [path.join(app.getPath('userData'), 'chat-workspace'), agent.current?.cwd];
+      safeHandler('artifact-preview', previews.issue);
       safeHandler('file-preview', (file) => require('./core/file-preview.cjs').preview(file, fileRoots()));
       safeHandler('file-open', async (file, how) => {
         const full = require('./core/file-preview.cjs').resolveInside(file, fileRoots());

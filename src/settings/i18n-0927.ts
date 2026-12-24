@@ -94,6 +94,7 @@ export const english0927: Record<string, string> = {
 
 export const patterns0927: [RegExp, (...m: string[]) => string][] = [
   [/^(\d+) adım$/, (_, n) => `${n} steps`],
+  [/^(\d+) adım · (\d+) görsel$/, (_, n, k) => n + (n === '1' ? ' step' : ' steps') + ' · ' + k + (k === '1' ? ' image' : ' images')],
   [/^(GitHub Copilot) aracı bu bilgisayarda bulunamadı\. Kurulum sayfasındaki adımlarla kurduktan sonra yeniden dene\.$/, (_, n) => `The ${n} tool was not found on this computer. Install it with the steps on the setup page, then try again.`],
   [/^(GitHub Copilot) komut satırı aracı bu bilgisayarda bulunamadı\. Kurulum sayfasındaki adımlarla kur, sonra yeniden dene\.$/, (_, n) => `The ${n} command line tool was not found on this computer. Install it with the steps on the setup page, then try again.`],
   [/^(GitHub Copilot) komut satırı aracı bulunamadı\. (?:Önce kurulum sayfasındaki adımlarla kur, sonra yeniden dene|Kurup Ayarlar → AI Modelleri’nden bağlantıyı yeniden test et|Kurduktan sonra Ayarlar’daki AI Modelleri sayfasında Bağlantıyı kontrol et’e bas)\.$/, (_, n) => `The ${n} command line tool was not found. Install it, then press Check connection on the AI models page in Settings.`],

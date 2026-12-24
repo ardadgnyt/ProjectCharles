@@ -1,6 +1,14 @@
 // v0.7.2: german UI texts, keyed by the English text (src/settings/i18n*.ts). A missing
 // entry falls back to English. {n} stands for a number.
 export const german: Record<string, string> = {
+  "Hover and press Del to remove": "Zum Entfernen Mauszeiger darüber halten und Entf drücken",
+  "Drop a Windows shortcut (.lnk) here.": "Windows-Verknüpfung (.lnk) hier ablegen.",
+  "Shortcut missing or unreadable.": "Die Verknüpfung fehlt oder ist nicht lesbar.",
+  "You can add up to 48 shortcuts.": "Bis zu 48 Verknüpfungen möglich.",
+  "Source": "Quelltext",
+  "Interactive preview": "Interaktive Vorschau",
+  "Preview unavailable.": "Vorschau nicht verfügbar.",
+  "Content empty or too large to preview.": "Inhalt leer oder zu groß für die Vorschau.",
   "Create video": "Video erstellen",
   "Preparing scenes…": "Szenen werden vorbereitet…",
   "Play video": "Video abspielen",

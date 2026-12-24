@@ -1,6 +1,7 @@
 // v0.7.1 SpecialBeta: Ayarlar → Eklentiler → Google Takvim. Gives Charles permission to add
 // events to the Google Calendar (the Google plugin above only reads it). It uses the same
 // Google app registration, so it only asks for the calendar permission.
+import { refreshOnShow } from './refresh-on-show';
 import { showConnected, stateLine } from './connected-state';
 export function gcalCard(api: any, notice: (s: string) => void) {
   const google = document.querySelector('.plugin-card[data-plugin=google]');
@@ -29,7 +30,9 @@ export function gcalCard(api: any, notice: (s: string) => void) {
   remove.type = 'button';
   remove.textContent = 'Bağlantıyı kaldır';
   row.append(connect, check, remove);
-  card.append(h, hint, row, status.el);
+  const heading = document.createElement('strong');
+  heading.textContent = 'Bağlantı ayarları';
+  card.append(h, hint, heading, row, status.el);
   google.after(card);
 
   let broadcasting = false;
@@ -53,12 +56,13 @@ export function gcalCard(api: any, notice: (s: string) => void) {
   };
 
   function paint(v: any) {
-    const on = !!v?.connected?.gcal;
+    const on = !!v?.connected?.gcal || v?.details?.gcal?.state === 'connected';
+    heading.hidden = !on;
     const ready = !!v?.configs?.google?.clientId;
     const detail = v?.details?.gcal;
     const state = detail?.state || (on ? 'connected' : ready ? 'configured' : 'unconfigured');
     const needsReauth = state === 'reauth_required' || state === 'scope_missing';
-    const canCheck = detail ? !!detail.canCheck : on;
+    const canCheck = on || !!detail?.canCheck;
     connect.disabled = on && !needsReauth;
     showConnected(connect, on, 'Google Takvim’e bağlan');
     if (needsReauth) {
@@ -71,13 +75,13 @@ export function gcalCard(api: any, notice: (s: string) => void) {
     check.hidden = !canCheck;
     remove.hidden =
       !on && !['reauth_required', 'scope_missing', 'network_error', 'error'].includes(state);
-    const isHealthyConnected = state === 'connected';
+    const isHealthyConnected = on && !needsReauth;
     status.connected = isHealthyConnected;
     const checked = formatCheckedAt(detail?.checkedAt);
     if (isHealthyConnected) {
-      const parts = [detail?.message || 'Etkinlikleri uygulama penceresindeki takvimden ekleyebilirsin.'];
+      const parts = [detail?.message || ''];
       if (checked) parts.push(checked);
-      status.textContent = parts.join(' · ');
+      status.textContent = parts.filter(Boolean).join(' · ');
     } else if (state === 'configured') {
       status.textContent =
         detail?.message ||
@@ -144,12 +148,7 @@ export function gcalCard(api: any, notice: (s: string) => void) {
     if (next && next.connected) paint(next);
     else refresh();
   });
-  const panel = document.getElementById('settings-panel');
-  if (panel)
-    new MutationObserver(() => panel.hasAttribute('open') && refresh()).observe(panel, {
-      attributes: true,
-      attributeFilter: ['open'],
-    });
+  refreshOnShow(card, refresh);
   refresh();
   return { refresh };
 }

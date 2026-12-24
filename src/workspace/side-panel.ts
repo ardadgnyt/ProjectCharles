@@ -5,6 +5,7 @@ import { el, icon, iconButton } from './icons';
 import { highlightInto, languageOfFile, LANGUAGE_NAMES } from '../chat/highlight';
 import { liveText, stickToBottom } from '../chat/follow';
 
+import { artifact, answerArtifacts, previewInto } from './artifacts';
 import {sideThread} from '../chat/links';
 import {t as translate} from '../settings/i18n';
 type Tab = {
@@ -16,6 +17,8 @@ type Tab = {
   language: string;
   text: string;
   note?: string;
+  preview?: boolean;
+  interactive?: boolean;
 };
 
 export type SidePanelDeps = { api: any; notice: (s: string) => void; isOpen: () => boolean };
@@ -89,7 +92,16 @@ export function sidePanel(d: SidePanelDeps) {
   const findCount = el('small', 'ws-find-count', '');
   const findRow = el('div', 'ws-panel-findrow', icon('search'), findBox, findCount, findClose);
   findRow.hidden = true;
-  const toolbar = el('div', 'ws-panel-bar', crumbs, el('span', 'ws-panel-actions', findB, reloadB, copyB, openWrap));
+  const switchView = el('button', 'ws-artifact-switch');
+  switchView.type = 'button';
+  switchView.hidden = true;
+  switchView.onclick = () => {
+    const t = current();
+    if (!t?.interactive) return;
+    t.preview = !t.preview;
+    paint();
+  };
+  const toolbar = el('div', 'ws-panel-bar', crumbs, el('span', 'ws-panel-actions', switchView, findB, reloadB, copyB, openWrap));
   const top = el('div', 'ws-panel-top', toolbar, findRow);
   const body = el('div', 'ws-panel-body');
   const empty = el(
@@ -161,7 +173,15 @@ export function sidePanel(d: SidePanelDeps) {
     open({id:'side-ask',kind:'question',title:translate('Yan soru'),language:'',text:'',question});
     window.setTimeout(()=>question.focus(),60);
   });
-  document.addEventListener('charles-conversation-reset',()=>{if(tabs.some(x=>x.question))hide();});
+  let generation = 0;
+  document.addEventListener('charles-conversation-reset', () => {
+    generation++;
+    hide();
+    tabs.length = 0;
+    commands.clear();
+    active = paintedTab = terminal = '';
+    paint();
+  });
   new MutationObserver(()=>{if(panel.hidden)dropQuestion();}).observe(panel,{attributeFilter:['hidden']});
   function hide() {
     dropQuestion();
@@ -185,7 +205,7 @@ export function sidePanel(d: SidePanelDeps) {
     if (reveal || panel.hidden || !active) active = tab.id;
     if (reveal) show();
     if (!panel.hidden) {
-      if (!reveal && current()?.question) paintTabs();
+      if (!reveal && (current()?.question || (current()?.preview && current()?.id !== tab.id))) paintTabs();
       else paint();
     }
   }
@@ -208,7 +228,7 @@ export function sidePanel(d: SidePanelDeps) {
         const b = el(
           'div',
           'ws-tab' + (t.id === active ? ' on' : ''),
-          icon(t.question?'chat':t.kind === 'terminal' ? 'terminal' : t.kind === 'file' ? 'file' : 'code'),
+          icon(t.question?'chat':t.interactive ? 'window' : t.kind === 'terminal' ? 'terminal' : t.kind === 'file' ? 'file' : 'code'),
           name,
         );
         b.setAttribute('role', 'tab');
@@ -234,6 +254,14 @@ export function sidePanel(d: SidePanelDeps) {
     const same = t && t.id === paintedTab;
     const top = body.scrollTop, left = body.scrollLeft;
     paintedTab = t?.id || '';
+    if (!same || t?.preview) {
+      findRow.hidden = selBar.hidden = editBar.hidden = openMenu.hidden = true;
+      findBox.value = '';
+    }
+    switchView.hidden = !t?.interactive;
+    switchView.textContent = translate(t?.preview ? 'Kaynak kodu' : 'Önizleme');
+    findB.hidden = !!t?.preview;
+    body.classList.toggle('is-artifact', !!t?.preview);
     crumbs.replaceChildren();
     body.replaceChildren();
     toolbar.hidden = !t || !!t.question;
@@ -259,6 +287,10 @@ export function sidePanel(d: SidePanelDeps) {
     // code from an answer: "Klasörde aç" only once it has been written to a file
     for (const [how, b] of menuItems) b.hidden = !t.path && how === 'folder';
     reloadB.hidden = !t.path;
+    if (t.preview) {
+      void previewInto(body, api, t.text);
+      return;
+    }
     if (t.note) body.append(el('p', 'ws-panel-note', t.note));
     if (t.kind === 'terminal') {
       const pre = el('pre', 'ws-term');
@@ -509,10 +541,14 @@ export function sidePanel(d: SidePanelDeps) {
     (document.getElementById('composer') as HTMLFormElement | null)?.requestSubmit();
   };
   async function loadFile(file: string, note = '') {
+    const room = generation;
     try {
       const f = await api.filePreview(file);
+      if (room !== generation) return;
+      const interactive = !f.truncated && !f.binary && /\.(?:html?|svg)$/i.test(f.name) && !!artifact(f.text, languageOfFile(f.name));
       open({
         id: 'file:' + f.path,
+        interactive, preview: interactive,
         kind: 'file',
         title: f.name,
         path: f.path,
@@ -523,7 +559,7 @@ export function sidePanel(d: SidePanelDeps) {
           : f.truncated
             ? 'Dosya büyük: ilk 600 KB gösteriliyor.'
             : note,
-      }, false);
+      }, interactive && d.isOpen() && !current()?.question);
     } catch (e) {
       // the file may be outside the allowed folders or deleted again
       if (d.isOpen()) d.notice((e as Error).message);
@@ -534,10 +570,26 @@ export function sidePanel(d: SidePanelDeps) {
     if (t?.path) await loadFile(t.path);
   }
 
+  function addPreview(value: NonNullable<ReturnType<typeof artifact>>, reveal: boolean) {
+    const existing = tabs.find(t => t.interactive && t.text.trim() === value.text);
+    if (existing) {
+      if (reveal) open({ ...existing, preview: true });
+      return;
+    }
+    open({ id: 'preview:' + ++codeCount, kind: 'code', title: value.title || translate('Etkileşimli önizleme'),
+      language: value.language, text: value.text, interactive: true, preview: true }, reveal);
+  }
+  document.addEventListener('charles-answer-ready', (event: CustomEvent<string>) => {
+    const values = answerArtifacts(event.detail);
+    for (const value of values) addPreview(value, d.isOpen() && !current()?.question);
+  });
+
   // code blocks: "Yan panelde aç"
   document.addEventListener('charles-code-panel', (e: any) => {
     if (!d.isOpen()) return;
     const { code, language } = e.detail || {};
+    const value = artifact(code, language, true);
+    if (value) return addPreview(value, true);
     codeCount++;
     open({
       id: 'code:' + codeCount,
@@ -560,7 +612,7 @@ export function sidePanel(d: SidePanelDeps) {
     if (!item || replaying || !d.isOpen()) return;
     if (item.type === 'fileChange' && item.status === 'completed') {
       for (const c of (item.changes || []).slice(0, 4))
-        if (c?.path && c.kind?.type !== 'delete' && !internal(c.path)) void loadFile(c.path);
+        if (c?.path && c.kind?.type !== 'delete' && (!internal(c.path) || /\.(?:html?|svg)$/i.test(c.path))) void loadFile(c.path);
     }
     if (item.type === 'commandExecution') {
       if (!item.cwd || internal(item.cwd) || internal(item.command || '')) return;

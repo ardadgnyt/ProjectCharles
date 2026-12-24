@@ -28,6 +28,8 @@ function capture(item, {dir,roots=[],store,seen}) {
   function save(data) {
     if (!data || files.size >= 12) return;
     const file = store(dir,data);
+    // Inspections belong to the specific call, even if a preview already used these bytes.
+    if (item.type === 'imageView') { if (file) files.add(file); return; }
     if (file && !seen?.has(file)) { files.add(file); seen?.add(file); }
   }
   const next = {...item};

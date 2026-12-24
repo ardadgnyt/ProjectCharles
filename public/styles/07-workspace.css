@@ -7492,3 +7492,9 @@ body.workspace.keyboard-nav .ws-chat-body #composer #effort-button:focus-visible
   background: var(--cream-08);
   color: var(--accent);
 }
+
+#workspace .ws-panel-body.is-artifact { display:flex; overflow:hidden; padding:0; min-height:0; flex:1; }
+.ws-artifact-frame { width:100%; flex:1; min-width:0; border:0; background:white; }
+.ws-artifact-switch { padding:4px 8px; background:var(--cream-12); border:0; border-radius:var(--r-sm); font:inherit; color:var(--v10-cream); cursor:pointer; white-space:nowrap; }
+.ws-artifact-switch:hover { background:rgba(255,255,255,.16); }
+.ws-artifact-switch[hidden] { display:none; }

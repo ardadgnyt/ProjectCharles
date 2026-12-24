@@ -514,7 +514,7 @@ class Agent extends EventEmitter {
           if (this.rpc === rpcRef && rpcRef) {
             rpcRef.send({
               id: msg.id,
-              result: { contentItems: [{ type: 'inputText', text }], success: ok },
+              result: { contentItems: [{ type: 'inputText', text }, ...(res?.images || []).map(image => ({ type:'inputImage', imageUrl: require('./agent-images.cjs').url(image) }))], success: ok },
             });
           }
         })

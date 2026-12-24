@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MAX = 600 * 1024;
-const TEXT = /\.(txt|md|markdown|json|jsonc|js|cjs|mjs|ts|tsx|jsx|py|pyw|java|kt|c|h|cc|cpp|hpp|cs|go|rs|rb|php|swift|sh|bash|ps1|psm1|bat|cmd|sql|html|htm|css|scss|less|xml|yml|yaml|toml|ini|cfg|conf|env|csv|tsv|log|vue|svelte|lua|r|dart|scala|gradle|properties|dockerfile|makefile|gitignore)$/i;
+const TEXT = /\.(txt|md|markdown|json|jsonc|js|cjs|mjs|ts|tsx|jsx|py|pyw|java|kt|c|h|cc|cpp|hpp|cs|go|rs|rb|php|swift|sh|bash|ps1|psm1|bat|cmd|sql|html|htm|svg|css|scss|less|xml|yml|yaml|toml|ini|cfg|conf|env|csv|tsv|log|vue|svelte|lua|r|dart|scala|gradle|properties|dockerfile|makefile|gitignore)$/i;
 
 /** Resolves `file` (absolute or relative to one of the roots) and checks it stays inside a root. */
 function resolveInside(file, roots) {

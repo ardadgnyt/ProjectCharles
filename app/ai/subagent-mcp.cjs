@@ -250,7 +250,7 @@ class SubagentMcpServer {
             jsonrpc: '2.0',
             id: item.id,
             result: {
-              content: [{ type: 'text', text: result.text }],
+              content: [{ type: 'text', text: result.text }, ...(result.images || [])],
               isError: !result.ok,
             },
           };

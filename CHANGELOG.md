@@ -6,6 +6,14 @@ This changelog lists new features, changes and fixes since the first desktop rel
 
 Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta** to reflect its beta status. The beta series continued through v0.x and ended with the stable v1.0 release.
 
+## v1.2.5 Stable — December 24, 2026
+
+- Redesigned the operation timeline in both views with 16 line icons, command details, copy actions and distinct image inspections and previews.
+- Added Windows shortcut pinning under Tools and interactive HTML and SVG tabs beside Terminal.
+- Added isolated Git worktrees for project writers, batch messaging and image transfer between the lead and delegated agents.
+- Restored connection controls and status on both Google service cards.
+- Replaced the feature tour with a linked guide and new screenshots, including three module windows.
+
 ## v1.2.4 Stable — December 24, 2026
 
 - **Local models.** Search 18 opt-in builds by name, including Gemma, DeepSeek, Mistral and Forgotten Abomination. Each entry shows the size, estimated memory requirements and hardware fit. Downloads resume and each file has a pinned SHA-256.

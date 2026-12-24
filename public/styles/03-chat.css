@@ -2239,16 +2239,25 @@ body #feed .message.user.editing > .branch-switch {
 }
 
 /* ── from 43-v0927.css ── */
-/* --- Düşünme ve işlem adımları (src/chat/steps.ts) ---------------------------------------------- */
-/* One quiet line per answer while closed; short rows when opened; a row opens further only when it
-   has something to show. Sizes are in px, so the Small island's zoom scales all of it together. */
+/* --- Düşünme ve işlem adımları (src/chat/steps.ts, v1.2.5 ortak panel/adacık tasarımı) ---------- */
+/* Flat transparent container, single quiet header line, thin left rail, monochrome 16 px SVGs,
+   code chips / command previews, and a rounded thin-bordered terminal for commands. */
 #feed .steps {
-  --step-rail: var(--sb-line-strong, var(--cream-12));
+  --step-ok: #5fd39a;
+  --step-rail: rgba(255, 255, 255, 0.11);
+  --step-hover: rgba(255, 255, 255, 0.048);
+  --step-chip-bg: rgba(255, 255, 255, 0.068);
+  --step-term-bg: rgba(0, 0, 0, 0.26);
+  --step-term-border: rgba(255, 255, 255, 0.1);
+  --step-term-line: rgba(255, 255, 255, 0.08);
+  --step-bad: #ff6b5e;
+  --step-mixed: #f6c945;
+  --step-off: #8a8a8a;
   margin: 8px 0;
-  border: 1px solid var(--sb-line, var(--cream-08));
-  border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.022);
-  color: var(--sb-text, #efefef);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ws-text, var(--sb-text, #ececec));
   font-size: var(--fs-i3);
   line-height: 1.45;
   min-width: 0;
@@ -2264,27 +2273,35 @@ body #feed .message.user.editing > .branch-switch {
   display: none;
 }
 #feed .steps-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  max-width: 100%;
   min-width: 0;
-  padding: 8px 10px;
-  border-radius: var(--r-md);
+  padding: 4px 8px 4px 2px;
+  border-radius: var(--r-sm);
+  transition: background-color 0.12s ease;
 }
 #feed .steps-head:hover,
 #feed .step > summary:hover {
-  background: var(--sb-surface-hover, var(--cream-08));
+  background: var(--step-hover);
 }
 #feed .steps-head:focus-visible,
 #feed .step > summary:focus-visible,
-#feed .step-detail:focus-visible {
+#feed .step-detail:focus-visible,
+#feed .step-term-out:focus-visible,
+#feed .step-term-copy:focus-visible {
   outline: 2px solid var(--sb-accent, var(--cream));
   outline-offset: 1px;
 }
 #feed .steps-title,
 #feed .step-label {
-  flex: none;
+  flex: 0 0 auto;
+  max-width: 58%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: var(--fw-strong);
+  color: var(--ws-text, var(--sb-text, #ececec));
   white-space: nowrap;
 }
 #feed .steps-head .steps-title {
@@ -2293,14 +2310,72 @@ body #feed .message.user.editing > .branch-switch {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#feed .step-kind-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ws-muted, var(--sb-muted, #9698a0));
+  transition: color 0.12s ease;
+}
+#feed .step-kind-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#feed .step > summary:hover .step-kind-icon,
+#feed .step > summary:hover .step-chevron,
+#feed .steps-head:hover .steps-chevron {
+  color: var(--ws-body, #cfcfcf);
+}
 #feed .step-preview {
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  color: var(--ws-muted, var(--sb-muted, #9698a0));
+  font-size: var(--fs-i2);
+  line-height: 1.45;
+}
+#feed .step-preview[hidden] {
+  display: none;
+}
+#feed .step-preview-text,
+#feed .step-preview-note {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--sb-muted, #9d9d9d);
-  font: 11px/1.45 'Cascadia Mono', Consolas, monospace;
+}
+#feed .step-preview-note {
+  color: var(--ws-muted, var(--sb-muted, #9698a0));
+  white-space: pre;
+}
+#feed .step[data-type='commandExecution'] .step-preview.shell-code {
+  font-family: var(--pn-code, 'Cascadia Mono', Consolas, monospace);
+}
+#feed .step-code {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 5px;
+  background: var(--step-chip-bg);
+  color: #d4d6dc;
+  font-family: var(--pn-code, 'Cascadia Mono', Consolas, monospace);
+  font-size: 0.94em;
+  line-height: 1.4;
 }
 #feed .steps-count,
 #feed .steps-state,
@@ -2308,42 +2383,51 @@ body #feed .message.user.editing > .branch-switch {
 #feed .step-state {
   flex: none;
   font-size: var(--fs-i2);
-  color: var(--sb-muted, #9d9d9d);
+  color: var(--ws-muted, var(--sb-muted, #9698a0));
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 #feed .steps-count {
   padding: 1px 7px;
-  border: 1px solid var(--sb-line, var(--cream-08));
+  border: 0;
   border-radius: var(--r-pill);
+  background: var(--step-chip-bg);
+  font-size: var(--fs-i1);
+  line-height: 1.5;
 }
 #feed .steps-head > [hidden] {
   display: none;
 }
 #feed .steps-chevron,
 #feed .step-chevron {
+  display: inline-grid;
+  place-items: center;
   flex: none;
-  width: 6px;
-  height: 6px;
-  margin: 0 3px 2px auto;
-  border-right: 1.5px solid var(--sb-muted, #9d9d9d);
-  border-bottom: 1.5px solid var(--sb-muted, #9d9d9d);
-  transform: rotate(45deg);
-  transition: transform 0.16s var(--sb-ease, ease);
+  width: 14px;
+  height: 14px;
+  margin-left: 1px;
+  color: var(--ws-muted, var(--sb-muted, #8e9098));
+  transition:
+    transform 0.16s var(--sb-ease, ease),
+    color 0.12s ease;
+}
+#feed .steps-chevron svg,
+#feed .step-chevron svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 #feed .steps[open] > .steps-head .steps-chevron,
 #feed .step[open] > summary .step-chevron {
-  margin-bottom: -2px;
-  transform: rotate(225deg);
+  transform: rotate(90deg);
 }
 /* v1.2.4: the state mark is a dot: green worked, red failed, yellow some of both (or it worked the second
    time), grey stopped. Only a step that is running keeps the turning ring. The words stay beside it. */
-#feed .steps {
-  --step-ok: #5fd39a;
-  --step-bad: #ff6b5e;
-  --step-mixed: #f6c945;
-  --step-off: #8a8a8a;
-}
 #feed .step-icon {
   position: relative;
   flex: none;
@@ -2380,6 +2464,10 @@ body #feed .message.user.editing > .branch-switch {
   position: absolute;
   inset: 3.5px;
   border-radius: 50%;
+  background: var(--dot);
+}
+#feed .step:not([data-status='running']) > .step-line > .step-icon::after {
+  inset: 4px;
   background: var(--dot);
 }
 /* v1.2.4: green when every step worked; the word gives way before the counts do in a narrow window */
@@ -2421,18 +2509,19 @@ body #feed .message.user.editing > .branch-switch {
   color: var(--step-bad);
 }
 #feed .step[data-status='failed'] > .step-line > .step-preview {
-  color: var(--sb-text, #efefef);
+  color: var(--ws-text, var(--sb-text, #ececec));
 }
 /* a finished row says so with its dot alone; the word is for what needs a word */
 #feed .step[data-status='done'] > .step-line > .step-state {
   display: none;
 }
-/* the opened list: a rail on the left, and no taller than a third of the chat */
+/* the opened list: a thin rail on the left aligned under the header dot */
 #feed .steps-body {
-  max-height: 300px;
-  margin: 0 6px 6px 16px;
-  padding: 0 4px 0 10px;
-  overflow: auto;
+  max-height: none;
+  margin: 4px 0 4px 9px;
+  padding: 2px 0 2px 14px;
+  min-width: 0;
+  overflow: hidden auto;
   border-left: 1px solid var(--step-rail);
   scrollbar-width: thin;
 }
@@ -2442,45 +2531,199 @@ body #feed .message.user.editing > .branch-switch {
 #feed .step-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  padding: 5px 6px;
-  border-radius: var(--r-md);
+  padding: 5px 8px 5px 6px;
+  margin: 1px 0;
+  border-radius: var(--r-sm);
+  transition: background-color 0.12s ease;
 }
-/* a line that does not open keeps its whole text: two lines, never a cut-off name */
-#feed .step.plain .step-preview {
+/* a plain text line that does not open keeps its whole text: two lines, never a cut-off name */
+#feed .step.plain .step-preview:not(.has-code) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
 }
+#feed .step.plain .step-preview:not(.has-code) .step-preview-text {
+  white-space: normal;
+}
 #feed .step-detail {
   max-height: 240px;
-  margin: 2px 0 8px 28px;
-  padding: 9px 11px;
+  margin: 5px 0 10px 22px;
+  padding: 10px 12px;
   overflow: auto;
-  border: 1px solid var(--sb-line, var(--cream-08));
+  border: 1px solid var(--step-term-border);
   border-radius: var(--r-md);
-  background: rgba(0, 0, 0, 0.28);
-  color: var(--sb-text, #efefef);
-  font: 11px/1.6 'Cascadia Mono', Consolas, monospace;
+  background: var(--step-term-bg);
+  color: var(--ws-body, var(--sb-text, #dcdde0));
+  font: 11.5px/1.6 var(--pn-code, 'Cascadia Mono', Consolas, monospace);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;
   scrollbar-width: thin;
 }
-#feed .steps-body > .progress-message {
-  margin: 4px 0 4px 6px;
+/* v1.2.5: command execution terminal card (cwd $ command, copy button, divider, scrollable output) */
+#feed .step-detail.step-terminal {
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  white-space: normal;
+  container-type: inline-size;
+}
+#feed .step-term-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  font-family: var(--pn-code, 'Cascadia Mono', Consolas, monospace);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+#feed .step-term-cmd {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: baseline;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#feed .step-term-prefix {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(240px, 39cqi);
+  color: var(--ws-muted, var(--sb-muted, #8c8f96));
+  white-space: nowrap;
+}
+#feed .step-term-cwd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#feed .step-term-cwd[hidden] {
+  display: none;
+}
+#feed .step-term-prompt {
+  flex: none;
+  color: var(--ws-muted, var(--sb-muted, #8c8f96));
+  user-select: none;
+}
+#feed .step-term-code {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ws-text, var(--sb-text, #ececec));
+  font-family: inherit;
+  font-size: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#feed .step-term-copy {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  min-height: 0;
+  margin: -3px -2px 0 0;
   padding: 0;
   border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ws-muted, var(--sb-muted, #8c8f96));
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+#feed .step-term-copy svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#feed .step-term-copy:hover,
+#feed .step-term-copy:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ws-text, var(--sb-text, #ececec));
+}
+#feed .step-term-copy.copied {
+  color: var(--step-ok);
+}
+#feed .step-term-out {
+  margin: 0;
+  padding: 10px 14px 12px;
+  max-height: 240px;
+  overflow: auto;
+  border: 0;
+  border-top: 1px solid var(--step-term-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ws-body, var(--sb-muted, #b8bac0));
+  font: 11.5px/1.55 var(--pn-code, 'Cascadia Mono', Consolas, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+  scrollbar-width: thin;
+}
+#feed .step-term-out[hidden] {
+  display: none;
+}
+@container (max-width: 340px) {
+  #feed .step-term-cmd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #feed .step-term-prefix {
+    max-width: 100%;
+  }
+  #feed .step-term-head {
+    padding: 8px 8px 8px 10px;
+    font-size: 11px;
+  }
+  #feed .step-term-out {
+    padding: 8px 10px 10px;
+    font-size: 11px;
+  }
+}
+#feed .step-term-code .tok-str { color: #eac285; }
+#feed .step-term-code .tok-com { color: #99aaa5; }
+#feed .steps-body > .progress-message > .answer-tools {
+  position: absolute;
+  inset: 0 0 auto auto;
+  margin: 0;
+  gap: 4px;
+  opacity: .72;
+}
+#feed .steps-body > .progress-message > .answer-tools:hover { opacity: 1; }
+#feed .steps-body > .progress-message {
+  box-sizing: border-box;
+  position: relative;
+  width: auto;
+  min-height: 28px;
+  max-width: none;
+  margin: 10px 0 8px 6px;
+  padding: 2px 68px 0 0;
+  border: 0;
   background: none;
-  color: var(--sb-muted, #9d9d9d);
+  color: var(--ws-text, var(--sb-text, #ececec));
   font-size: var(--fs-i3);
 }
 #feed .steps-body > .message.review-notice {
-  margin: 4px 0 4px 6px;
+  margin: 4px 0 6px 6px;
   padding: 5px 10px;
   border: 1px solid var(--sb-line, var(--cream-08));
   border-radius: var(--r-md);
@@ -2495,11 +2738,11 @@ body #feed .message.user.editing > .branch-switch {
 #feed .steps.single > .steps-body {
   max-height: none;
   margin: 0;
-  padding: 3px 4px;
+  padding: 0;
   border-left: 0;
 }
 #feed .steps.single .step-detail {
-  margin-right: 6px;
+  margin-right: 0;
 }
 /* opening and closing: the content's height eases, where the engine supports it */
 #feed .steps::details-content,
@@ -2518,7 +2761,9 @@ body #feed .message.user.editing > .branch-switch {
   #feed .steps::details-content,
   #feed .step::details-content,
   #feed .steps-chevron,
-  #feed .step-chevron {
+  #feed .step-chevron,
+  #feed .steps-head,
+  #feed .step-line {
     transition: none;
   }
   #feed [data-status='running'] > .steps-head > .step-icon,
@@ -3168,18 +3413,49 @@ body:not(.workspace) #subagents-panel,
   }
 }
 
-/* Images returned by tools, in main chat and task transcripts. */
+/* Images returned by tools and imageView steps, in main chat and task transcripts. */
 .step-gallery:not(:empty) {
-  display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; padding-inline:4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+  padding-inline: 4px;
+}
+#feed .steps-body .step-gallery:not(:empty) {
+  margin: 4px 0 10px 22px;
+  padding-inline: 0;
 }
 .step-gallery button {
-  display:grid; place-items:center; width:128px; max-width:100%; height:84px; padding:3px;
-  border-radius:var(--r-md); border:1px solid var(--cream-12); background:var(--cream-04);
-  cursor:zoom-in; overflow:hidden; color:inherit; font-size:var(--fs-i3);
+  display: grid;
+  place-items: center;
+  width: 128px;
+  max-width: 100%;
+  height: 84px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.22);
+  cursor: zoom-in;
+  overflow: hidden;
+  color: var(--ws-muted, var(--sb-muted, #9698a0));
+  font-size: var(--fs-i2);
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
-.step-gallery button:is(:hover,:focus-visible) {border-color:currentColor}
-.step-gallery button:disabled {opacity:.65;cursor:default}
-.step-gallery img {width:100%;height:76px;object-fit:contain;border-radius:var(--r-sm)}
+.step-gallery button:is(:hover, :focus-visible) {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+}
+.step-gallery button:disabled,
+.step-gallery button.is-missing {
+  opacity: 0.65;
+  cursor: default;
+}
+.step-gallery img {
+  width: 100%;
+  height: 76px;
+  object-fit: contain;
+  border-radius: var(--r-sm);
+}
 
 /* Shared question card contrast, including disabled and hover states. */
 body #feed .ai-questions .ai-q-foot button.primary.ai-q-next,

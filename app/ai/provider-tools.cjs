@@ -493,7 +493,7 @@ function claudeItems(event) {
       const name = String(part.name || '');
       let item;
       if (name === 'Bash' || name === 'PowerShell')
-        item = { type: 'commandExecution', command: String(input.command || '').slice(0, 500) };
+        item = { type: 'commandExecution', command: String(input.command || '').slice(0, 64000) };
       else if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(name))
         item = {
           type: 'fileChange',
@@ -670,7 +670,7 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
       type: 'commandExecution',
       command: String(
         params.CommandLine || params.command || params.Command || params.Input || toolName,
-      ).slice(0, 500),
+      ).slice(0, 64000),
       cwd: String(params.Cwd || params.cwd || cwd || ''),
     };
     if (info.output) item.aggregatedOutput = String(info.output).slice(0, 8000);
@@ -719,12 +719,12 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
       command: require('./extensions/tool-hub.cjs').activityLabel(bare, params),
     };
   } else if (
-    /^(view_file|read_file|view_file_outline|view_code_item|list_dir|list_directory|grep_search|code_search|find_by_name|find|glob|grep)$/i.test(
+    /^(view_image|view_file|read_file|view_file_outline|view_code_item|list_dir|list_directory|grep_search|code_search|find_by_name|find|glob|grep)$/i.test(
       toolName,
     )
   ) {
     const target = String(
-      params.AbsolutePath || params.file_path || params.path ||
+      params.AbsolutePath || params.file_path || params.path || params.image_path ||
         params.Path ||
         params.DirectoryPath ||
         [params.SearchPath || params.SearchDirectory, params.Query || params.Pattern]
@@ -732,7 +732,7 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
           .join(' · ') ||
         toolName,
     ).slice(0, 300);
-    if (/^(view_file|read_file)$/i.test(toolName) && IMAGE_FILE_RE.test(target))
+    if (/^(view_image|view_file|read_file)$/i.test(toolName) && IMAGE_FILE_RE.test(target))
       item = { type: 'imageView', path: target };
     else item = { type: 'mcpToolCall', tool: 'read_file', command: target };
   } else {

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.4-stable" aria-label="v1.2.4 Stable" title="v1.2.4 Stable"><img alt="v1.2.4 Stable" src="https://img.shields.io/badge/version-v1.2.4%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.5-stable" aria-label="v1.2.5 Stable" title="v1.2.5 Stable"><img alt="v1.2.5 Stable" src="https://img.shields.io/badge/version-v1.2.5%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -15,10 +15,7 @@
 
 <p align="center">
   <a href="#download"><strong>Download for Windows</strong></a> ·
-  <a href="#ai-workspace">AI workspace</a> ·
-  <a href="#file-tools">File tools</a> ·
-  <a href="#desktop-controls">Desktop controls</a> ·
-  <a href="#more-tools">More tools</a> ·
+  <a href="#features">Features</a> ·
   <a href="#modules">Modules</a> ·
   <a href="docs/USER-GUIDE.md">User guide</a>
 </p>
@@ -31,8 +28,8 @@
 
 | Windows x64 | Package | Checksum |
 | --- | --- | --- |
-| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-setup-1.2.4.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-setup-1.2.4.zip.sha256) |
-| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-update-1.2.4.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.4-stable/charles-update-1.2.4.zip.sha256) |
+| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-setup-1.2.5.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-setup-1.2.5.zip.sha256) |
+| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-update-1.2.5.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.5-stable/charles-update-1.2.5.zip.sha256) |
 
 For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is unsigned. The archive includes the executable’s own checksum.
 
@@ -40,227 +37,94 @@ Already using v0.8.2 or later? Choose **Settings → General → Updates**. Char
 
 [Installation in six languages](docs/INSTALL.md) · [All releases](https://github.com/ardadgnyt/ProjectCharles/releases) · [Changelog](CHANGELOG.md)
 
-## Dynamic island
+## Features
 
-Move the pointer to the top edge to bring Charles into view. Drop a document on **Files**, speak into **Voice chat**, or type a quick question. Slime changes expression as your assistant works, waits for input or finishes.
+Select a feature for instructions and screenshots.
 
-When you move away, the island folds into a thin strip. Keep the strip visible, show it only on the desktop or hide it completely. [Explore the island](docs/USER-GUIDE.md#the-island)
+### Island and desktop
 
-## AI workspace
+- **[Dynamic island](docs/FEATURES.md#feature-island)** — Reach chat, music, files and tools from the top of the screen.
+- **[Slime](docs/FEATURES.md#feature-slime)** — Watch your companion read, code, search and react to the mouse.
+- **[Read a window](docs/FEATURES.md#feature-drop)** — Drop Slime over a document, browser or email to ask about its contents.
+- **[Panel home](docs/FEATURES.md#feature-home)** — Arrange 16 cards around a single message box.
+- **[Favorite shortcuts](docs/FEATURES.md#feature-pins)** — Launch Windows shortcuts from Tools → Added.
+- **[Global shortcuts](docs/FEATURES.md#feature-keys)** — Open Charles or start dictation from another app.
+- **[Preferences](docs/FEATURES.md#feature-settings)** — Choose one of six interface languages, sounds and startup behavior.
 
-### Your day on one page
+### AI and projects
 
-Open the full panel and the home page puts your music, calendar, reminders, email, smart home and AI usage around one message box. Choose from 16 cards and drag them into the order you want. [Explore the panel](docs/USER-GUIDE.md#the-app-window)
+- **[AI connections and usage](docs/FEATURES.md#feature-models)** — Switch between Codex, Claude, Antigravity, Cursor, Abacus AI, EVREN and GitHub Copilot.
+- **[Local models](docs/FEATURES.md#feature-local)** — Download a model and run it on your PC with llama.cpp.
+- **[Chats, branches and history](docs/FEATURES.md#feature-chats)** — Ask a side question, fork an answer or link an earlier chat with @.
+- **[Projects and access](docs/FEATURES.md#feature-projects)** — Group chats, instructions and working folders for a project.
+- **[Operation steps](docs/FEATURES.md#feature-steps)** — Expand commands, copy the code and see which image the model inspected.
+- **[Image inspection](docs/FEATURES.md#feature-inspection)** — See the image under its inspection step as soon as Charles receives it.
+- **[Interactive previews](docs/FEATURES.md#feature-interactive)** — Try sliders, charts and small designs beside the terminal.
+- **[Cross-provider subagents](docs/FEATURES.md#feature-agents)** — Give up to six tasks to different models and follow their progress.
+- **[Git worktrees](docs/FEATURES.md#feature-worktrees)** — Separate concurrent edits in Git projects.
+- **[Agent messages and images](docs/FEATURES.md#feature-sharing)** — Pass a screenshot or finding to the lead or another task.
+- **[Second opinions](docs/FEATURES.md#feature-review)** — Request an independent read-only check.
+- **[Model handover](docs/FEATURES.md#feature-handoff)** — Continue a job when the current provider runs low on quota.
+- **[AI extensions](docs/FEATURES.md#feature-extensions)** — Trace symbols, map code, shorten logs and check builds or page layouts.
+- **[CLI-Anything](docs/FEATURES.md#feature-cli)** — Find installed desktop automation tools and prepare command suggestions.
+- **[Web access and research](docs/FEATURES.md#feature-web)** — Let the selected AI search for current information.
+- **[Image and video creation](docs/FEATURES.md#feature-video)** — Ask for an illustration or render up to six scenes into an MP4.
 
-![Panel home page with Spotify, reminders, calendar, weather, email, smart home, AI usage, notes and modules](docs/images/workspace.png)
+### Files and utilities
 
-### From a quick chat to a project
+- **[Files](docs/FEATURES.md#feature-files)** — Choose conversion, nearby transfer or a temporary shelf.
+- **[File shelf](docs/FEATURES.md#feature-shelf)** — Collect files and screenshots to drag into another application.
+- **[Local conversion](docs/FEATURES.md#feature-convert)** — Convert documents, scans, images, audio and video.
+- **[Nearby sharing](docs/FEATURES.md#feature-nearby)** — Transfer files with Quick Share or LocalSend.
+- **[Download Manager](docs/FEATURES.md#feature-downloads)** — Save a file, select video quality or set a clip range.
+- **[Clipboard](docs/FEATURES.md#feature-clipboard)** — Reuse copied text, images and files.
+- **[Scientific calculator](docs/FEATURES.md#feature-calculator)** — Evaluate formulas and reuse earlier calculations.
+- **[Color picker](docs/FEATURES.md#feature-colors)** — Sample any screen color as HEX, RGB or HSL.
+- **[Focus timer and stopwatch](docs/FEATURES.md#feature-timer)** — Alternate focused work with breaks or time a task.
+- **[System monitor](docs/FEATURES.md#feature-monitor)** — Track CPU, GPU and memory use.
+- **[Weekly summary](docs/FEATURES.md#feature-usage)** — Review screen time, frequent apps and AI activity.
 
-Use the panel to keep related chats, files and project instructions together. Ask a side question about one answer, branch the conversation to try another approach or link an earlier chat with **@**.
+### Voice and connected services
 
-![Weather lab project with a sensor dashboard conversation and three active subagent cards](docs/images/project-agents.png)
+- **[Voice assistant](docs/FEATURES.md#feature-voice)** — Use Hey Charles for media, local commands, reminders and AI questions.
+- **[Dictation](docs/FEATURES.md#feature-dictation)** — Speak into the composer or type by voice in another app.
+- **[Spotify and volume](docs/FEATURES.md#feature-spotify)** — Control playback, follow synced lyrics and adjust system volume.
+- **[Weather](docs/FEATURES.md#feature-weather)** — See the hourly forecast and the next few days.
+- **[Calendar](docs/FEATURES.md#feature-calendar)** — View the month and today’s appointments.
+- **[Reminders](docs/FEATURES.md#feature-reminders)** — Add a task from the island and check it off when done.
+- **[Google services](docs/FEATURES.md#feature-google)** — Read Gmail, search Drive and manage calendar connections.
+- **[Email](docs/FEATURES.md#feature-mail)** — Read important email and ask about it in chat.
+- **[Notifications and WhatsApp](docs/FEATURES.md#feature-alerts)** — Preview messages and reply from a notification card.
+- **[Home Assistant](docs/FEATURES.md#feature-smart)** — Check sensors and control lights, plugs, curtains or climate.
 
-### Cross-provider subagents
+## Modules
 
-Assign a firmware review to Claude, a layout check to Antigravity and test cases to GitHub Copilot. Up to six tasks per run all start at the same time, on any connection, or pass results from one stage to the next in the right-side subagents panel. Codex, Claude, Antigravity, Cursor (Chat mode), EVREN and GitHub Copilot can delegate tasks. Abacus AI can join as a delegated subagent. [How delegation works](docs/USER-GUIDE.md#chatting)
+Choose a [module ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules) in **Settings → Modules → Load module**. Review the requested permissions before installing. [Build a module](docs/MODULES.md).
 
-| Access | What a subagent can do |
-| --- | --- |
-| **Ask for approval** *(or **Approve for me** in Chat mode)* | Read-only within open project or named folders (no file tools in a plain chat without folders) |
-| **Approve for me** *(Project mode)* | Read, create and edit files inside the project and authorized named folders (agents that write at the same time are told about each other's tasks) |
-| **Full access** | Read, create and edit files directly anywhere your Windows account can reach, **without shell commands** |
-| **Second-opinion reviews** *(and read-only tasks)* | Read and report within available permissions |
+| FRP Atlas | FRP | Study with Charles |
+|:---:|:---:|:---:|
+| [![Open atlas screenshot](docs/images/module-atlas.png)](docs/images/module-atlas.png) | [![Open frp screenshot](docs/images/module-frp.png)](docs/images/module-frp.png) | [![Open study screenshot](docs/images/module-study.png)](docs/images/module-study.png) |
 
-Subagents never receive shell or terminal command execution, cannot escalate permissions, cannot spawn nested subagents (depth 1) and do not run on turns carrying untrusted external content. Command execution stays with the lead agent when permitted.
+- **[FRP Atlas](docs/FEATURES.md#feature-atlas)** — Draw a fantasy map or explore the Kingdom of Voltuk.
+- **[FRP](docs/FEATURES.md#feature-frp)** — Plan campaigns and organize characters and lore.
+- **[Study with Charles](docs/FEATURES.md#feature-study)** — Review course material and track exams.
 
-### Create a video in chat
+<details>
+<summary>Panel, operation steps and interactive previews</summary>
 
-Choose **+ → Create video** with any of the seven connections. Describe the scenes and ask for a landscape or portrait clip. The selected model plans and illustrates up to six scenes. Charles renders the MP4 locally with FFmpeg and can narrate it with the built-in Turkish or English Piper voice. Play it in chat or save a copy (clips in temporary chats are discarded on exit).
+![Panel home](docs/images/workspace.png)
 
-For generative video, select **Gemini Omni · API** with Gemini in a regular, text-only chat. This separate option asks for confirmation before using the Google API key saved in **Settings → Voice Assistant**. [Google API model access](https://aistudio.google.com/docs/omni) and billing are separate from Antigravity sign-in.
+![Operation steps and interactive sensor dashboard](docs/images/artifacts.png)
 
-### Run local models on your PC
+</details>
 
-Search 18 community builds in **Settings → AI Models → Uncensored local models**. Check the memory estimate for your PC, then choose **Download**. Models run locally through llama.cpp. Some require a separate Qwen3.5 4B download for images, AI Extensions or subagents. [Models and requirements](docs/USER-GUIDE.md#models-on-this-computer)
-
-### Hand work to another AI
-
-When an allowance runs low, press **Hand over the work** on the notice. The current AI writes down your requests, the finished steps and what is left. The text lands in the message box, ready for another model.
-
-### Control desktop tools with CLI-Anything
-
-Enable **Settings → AI Extensions → CLI-Anything**. Charles discovers installed Windows [CLI-Anything](https://github.com/HKUDS/CLI-Anything) executables on `PATH` (`cli-anything-*.exe` and `cli-hub.exe`) without installing packages automatically. Agents can prepare a new harness from application source, including a JSON interface, usage guide and tests. Only the full-access lead agent can execute commands. Subagents can inspect the catalog, prepare files when permitted and return command suggestions. Connections without a tool bridge use the catalog in their instructions and available native tools.
-
-
-<table>
-<tr>
-<td width="50%" valign="top">
-<h4>Seven AI providers</h4>
-<a href="docs/images/ai-usage.png" aria-label="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values" title="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values"><img src="docs/images/ai-usage.png" width="100%" alt="Illustrative usage rings for all seven providers, including simulated Abacus AI and GitHub Copilot values"></a>
-<p>Connect your own accounts for Codex, Claude, Antigravity, Cursor, Abacus AI, EVREN and GitHub Copilot. Switch models in the message box and check available usage limits in the island.</p>
-<em>Sample percentages only. Abacus AI does not report usage limits; GitHub Copilot shows live quota only when exposed by the account’s data source.</em>
-</td>
-<td width="50%" valign="top">
-<h4>AI Extensions</h4>
-<a href="docs/images/ai-extensions.png" aria-label="AI Extensions settings showing presets, the project code map and command log options" title="AI Extensions settings showing presets, the project code map and command log options"><img src="docs/images/ai-extensions.png" width="100%" alt="AI Extensions settings showing presets, the project code map and command log options"></a>
-<p>Give a chat the tools it needs — built-in extensions start turned off with zero token overhead. Trace symbols and references, compact long logs, verify code (with command access) or inspect a page at desktop and mobile widths.</p>
-<p>Choose defaults in <strong>Settings → AI Extensions</strong> or toggle ready extensions for a single conversation. <a href="docs/USER-GUIDE.md#new-in-118">Explore the extensions</a></p>
-</td>
-</tr>
-</table>
-
-## File tools
-
-Collect a report, convert it to a PDF and send it to your phone from the same island. The file shelf and converter work without an AI account.
-
-![Files open in the island with buttons to convert a file, send it or keep it on the shelf](docs/images/files.png)
-
-<table>
-<tr>
-<td width="50%" valign="top">
-<h4>Nearby sharing</h4>
-<a href="docs/images/nearby-sharing.png" aria-label="A weather station image ready to send to a nearby phone or laptop" title="A weather station image ready to send to a nearby phone or laptop"><img src="docs/images/nearby-sharing.png" width="100%" alt="A weather station image ready to send to a nearby phone or laptop"></a>
-<p>Send files to Android with Quick Share or to Apple devices with LocalSend. Review incoming files before accepting them. <a href="docs/SHARING.md">Sharing guide</a></p>
-</td>
-<td width="50%" valign="top">
-<h4>File shelf</h4>
-<a href="docs/images/file-shelf.png" aria-label="A slide deck, a PDF and meeting notes collected on the shelf" title="A slide deck, a PDF and meeting notes collected on the shelf"><img src="docs/images/file-shelf.png" width="100%" alt="A slide deck, a PDF and meeting notes collected on the shelf"></a>
-<p>Gather files from several folders, paste a screenshot and drag the whole set into an email or another app when you’re ready.</p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<h4>File converter</h4>
-<a href="docs/images/converter.png" aria-label="Output choices for a PDF, including editable documents, images and searchable text" title="Output choices for a PDF, including editable documents, images and searchable text"><img src="docs/images/converter.png" width="100%" alt="Output choices for a PDF, including editable documents, images and searchable text"></a>
-<p>Convert documents, images, audio and video locally. Turn a scan into searchable text or export slides as images while keeping the originals. <a href="docs/USER-GUIDE.md#converting-files">Supported formats</a></p>
-</td>
-<td width="50%" valign="top">
-<h4>Download Manager</h4>
-<a href="docs/images/download-manager.png" aria-label="Download Manager with MP4, MP3, quality, clip times and an active download" title="Download Manager with MP4, MP3, quality, clip times and an active download"><img src="docs/images/download-manager.png" width="100%" alt="Download Manager with MP4, MP3, quality, clip times and an active download"></a>
-<p>Save a file from a link, extract MP3 audio or choose a video quality. Need just the first 30 seconds? Set the clip range before downloading. <a href="docs/USER-GUIDE.md#download-with-charles">Download guide</a></p>
-</td>
-</tr>
-</table>
-
-## Desktop controls
-
-### Spotify
-
-Open the Spotify card to follow synced lyrics, scrub through a track, skip songs or revisit recent tracks. The vertical slider controls **Windows master volume**, even when Spotify is closed.
-
-![Expanded Spotify card with album artwork, playback controls, timed lyrics and the Windows volume slider](docs/images/spotify.png)
-
-### Voice assistant
-
-![The island listening during a voice conversation, with a live audio meter](docs/images/voice-chat.png)
-
-Say **“Hey Charles”** to run offline Turkish and English commands (Spotify, media, volume, browser/sites, desktop apps, built-in Charles tools and reminders) or ask your chosen AI (**Claude**, **Codex** or **Antigravity**). You can also dictate locally in the message box or enable push-to-talk dictation in **Settings → Shortcuts** to type into any app. Local CPU Whisper with Silero VAD keeps microphone audio on your PC, and confirmations follow your Access mode (hands-free under **Full access**). Choose **Built-in Piper TTS** (bundled offline Turkish and English neural voices), **Microsoft William Multilingual** (official Azure AI Speech for both Turkish and English; **Get the key with Charles** guides you through the free key), or **Google TTS** (**Fenrir** default) in **Settings → Voice Assistant** — if cloud quota runs out or you’re offline, Charles automatically falls back to **Built-in Piper TTS**, and private content can be read locally only. [Voice setup](docs/USER-GUIDE.md#voice)
-
-<table>
-<tr>
-<td width="50%" valign="top">
-<h4>Email and WhatsApp</h4>
-<a href="docs/images/notifications.png" aria-label="A WhatsApp message and a Gmail schedule change below the island" title="A WhatsApp message and a Gmail schedule change below the island"><img src="docs/images/notifications.png" width="100%" alt="A WhatsApp message and a Gmail schedule change below the island"></a>
-<p>Preview messages as you work. Reply to a WhatsApp message from its card or ask Charles to explain an important email. <a href="docs/PLUGINS-SETUP.md#notifications">Choose notifications</a></p>
-</td>
-<td width="50%" valign="top">
-<h4>Smart home</h4>
-<a href="docs/images/tool-home-assistant.png" aria-label="Home Assistant controls for lights, plugs, curtains, climate and a temperature sensor" title="Home Assistant controls for lights, plugs, curtains, climate and a temperature sensor"><img src="docs/images/tool-home-assistant.png" width="100%" alt="Home Assistant controls for lights, plugs, curtains, climate and a temperature sensor"></a>
-<p>Connect Home Assistant to switch on a desk lamp, close the curtains or check the room temperature from the island. <a href="docs/PLUGINS-SETUP.md#home-assistant">Connect your home</a></p>
-</td>
-</tr>
-</table>
-
-## More tools
-
-Open **Tools** in the island for the small jobs that usually need a separate app. Your modules are there too.
-
-![Tools menu with clipboard, downloads, calculator, color picker, timer, reminders, calendar, emails, usage summary, smart home, system monitor and modules](docs/images/tools.png)
-
-<table>
-<tr>
-<td width="50%" valign="top">
-<h4>Clipboard</h4>
-<a href="docs/images/tool-clipboard.png" aria-label="Clipboard history with an image, text and copied files" title="Clipboard history with an image, text and copied files"><img src="docs/images/tool-clipboard.png" width="100%" alt="Clipboard history with an image, text and copied files"></a>
-<p>Find the text, image or files you copied earlier. Pin what you want to keep at hand. The list is cleared when you quit Charles. <a href="docs/USER-GUIDE.md#clipboard">Clipboard guide</a></p>
-</td>
-<td width="50%" valign="top">
-<h4>Scientific calculator</h4>
-<a href="docs/images/calculator.png" aria-label="Scientific calculator with variables, roots and earlier results" title="Scientific calculator with variables, roots and earlier results"><img src="docs/images/calculator.png" width="100%" alt="Scientific calculator with variables, roots and earlier results"></a>
-<p>Type a formula, store a variable and click an earlier calculation to edit it. The calculator opens in its own window. <a href="docs/USER-GUIDE.md#new-in-117">Example formulas</a></p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<h4>Color picker</h4>
-<a href="docs/images/tool-colors.png" aria-label="Color picker with shades, recent colors and HEX, RGB and HSL values" title="Color picker with shades, recent colors and HEX, RGB and HSL values"><img src="docs/images/tool-colors.png" width="100%" alt="Color picker with shades, recent colors and HEX, RGB and HSL values"></a>
-<p>Pick a color from anywhere on your screen and copy it as HEX, RGB or HSL.</p>
-</td>
-<td width="50%" valign="top">
-<h4>Timer</h4>
-<a href="docs/images/tool-timer.png" aria-label="Focus timer set to 50 minutes with a 10 minute break" title="Focus timer set to 50 minutes with a 10 minute break"><img src="docs/images/tool-timer.png" width="100%" alt="Focus timer set to 50 minutes with a 10 minute break"></a>
-<p>Plan focus sessions with breaks and mute notifications while you work. Countdown and stopwatch are one tab away.</p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<h4>Calendar</h4>
-<a href="docs/images/tool-calendar.png" aria-label="Month calendar with a meeting and a reminder for today" title="Month calendar with a meeting and a reminder for today"><img src="docs/images/tool-calendar.png" width="100%" alt="Month calendar with a meeting and a reminder for today"></a>
-<p>See the month and today’s events next to your reminders.</p>
-</td>
-<td width="50%" valign="top">
-<h4>Reminders</h4>
-<a href="docs/images/tool-reminders.png" aria-label="Four upcoming reminders with their dates and times" title="Four upcoming reminders with their dates and times"><img src="docs/images/tool-reminders.png" width="100%" alt="Four upcoming reminders with their dates and times"></a>
-<p>Add a reminder from the island and tick it off when it’s done.</p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<h4>Emails</h4>
-<a href="docs/images/tool-mail.png" aria-label="Two important emails with a short reason for each" title="Two important emails with a short reason for each"><img src="docs/images/tool-mail.png" width="100%" alt="Two important emails with a short reason for each"></a>
-<p>Read why an email matters before you open it. Select one and Charles explains it in a chat.</p>
-</td>
-<td width="50%" valign="top">
-<h4>Weather</h4>
-<a href="docs/images/weather.png" aria-label="Current weather, hourly forecast and six-day forecast" title="Current weather, hourly forecast and six-day forecast"><img src="docs/images/weather.png" width="100%" alt="Current weather, hourly forecast and six-day forecast"></a>
-<p>Check the next few hours and the days ahead for your city.</p>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<h4>System monitor</h4>
-<a href="docs/images/system-monitor.png" aria-label="CPU, GPU and memory charts with current, average and peak values" title="CPU, GPU and memory charts with current, average and peak values"><img src="docs/images/system-monitor.png" width="100%" alt="CPU, GPU and memory charts with current, average and peak values"></a>
-<p>Follow CPU, GPU and memory use for the last minute, five minutes or hour. <a href="docs/USER-GUIDE.md#system-monitor">Monitor guide</a></p>
-</td>
-<td width="50%" valign="top">
-<h4>Usage summary</h4>
-<a href="docs/images/tool-usage.png" aria-label="Weekly summary of computer time and AI requests" title="Weekly summary of computer time and AI requests"><img src="docs/images/tool-usage.png" width="100%" alt="Weekly summary of computer time and AI requests"></a>
-<p>Look back on your week with time at the computer, AI requests and your most used apps.</p>
-</td>
-</tr>
-</table>
-
-<sub>Tour screenshots use sample accounts, conversations, media and device data. Agent activity is simulated. The Download Manager, Clipboard and Weather previews include English labels or units that still appear in Turkish format.</sub>
+<sub>Tour screenshots use sample data and simulated agent activity. See the [illustrated guide](docs/FEATURES.md) for individual tools.</sub>
 
 ## Privacy and resources
 
 Charles stores chats, settings and Windows-encrypted (DPAPI) account keys in `%APPDATA%\Charles`. AI tasks go to the providers you use, including those you involve as subagents, and turns carrying external content (such as emails or dropped window text) run without file tools or web search. With synced lyrics enabled, opening the player sends the track title and artist to [LRCLIB](https://lrclib.net/docs). You can disable this in **Settings → General → Island Settings**.
 
 [User guide](docs/USER-GUIDE.md) · [Service connections](docs/PLUGINS-SETUP.md) · [Data and reset](docs/USER-GUIDE.md#data-updates-and-reset) · [Troubleshooting](docs/USER-GUIDE.md#troubleshooting)
-
-## Modules
-
-Download a ZIP from the [module releases](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules), then open **Settings → Modules → Load module** and select it. Modules run in sandboxed windows without direct Node.js, network or ungranted filesystem access, and show their requested permissions before installation.
-
-| Module | What you can do |
-| --- | --- |
-| **FRP Atlas** | Draw an offline fantasy map, generate a world or edit the sample Kingdom of Voltuk. |
-| **FRP** | Build worlds, organize lore and run campaigns with Charles. |
-| **Study with Charles** | Review course material and keep track of exams and reminders. |
-
-![Study with Charles and FRP module windows](docs/images/modules.png)
-
-[Build your own module](docs/MODULES.md) · [Module releases](https://github.com/ardadgnyt/ProjectCharles/releases/tag/Modules)
 
 <details>
 <summary><strong>Developer resources and source setup</strong></summary>

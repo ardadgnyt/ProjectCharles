@@ -1757,7 +1757,8 @@ class Providers {
       Boolean(args.subagentCtx) &&
       !isAbacus &&
       !isSubagent;
-    const aiExt = noLocalTools ? null : isSubagent && args.cliAnythingChild === true && !args.untrusted && !task
+    const aiExt = noLocalTools ? null : isSubagent && args.childTools && !args.untrusted && !task ? args.childTools
+      : isSubagent && args.cliAnythingChild === true && !args.untrusted && !task
       ? require('./extensions/cli-anything.cjs').childTools()
       : args.background !== true && !args.untrusted && !task && !isSubagent && args.aiExt && typeof args.aiExt === 'object'
         ? args.aiExt
@@ -2013,7 +2014,12 @@ class Providers {
       );
     }
     agent.busy = true;
-    const emit = (method, params) => agent.publish('agent', { method, params });
+    agent.stagedImages = staged?.dir || null;
+    const emit = (method, params) => {
+      if (params?.item?.type === 'commandExecution' && !params.item.cwd)
+        params = { ...params, item: { ...params.item, cwd: plan.cwd } };
+      agent.publish('agent', { method, params });
+    };
     emit('turn/started', { turn: { id } });
     // v0.9.25: pictures this answer creates go out as GPT's imageGeneration items, so the chat shows
     // the same "Görsel oluşturuluyor" card and then the same image card.

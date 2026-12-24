@@ -17,6 +17,9 @@
 // Here an item that has nothing to show is not drawn, one that has no detail is a plain status line
 // (it does not open), a closing event only adds to what is known, and each turn has its own list.
 
+import { highlightInto } from './highlight';
+import { STEP_CHECK_SVG, STEP_CHEVRON_SVG, STEP_COPY_SVG, STEP_ICONS, stepIconKey } from './step-icons';
+
 export type StepStatus = 'running' | 'done' | 'failed' | 'cancelled';
 /**
  * v1.0.1: what a whole list came to (its header). 'warning': some of its steps worked and some did not
@@ -38,6 +41,26 @@ export type StepView = {
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const oneLine = (v: string, max = 240) => v.replace(/\s+/g, ' ').trim().slice(0, max);
+const cmdPreview = (v: string, max = 240) => {
+  // Keep long chains of Git queries readable. Expansion and Copy always use the original command.
+  const parts = v.trim().split(/(?:;|&&|\r?\n)\s*(?=git\s)/i);
+  if (parts.length > 1 && parts.every(s => /^git\s+(?:log|ls-remote|status|diff|show)\b/i.test(s))) {
+    const heads = parts.map(s => s.split(/\s+/).slice(0,3).join(' '));
+    const verbs = new Set<string>();
+    return heads.filter(head => {
+      const verb = head.split(' ')[1];
+      if (verbs.has(verb)) return false;
+      verbs.add(verb);
+      return true;
+    }).join(' · ').slice(0,max);
+  }
+  return v
+    .split(/\r?\n/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, max);
+};
 const LIMIT = 100000;
 
 /** Items that are the conversation itself or the connection's own plumbing: never a step. */
@@ -75,7 +98,10 @@ export function mergeItem(before: any, item: any): any {
     if (Array.isArray(v) && !v.length && Array.isArray(before[k]) && before[k].length) continue;
     next[k] = v;
   }
-  const bare = !['command', 'tool', 'query', 'changes', 'summary', 'steps', 'text', 'result', 'review', 'prompt', 'path'].some((k) => item?.[k] !== undefined && item[k] !== null && item[k] !== '');
+  const bare =
+    !['command', 'tool', 'query', 'changes', 'summary', 'steps', 'text', 'result', 'review', 'prompt', 'path'].some(
+      (k) => item?.[k] !== undefined && item[k] !== null && item[k] !== '',
+    ) && !(Array.isArray(item?.stepImages) && item.stepImages.length);
   next.type = bare && before.type ? before.type : item?.type || before.type;
   return next;
 }
@@ -134,11 +160,12 @@ export function describe(item: any, completed = false): StepView | null {
   } else if (type === 'commandExecution') {
     const command = text(item.command);
     const output = text(item.aggregatedOutput);
-    preview = oneLine(command);
-    const more = output.trim() || command.includes('\n') || command.trim().length > preview.length;
+    const cwd = text(item.cwd).trim();
+    preview = cmdPreview(command);
+    const more = command.trim() || output.trim() || cwd;
     const code = typeof item.exitCode === 'number' && item.exitCode !== 0 ? 'Çıkış kodu: ' + item.exitCode : '';
     if (more || error || (code && status === 'failed'))
-      detail = [command, text(item.cwd) && 'Klasör: ' + item.cwd, output, code, error].filter(Boolean).join('\n\n');
+      detail = [command, cwd && 'Klasör: ' + cwd, output, code, error].filter(Boolean).join('\n\n');
   } else if (type === 'fileChange') {
     const changes = Array.isArray(item.changes) ? item.changes : [];
     const paths = changes.map((c: any) => text(c?.path)).filter(Boolean);
@@ -247,7 +274,22 @@ export function listStateText(status: ListStatus, turn: TurnEnd | null) {
   return status === 'done' && turn ? 'Tamamlandı' : '';
 }
 
-type Row = { gallery?: HTMLElement; item: any; view: StepView; el: HTMLElement; pre: HTMLElement | null; completed: boolean; group: Group };
+type Term = {
+  cwd: HTMLElement;
+  code: HTMLElement;
+  out: HTMLElement;
+  command: string;
+};
+type Row = {
+  gallery?: HTMLElement;
+  item: any;
+  view: StepView;
+  el: HTMLElement;
+  pre: HTMLElement | null;
+  term: Term | null;
+  completed: boolean;
+  group: Group;
+};
 type Group = {
   el: HTMLDetailsElement;
   body: HTMLElement;
@@ -275,12 +317,113 @@ const setText = (n: HTMLElement, value: string) => {
   if (n.textContent !== value) n.textContent = value;
 };
 
+async function copyCommand(value: string) {
+  const bridge = (globalThis as any).charles;
+  if (typeof bridge?.copy === 'function') return bridge.copy(value);
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) return navigator.clipboard.writeText(value);
+}
+
+function buildTerminal(): { box: HTMLElement; pre: HTMLElement; term: Term } {
+  const box = el('div', 'step-detail step-terminal');
+  const head = el('div', 'step-term-head');
+  const cmd = el('div', 'step-term-cmd');
+  cmd.setAttribute('translate', 'no');
+  const prefix = el('span', 'step-term-prefix');
+  const cwd = el('span', 'step-term-cwd');
+  cwd.hidden = true;
+  const dollar = el('span', 'step-term-prompt', '$');
+  dollar.setAttribute('aria-hidden', 'true');
+  prefix.append(cwd, dollar);
+  const code = el('code', 'step-term-code');
+  cmd.append(prefix, code);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'step-term-copy';
+  copy.setAttribute('aria-label', 'Kopyala');
+  copy.dataset.tip = 'Kopyala';
+  copy.innerHTML = STEP_COPY_SVG;
+  const out = document.createElement('pre');
+  out.className = 'step-term-out';
+  out.tabIndex = 0;
+  out.hidden = true;
+  const term: Term = { cwd, code, out, command: '' };
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  copy.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!term.command) return;
+    void Promise.resolve(copyCommand(term.command))
+      .then(() => {
+        copy.classList.toggle('copied', true);
+        copy.innerHTML = STEP_CHECK_SVG;
+        copy.dataset.tip = 'Kopyalandı';
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => {
+          copy.classList.toggle('copied', false);
+          copy.innerHTML = STEP_COPY_SVG;
+          copy.dataset.tip = 'Kopyala';
+        }, 1500);
+      })
+      .catch(() => {});
+  };
+  head.append(cmd, copy);
+  box.append(head, out);
+  return { box, pre: out, term };
+}
+
+function paintPreview(box: HTMLElement, v: StepView, item: any) {
+  const preview = v.preview;
+  box.hidden = !preview;
+  if (!preview) {
+    if (box.dataset.key !== '') {
+      box.dataset.key = '';
+      box.classList.toggle('has-code', false);
+      box.replaceChildren();
+    }
+    return;
+  }
+  const isFileOrImage = v.type === 'imageView' || v.type === 'fileChange' || v.label === 'Dosya okuma';
+  const isTool = v.type === 'mcpToolCall' || v.type === 'dynamicToolCall';
+  const tool = isTool ? text(item?.tool) : '';
+  const sep = ' · ';
+  let mode = 'text';
+  let chip = '';
+  let rest = '';
+  if (isFileOrImage) {
+    mode = 'code';
+    chip = preview;
+  } else if (isTool) {
+    mode = 'code';
+    if (tool && preview.startsWith(tool + sep)) {
+      chip = tool;
+      rest = preview.slice(tool.length);
+    } else if (v.label === 'Proje' && preview.includes(sep)) {
+      const idx = preview.indexOf(sep);
+      chip = preview.slice(0, idx);
+      rest = preview.slice(idx);
+    } else {
+      chip = preview;
+    }
+  }
+  const key = mode + '|' + chip + '|' + rest + '|' + preview;
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.classList.toggle('has-code', mode === 'code');
+  if (mode === 'code') {
+    const nodes: HTMLElement[] = [el('code', 'step-code', chip)];
+    if (rest) nodes.push(el('span', 'step-preview-note', rest));
+    box.replaceChildren(...nodes);
+  } else {
+    box.replaceChildren(el('span', 'step-preview-text', preview));
+  }
+}
+
 /**
  * The lists of one chat. `append` puts a new list at the end of the chat; `liveText` writes a row's
  * output so that a selection in it survives; `changed` is called after anything grew.
  */
 export function stepLists(deps: {
-  images?: (files: string[]) => HTMLElement;
+  images?: (files: string[], label: string) => HTMLElement;
   replaying?: () => boolean;
   /** is an answer being worked on now? */
   busy?: () => boolean;
@@ -305,6 +448,7 @@ export function stepLists(deps: {
     const tally = el('span', 'steps-tally');
     const chevron = el('span', 'steps-chevron');
     chevron.setAttribute('aria-hidden', 'true');
+    chevron.innerHTML = STEP_CHEVRON_SVG;
     head.append(icon, title, count, state, tally, chevron);
     const body = el('div', 'steps-body');
     box.append(head, body);
@@ -367,7 +511,9 @@ export function stepLists(deps: {
     const doing = g.rows.some((r) => r.view.type !== 'reasoning');
     setText(g.title, status === 'running' || !thinking ? 'İşlem adımları' : doing ? 'Düşünme ve işlem adımları' : 'Düşünme özeti');
     const steps = lines.filter((r) => r.type !== 'reasoning').length || n; // as listTally counts them
-    setText(g.count, n ? steps + ' adım' + (images ? ' · ' + images + ' görsel' : '') : '');
+    const previews = g.rows.reduce((sum,r) => sum + (r.view.type === 'imageView' ? 0 : r.gallery?.childElementCount || 0), 0);
+    setText(g.count, n ? steps + ' adım' + (previews ? ' · ' + previews + ' görsel' : '') : '');
+    if (images) g.count.title = images + ' görsel';
     g.count.hidden = !n;
     const word = listStateText(status, g.turn);
     setText(g.state, word);
@@ -376,17 +522,23 @@ export function stepLists(deps: {
     g.el.setAttribute('aria-busy', String(status === 'running'));
   }
 
-  function build(view: StepView): { node: HTMLElement; pre: HTMLElement | null } {
-    const line = [el('span', 'step-icon'), el('span', 'step-label'), el('span', 'step-preview'), el('span', 'step-state')];
-    line[0].setAttribute('aria-hidden', 'true');
-    line[2].setAttribute('translate', 'no');
-    if (!view.detail) {
+  function build(view: StepView, inspected = false): { node: HTMLElement; pre: HTMLElement | null; term: Term | null } {
+    const icon = el('span', 'step-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const kind = el('span', 'step-kind-icon');
+    kind.setAttribute('aria-hidden', 'true');
+    const label = el('span', 'step-label');
+    const preview = el('span', 'step-preview');
+    preview.setAttribute('translate', 'no');
+    const state = el('span', 'step-state');
+    const line = [icon, kind, label, preview, state];
+    if (!view.detail && !inspected) {
       // nothing behind it: a status line, not something that opens onto an empty box
       const node = el('div', 'step plain');
       const row = el('div', 'step-line');
       row.append(...line);
       node.append(row);
-      return { node, pre: null };
+      return { node, pre: null, term: null };
     }
     const node = document.createElement('details');
     node.className = 'step';
@@ -394,43 +546,91 @@ export function stepLists(deps: {
     head.className = 'step-line';
     const chevron = el('span', 'step-chevron');
     chevron.setAttribute('aria-hidden', 'true');
+    chevron.innerHTML = STEP_CHEVRON_SVG;
     head.append(...line, chevron);
+    if (view.type === 'commandExecution') {
+      const made = buildTerminal();
+      node.append(head, made.box);
+      return { node, pre: made.pre, term: made.term };
+    }
+    if (inspected && !view.detail) {
+      node.append(head);
+      return { node, pre: null, term: null };
+    }
     const pre = document.createElement('pre');
     pre.className = 'step-detail';
     pre.tabIndex = 0;
     node.append(head, pre);
-    return { node, pre };
+    return { node, pre, term: null };
   }
 
   function paint(r: Row) {
     const v = r.view;
-    // a row that got its first detail becomes one that opens (and the other way never happens)
-    if (!!v.detail !== !!r.pre) {
+    const inspected = v.type === 'imageView' && !!deps.images && !!r.item.stepImages?.length;
+    const wantDetail = !!v.detail;
+    const wantTerm = wantDetail && v.type === 'commandExecution';
+    // a row that got its first detail becomes one that opens (or switches into its terminal view)
+    if (wantDetail !== !!r.pre || wantTerm !== !!r.term || (inspected && !(r.el instanceof HTMLDetailsElement))) {
       const wasOpen = r.el instanceof HTMLDetailsElement && r.el.open;
-      const made = build(v);
+      const made = build(v, inspected);
       r.el.replaceWith(made.node);
       r.el = made.node;
       r.pre = made.pre;
+      r.term = made.term;
       if (wasOpen && made.node instanceof HTMLDetailsElement) made.node.open = true;
     }
     r.el.dataset.type = v.type;
     r.el.dataset.status = v.status;
     const q = (c: string) => r.el.querySelector<HTMLElement>(':scope > .step-line > .' + c)!;
+    const iconKey = stepIconKey(v.type, v.label);
+    const kindIcon = q('step-kind-icon');
+    if (kindIcon && kindIcon.dataset.icon !== iconKey) {
+      kindIcon.dataset.icon = iconKey;
+      kindIcon.innerHTML = STEP_ICONS[iconKey];
+    }
     setText(q('step-label'), v.label);
-    setText(q('step-preview'), v.preview);
+    paintPreview(q('step-preview'), v, r.item);
+    if (v.type === 'commandExecution') q('step-preview').classList.toggle('shell-code', /^[$@]|\r?\n\s*[$@]/.test(v.preview));
     setText(q('step-state'), STATE_TEXT[v.status]);
-    if (r.pre) deps.liveText(r.pre, v.detail);
+    if (r.term) {
+      const command = text(r.item.command);
+      const cwd = text(r.item.cwd).trim();
+      const output = text(r.item.aggregatedOutput);
+      const code = typeof r.item.exitCode === 'number' && r.item.exitCode !== 0 ? 'Çıkış kodu: ' + r.item.exitCode : '';
+      const err = text(r.item.error?.message) || text(r.item.error);
+      const outText = [output, code, err].filter(Boolean).join('\n\n').slice(-LIMIT);
+      if (r.term.command !== command) {
+        r.term.command = command;
+        if (typeof document.createTextNode === 'function' && command.length <= 8000) highlightInto(r.term.code, command, 'sh');
+        else setText(r.term.code, command);
+      }
+      r.term.cwd.hidden = !cwd;
+      setText(r.term.cwd, cwd);
+      if (cwd) r.term.cwd.dataset.tip = cwd;
+      else delete r.term.cwd.dataset.tip;
+      r.term.out.hidden = !outText.trim();
+      deps.liveText(r.term.out, outText);
+    } else if (r.pre) deps.liveText(r.pre, v.detail);
     const files = r.item.stepImages;
     if (deps.images && Array.isArray(files) && files.length) {
       const key = JSON.stringify(files);
-      if (r.gallery?.dataset.files === key) return;
-      r.gallery?.remove();
-      r.gallery = deps.images(files);
-      r.gallery.dataset.files = key;
-      // Stay visible even when the command's text and arguments are folded.
-      r.el.after(r.gallery);
-      if (r.gallery.childElementCount && !deps.replaying?.()) r.group.el.open = true;
+      if (r.gallery?.dataset.files !== key) {
+        r.gallery?.remove();
+        const gallery = deps.images(files, inspected ? 'Görsel incelendi' : 'Görsel önizleme');
+        gallery.dataset.files = key;
+        r.gallery = gallery;
+        // An inspection is independently collapsible. Other previews stay outside command output.
+        if (gallery.childElementCount) {
+          if (inspected && r.el instanceof HTMLDetailsElement) {
+            r.el.append(gallery);
+            r.el.open = true;
+          } else r.el.after(gallery);
+          if (!deps.replaying?.()) r.group.el.open = true;
+        }
+      }
     }
+    if (inspected && r.gallery && r.gallery.parentElement !== r.el) r.el.append(r.gallery);
+    r.el.classList.toggle('has-gallery', Boolean(r.gallery?.childElementCount));
   }
 
   /** One reported item, at its start or its end. Returns false when it is not drawn. */
@@ -459,9 +659,9 @@ export function stepLists(deps: {
     const late = !group && last?.el.isConnected ? last : null;
     const g = late || open();
     if (late && late.over && view.status === 'running') view.status = late.over;
-    const made = build(view);
+    const made = build(view, view.type === 'imageView' && !!deps.images && !!merged.stepImages?.length);
     g.body.append(made.node);
-    const r: Row = { item: merged, view, el: made.node, pre: made.pre, completed: done || !!late, group: g };
+    const r: Row = { item: merged, view, el: made.node, pre: made.pre, term: made.term, completed: done || !!late, group: g };
     g.rows.push(r);
     rows.set(key, r);
     paint(r);
