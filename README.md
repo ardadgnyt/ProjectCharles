@@ -47,7 +47,6 @@ Select a feature for instructions and screenshots.
 - **[Slime](docs/FEATURES.md#feature-slime)** — Watch your companion read, code, search and react to the mouse.
 - **[Read a window](docs/FEATURES.md#feature-drop)** — Drop Slime over a document, browser or email to ask about its contents.
 - **[Panel home](docs/FEATURES.md#feature-home)** — Arrange 16 cards around a single message box.
-- **[Favorite shortcuts](docs/FEATURES.md#feature-pins)** — Launch Windows shortcuts from Tools → Added.
 - **[Global shortcuts](docs/FEATURES.md#feature-keys)** — Open Charles or start dictation from another app.
 - **[Preferences](docs/FEATURES.md#feature-settings)** — Choose one of six interface languages, sounds and startup behavior.
 

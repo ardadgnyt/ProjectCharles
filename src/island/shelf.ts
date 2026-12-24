@@ -820,55 +820,12 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   };
   const modsRow = el('div', 'h13-mods');
   const modsHead = el('div', 'h13-sec-head', el('small', 'h13-sec-title', 'Modüller'));
-  const pinsRow = el('div', 'h13-mods h13-pins');
-  const pinsHint = el('small', 'h13-pin-hint', 'Windows kısayolu (.lnk) bırak.');
-  const pinsBlock = el('div', 'h13-added',
-    el('div', 'h13-sec-head', el('small', 'h13-sec-title', 'Eklenenler'), pinsHint), pinsRow);
-  pinsBlock.dataset.drop = 'pins';
-  let pinsVersion = 0;
-  async function paintPins() {
-    const version = ++pinsVersion;
-    const list = await api.pinsList?.() || [];
-    if (version !== pinsVersion) return;
-    pinsHint.textContent = list.length ? 'Üzerine gel ve Del ile kaldır' : 'Windows kısayolu (.lnk) bırak.';
-    pinsRow.replaceChildren(...list.map(({ id, name, icon }: {id: string; name: string; icon: string}) => {
-      const img = icon ? Object.assign(el('img', 'h13-mod-img'), {src: icon, alt: ''}) : svg('wrench');
-      const label = el('span', 'h13-mod-name', name);
-      label.translate = false;
-      const pin = button('h13-mod', name, el('span','h13-mod-icon',img), label);
-      pin.dataset.pin = id;
-      pin.setAttribute('aria-keyshortcuts','Delete');
-      pin.onclick = () => void attempt(() => api.pinsOpen(id));
-      return pin;
-    }));
-    sendHeight();
-  }
-  api.onPinsDrop?.((error?: string) => {
-    document.dispatchEvent(new Event('dragend'));
-    document.body.classList.remove('dropping');
-    if (error) return notice(error);
-    void attempt(paintPins);
-  });
-  toolsAcc.b.addEventListener('dragenter', e => {
-    if (e.dataTransfer?.types.includes('Files') && (openKind !== 'tools' || toolsSub !== 'home')) openTools('home');
-  });
-  document.addEventListener('keydown', e => {
-    if (e.key !== 'Delete' || e.repeat || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey ||
-        openKind !== 'tools' || toolsSub !== 'home' || !pinsRow.getClientRects().length ||
-        (e.target instanceof Element && e.target.closest('input,textarea,[contenteditable=true]'))) return;
-    const pin = pinsRow.querySelector<HTMLElement>('[data-pin]:hover') || pinsRow.querySelector<HTMLElement>('[data-pin]:focus-visible');
-    if (!pin) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    void attempt(async () => { await api.pinsRemove(pin.dataset.pin); await paintPins(); });
-  }, true);
   const toolsHome = el(
     'div',
     'h13-tools-home',
     el('div', 'h13-tgrid', ...TOOLS.map(([sub, name, title]) => toolTile(sub, name, title))),
     modsHead,
     modsRow,
-    pinsBlock,
   );
   toolsHome.dataset.kind = 'tools';
   async function paintModules() {
@@ -915,7 +872,6 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     if (sub === 'home') {
       openPanel('tools', toolsHome);
       void paintModules();
-      void attempt(paintPins);
       return;
     }
     const meta = TOOLS.find(([id]) => id === sub)!;

@@ -2280,9 +2280,8 @@ body #feed .message.user.editing > .branch-switch {
   min-width: 0;
   padding: 4px 8px 4px 2px;
   border-radius: var(--r-sm);
-  transition: background-color 0.12s ease;
 }
-#feed .steps-head:hover,
+/* the list's own title stays flat under the pointer; only its arrow brightens */
 #feed .step > summary:hover {
   background: var(--step-hover);
 }

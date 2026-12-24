@@ -544,6 +544,9 @@ function claudeItems(event) {
           closed.aggregatedOutput = output;
           closed.result = output.slice(0, 2000);
         }
+        // the picture a Read returned: kept only for an inspected image (providers.cjs, step-images.cjs)
+        const pictures = Array.isArray(part.content) ? part.content.filter((c) => c?.type === 'image').slice(0, 12) : [];
+        if (pictures.length) closed.pictures = pictures;
         if (part.is_error && output) closed.error = { message: output.slice(0, 400) };
         out.push({ method: 'item/completed', item: closed });
       }

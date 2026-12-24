@@ -1189,6 +1189,7 @@ class SubagentManager extends EventEmitter {
           const item = require('./step-images.cjs').capture(params.item,{
             dir:path.join(this.userData,'history-images'),
             roots:[cwd,...folders,agent.stagedImages,...attachments.filter(a=>a.type==='localImage').map(a=>a.path)],
+            anywhere:access === 'full',
             seen:new Set(task.stepImages || []),
             store:require('./sessions.cjs').storeImage,
           });

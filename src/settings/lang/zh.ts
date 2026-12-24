@@ -1,10 +1,6 @@
 // v0.7.2: chinese UI texts, keyed by the English text (src/settings/i18n*.ts). A missing
 // entry falls back to English. {n} stands for a number.
 export const chinese: Record<string, string> = {
-  "Hover and press Del to remove": "悬停并按 Delete 移除",
-  "Drop a Windows shortcut (.lnk) here.": "将 Windows 快捷方式 (.lnk) 拖到此处。",
-  "Shortcut missing or unreadable.": "快捷方式不存在或无法读取。",
-  "You can add up to 48 shortcuts.": "最多可添加 48 个快捷方式。",
   "Source": "源代码",
   "Interactive preview": "交互式预览",
   "Preview unavailable.": "预览不可用。",

@@ -1,10 +1,6 @@
 // v0.7.2: french UI texts, keyed by the English text (src/settings/i18n*.ts). A missing
 // entry falls back to English. {n} stands for a number.
 export const french: Record<string, string> = {
-  "Hover and press Del to remove": "Survolez et appuyez sur Suppr pour retirer",
-  "Drop a Windows shortcut (.lnk) here.": "Déposez un raccourci Windows (.lnk) ici.",
-  "Shortcut missing or unreadable.": "Raccourci introuvable ou illisible.",
-  "You can add up to 48 shortcuts.": "Vous pouvez ajouter jusqu’à 48 raccourcis.",
   "Source": "Source",
   "Interactive preview": "Aperçu interactif",
   "Preview unavailable.": "Aperçu indisponible.",

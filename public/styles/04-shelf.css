@@ -6854,14 +6854,3 @@ body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plu
   #shelf .sp-roll { transition: transform 320ms cubic-bezier(.2,.75,.25,1); }
   #shelf .sp-roll > div { transition: color 240ms; }
 }
-
-#shelf.shelf13 .h13-added {
-  border: 1px dashed rgba(255,255,255,.18);
-  border-radius: var(--r-md);
-  padding: 8px;
-}
-#shelf.shelf13 .h13-added.over { background: var(--cream-12); border-color: var(--v10-cream); }
-#shelf.shelf13 .h13-added .h13-sec-head { margin: 0; gap: 8px; flex-wrap: wrap; }
-#shelf.shelf13 .h13-pin-hint { margin-left: auto; color: #c3c3c3; font-size: var(--fs-i2); }
-#shelf.shelf13 .h13-pins:not(:empty) { margin-top: 8px; max-height: 128px; overflow-y: auto; }
-#shelf.shelf13 .h13-pins .h13-mod-img { object-fit: contain; }

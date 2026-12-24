@@ -45,11 +45,6 @@ import { french } from './lang/fr';
 import { spanish } from './lang/es';
 import { chinese } from './lang/zh';
 const english: Record<string, string> = {
-  'Eklenenler': 'Added',
-  'Üzerine gel ve Del ile kaldır': 'Hover and press Del to remove',
-  'Windows kısayolu (.lnk) bırak.': 'Drop a Windows shortcut (.lnk) here.',
-  'Kısayol bulunamadı veya okunamadı.': 'Shortcut missing or unreadable.',
-  'En fazla 48 kısayol ekleyebilirsin.': 'You can add up to 48 shortcuts.',
   'Kaynak kodu': 'Source',
   'Etkileşimli önizleme': 'Interactive preview',
   'Önizleme açılamadı.': 'Preview unavailable.',

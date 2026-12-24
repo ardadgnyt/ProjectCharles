@@ -9,6 +9,8 @@ const MAIL_DATA = /\n\nCharles kullanıcının bağlı [\s\S]*<\/mail_verisi>\s*
 function agentPictureRoots(agent, args) {
   agent.stagedImages = null;
   agent.pictureFolders = args.untrusted || !Array.isArray(args.folders) ? [] : args.folders.filter(p => typeof p === 'string');
+  // "Tam erişim": the agent may open a picture anywhere on this computer, so its step can show it too
+  agent.picturesAnywhere = args.access === 'full' && !args.untrusted;
 }
 function cleanUserText(text) {
   return typeof text === 'string' ? text.replace(MAIL_DATA, '') : text;
@@ -528,12 +530,18 @@ class Sessions extends EventEmitter {
           require('./step-images.cjs').capture(input, {
           store:storeImage, dir:this.imageDir, seen:seenPictures,
           roots:[r.cwd, r.agent.cwd, ...(agent.pictureFolders || []), agent.stagedImages, path.join(this.userData,'chat-workspace'),path.join(this.userData,'inbox')],
+          anywhere:agent.picturesAnywhere === true,
         });
         if (inspecting && item.id) {
           if (e.data.method === 'item/completed') inspections.delete(item.id);
           else if (item.stepImages?.length) inspections.set(item.id, item);
         }
         if (item?.type === 'toolImages' && !item.stepImages?.length) return;
+        e = {...e,data:{...e.data,params:{...e.data.params,item}}};
+      }
+      // picture bytes never travel on in an event: not in a temporary chat, not when the start had the picture
+      if (e.data?.params?.item?.pictures) {
+        const { pictures, ...item } = e.data.params.item;
         e = {...e,data:{...e.data,params:{...e.data.params,item}}};
       }
       if (!r.temporary) this.emit('telemetry', { room: r, event: e });

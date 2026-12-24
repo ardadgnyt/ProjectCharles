@@ -27,7 +27,6 @@ const shareDropCallback = (v) => {
       cb(v);
     } catch {}
 };
-let pinsDropped;
 const rackDropCallbacks = new Set();
 const rackDropCallback = (v) => {
   for (const cb of rackDropCallbacks)
@@ -79,15 +78,6 @@ window.addEventListener(
     event.preventDefault();
     event.stopImmediatePropagation();
     dropActive(false);
-    if (event.target?.closest?.('[data-drop="pins"]')) {
-      if (files.length && event.isTrusted) {
-        try {
-          const paths = files.map(f => webUtils.getPathForFile(f));
-          invoke('pins-add', paths).then(() => pinsDropped?.(), e => pinsDropped?.(e.message));
-        } catch (e) { pinsDropped?.(e.message); }
-      } else pinsDropped?.('Windows kısayolu (.lnk) bırak.');
-      return;
-    }
     // v0.9.13: the Dosyalar card only opens its Dönüştür / Gönder tiles; a drop on the card
     // itself does nothing (the file is dropped again on one of the tiles)
     if (event.target && event.target.closest && event.target.closest('[data-drop="files"]')) return;
@@ -352,11 +342,7 @@ contextBridge.exposeInMainWorld('charles', {
   attachmentName: (id) => invoke('attachment-name', id),
   // v0.9.15: the big view of a message sent just now; Dosya Rafı
   attachmentImage: (id) => invoke('attachment-image', id),
-  onPinsDrop: cb => { pinsDropped = cb; },
   artifactPreview: html => invoke('artifact-preview', html),
-  pinsList: () => invoke('pins-list'),
-  pinsRemove: id => invoke('pins-remove', id),
-  pinsOpen: id => invoke('pins-open', id),
   rackList: () => invoke('rack-list'),
   rackRemove: (id) => invoke('rack-remove', id),
   rackPaste: () => invoke('rack-paste'),

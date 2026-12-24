@@ -1208,7 +1208,6 @@ body.workspace #workspace #feed .step-line {
   text-transform: none;
   animation: none;
 }
-body.workspace #workspace #feed .steps-head:hover,
 body.workspace #workspace #feed .step > summary.step-line:hover {
   background: var(--step-hover);
 }

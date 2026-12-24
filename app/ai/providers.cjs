@@ -2704,8 +2704,12 @@ class Providers {
           if (known.type === 'commandExecution' && item.aggregatedOutput) extra.aggregatedOutput = item.aggregatedOutput;
           else if (item.result) extra.result = item.result;
           if (item.error) extra.error = item.error;
+          if (known.type === 'imageView' && item.pictures) extra.pictures = item.pictures;
           emit(method, { item: { ...known, ...extra, status: item.status } });
-        } else emit(method, { item });
+        } else {
+          delete item.pictures;
+          emit(method, { item });
+        }
       }
     };
     child.stdout.on('data', (s) => {

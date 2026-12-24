@@ -9,7 +9,7 @@ Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta**
 ## v1.2.5 Stable — December 24, 2026
 
 - Redesigned the operation timeline in both views with 16 line icons, command details, copy actions and distinct image inspections and previews.
-- Added Windows shortcut pinning under Tools and interactive HTML and SVG tabs beside Terminal.
+- Added interactive HTML and SVG tabs beside Terminal.
 - Added isolated Git worktrees for project writers, batch messaging and image transfer between the lead and delegated agents.
 - Restored connection controls and status on both Google service cards.
 - Replaced the feature tour with a linked guide and new screenshots, including three module windows.

@@ -1,10 +1,6 @@
 // v0.7.2: spanish UI texts, keyed by the English text (src/settings/i18n*.ts). A missing
 // entry falls back to English. {n} stands for a number.
 export const spanish: Record<string, string> = {
-  "Hover and press Del to remove": "Pasa el cursor y pulsa Supr para quitar",
-  "Drop a Windows shortcut (.lnk) here.": "Suelta aquí un acceso directo de Windows (.lnk).",
-  "Shortcut missing or unreadable.": "Acceso directo no encontrado o ilegible.",
-  "You can add up to 48 shortcuts.": "Puedes añadir hasta 48 accesos directos.",
   "Source": "Código fuente",
   "Interactive preview": "Vista previa interactiva",
   "Preview unavailable.": "Vista previa no disponible.",

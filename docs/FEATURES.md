@@ -34,14 +34,6 @@ Open the app window and drag cards into your preferred order. Try notes, reminde
 
 ![Panel home](images/workspace.png)
 
-<a id="feature-pins"></a>
-
-### Favorite shortcuts
-
-Drag a local **.lnk** file from Explorer onto **Added** below **Modules**. Click the icon to open it. Hover and press **Delete** to unpin. The original file stays on disk. If you move the shortcut, remove the old entry and add it again.
-
-![Favorite shortcuts](images/tools.png)
-
 <a id="feature-keys"></a>
 
 ### Global shortcuts

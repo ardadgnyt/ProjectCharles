@@ -3631,11 +3631,6 @@ else {
       });
       // v0.9.15: Dosyalar → Dosya Rafı (app/files/file-rack.cjs)
       const rack = new (require('./files/file-rack.cjs').FileRack)(path.join(app.getPath('userData'), 'file-rack'));
-      const pins = require('./system/island-pins.cjs').pins(app.getPath('userData'), { app, shell });
-      safeHandler('pins-list', pins.list);
-      safeHandler('pins-add', pins.add);
-      safeHandler('pins-open', pins.open);
-      safeHandler('pins-remove', pins.remove);
       safeHandler('rack-list', () => rack.list());
       safeHandler('rack-add', (paths) => {
         if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string' && path.isAbsolute(p))) throw Error('Geçersiz dosya listesi.');
