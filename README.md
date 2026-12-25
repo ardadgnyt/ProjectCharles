@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.0-stable" aria-label="v1.3.0 Stable" title="v1.3.0 Stable"><img alt="v1.3.0 Stable" src="https://img.shields.io/badge/version-v1.3.0%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.1-stable" aria-label="v1.3.1 Stable" title="v1.3.1 Stable"><img alt="v1.3.1 Stable" src="https://img.shields.io/badge/version-v1.3.1%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -34,10 +34,10 @@
 
 | Windows x64 | Package | Checksum |
 | --- | --- | --- |
-| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-setup-1.3.0.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-setup-1.3.0.zip.sha256) |
-| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-update-1.3.0.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-update-1.3.0.zip.sha256) |
+| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-setup-1.3.1.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-setup-1.3.1.zip.sha256) |
+| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-update-1.3.1.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-update-1.3.1.zip.sha256) |
 
-For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is currently unsigned; see [Code signing policy](#code-signing-policy) and [code signing details](docs/SIGNING.md). The archive includes the executable’s own checksum.
+For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is currently unsigned; see [Kaspersky scan results](#kaspersky-scan-results) and [code signing details](docs/SIGNING.md). The archive includes the executable’s own checksum.
 
 Already using v0.8.2 or later? Choose **Settings → General → Updates**. Charles handles the ZIP for you.
 
@@ -159,16 +159,18 @@ Charles stores chats, settings and Windows-encrypted (DPAPI) account keys in `%A
 
 [Privacy policy](docs/PRIVACY.md) · [User guide](docs/USER-GUIDE.md) · [Service connections](docs/PLUGINS-SETUP.md) · [Data and reset](docs/USER-GUIDE.md#data-updates-and-reset) · [Troubleshooting](docs/USER-GUIDE.md#troubleshooting)
 
-## Code signing policy
+## Kaspersky scan results
 
-> **Current status (v1.3.0):** SignPath Foundation open-source application is pending. Release v1.3.0 is published unsigned. Signed Windows binaries built via GitHub Actions will begin once approved.
+Release **v1.3.1 Stable** was scanned locally on 25 December 2026 with **Kaspersky 21.27.6.532** (AV bases `2026-12-25 13:46:00`, deep scan with iChecker and iSwift disabled) and returned **0 detections, 0 suspicions, and 0 errors**:
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+| File | Objects scanned | Result | SHA-256 |
+| --- | --- | --- | --- |
+| `CharlesSetup.exe` *(inside `charles-setup-1.3.1.zip`)* | 9,490 / 9,490 OK | 0 detections | `a4c637ec6960c4d2ca4098e94bb66a49ad3bc72e000cbbcb463575769405c38a` |
+| `charles-update-1.3.1.zip` | 4,127 / 4,127 OK | 0 detections | `bd3594c02f4ba26b0c1889a1bd6afe50f54e780afc07b012121a64f0648daff4` |
 
-- **Committers and reviewers:** [HzPederPan (`@ardadgnyt`)](https://github.com/ardadgnyt)
-- **Approvers:** [HzPederPan (`@ardadgnyt`)](https://github.com/ardadgnyt)
-- **Privacy policy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See [Privacy policy](docs/PRIVACY.md) for details on optional user-configured services and third-party providers.
-- **Technical signing and verification details:** [docs/SIGNING.md](docs/SIGNING.md)
+- `charles-setup-1.3.1.zip` SHA-256: `f696d48e42d11fdf36d66dcaaf2a27ffa453f28ec465f814849fc321be950bd7`
+- Full scan statistics and log excerpts: [docs/SCAN-v1.3.1.md](docs/SCAN-v1.3.1.md) · [Code signing details](docs/SIGNING.md)
+- Note: the Windows installer is unsigned, and a local antivirus scan cannot verify publisher identity or guarantee safety.
 
 <details>
 <summary><strong>Developer resources and source setup</strong></summary>

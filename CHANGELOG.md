@@ -6,6 +6,12 @@ This changelog lists new features, changes and fixes since the first desktop rel
 
 Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta** to reflect its beta status. The beta series continued through v0.x and ended with the stable v1.0 release.
 
+## v1.3.1 Stable — December 25, 2026
+
+- **Google Drive automatic sync fixes.** Fixed the Drive backup and Automatic Sync toggles snapping back off because the settings card repainted controls before reading their checked state. Added bounded max-wait debouncing (`10 min` cap), exponential retry backoff for transient network/server errors, automatic schedule resumption after Drive sign-in or password setup, pending-revision reconciliation so dropped upload responses no longer trigger false conflicts, live refresh when returning from the Services tab, visible background error reporting, and full change triggers across settings, teams, folders, shortcuts, dashboard, modules, and chat imports.
+- **MCP Tool Statistics fixes.** Fixed subagent (`list_subagent_providers`, `run_subagents`, `wait_subagents`) and gated web tool calls (`web_fetch`, `web_search`) calling the non-existent `metrics.record()` method with `'ok'` instead of `recordCall()` with `'success'`, and wrapped web calls in `try/finally` so aborts are recorded. Excluded unexecuted pre-flight denials/schema errors and user cancellations from `p50`/`p95` latency, separated user approval card wait (`avgApprovalMs`) from `queueMs` (with schema v2 migration), instrumented `charles_search_tools` and malformed/unknown calls in `tool-hub.cjs`, added live IPC updates (`mcp-metrics-changed`), replaced the permanently-zero measured-token card with result token estimates + denied/approval metrics + corrupt-file warnings and retention info (`14 days / 2,000 records`), and included MCP config/permission/metrics/secret files in `reset.cjs`.
+- **Release & security documentation.** Streamlined the release workflow and signing guide (`docs/SIGNING.md`) around optional `.pfx` / `signtool.exe` Authenticode signing, and published local Kaspersky scan results for the v1.3.1 release packages (`docs/SCAN-v1.3.1.md` and `README.md`).
+
 ## v1.3.0 Stable — December 25, 2026
 
 - **Subagents tab and teams.** A new **Subagents** tab lets you put together teams of models. Choose the **Charles** provider in the model picker to give a request to a team instead of a single model.
@@ -17,7 +23,7 @@ Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta**
 - **Subagent command execution under Full Access.** Write-capable subagents running under **Full Access** (including Git worktree copies) can now run shell/code/test commands across all providers without escalating parent permissions; read-only tasks (`write: false`), second-opinion reviews, `Ask`/`Auto` sessions, and untrusted turns remain command-free.
 - **AI extensions on their own.** Enabled AI extensions are now proactively used on their own without needing to be named in the prompt.
 - **Low-quota warnings per chat.** The low-quota warning is now shown once in each chat, with a second warning when the remaining quota reaches 3 %.
-- **Signing readiness.** The release workflow can sign `Charles.exe`, `charles-helper.exe`, and `CharlesSetup.exe` (via `SIGNED-FOOTER-V1` certificate-aware footer reading) with a PFX certificate or through SignPath once secrets are configured, generating SHA-256 checksums from the signed binaries. Local/CI builds without signing secrets skip signing safely. See [docs/SIGNING.md](docs/SIGNING.md).
+- **Signing readiness.** The release workflow can sign `Charles.exe`, `charles-helper.exe`, and `CharlesSetup.exe` (via `SIGNED-FOOTER-V1` certificate-aware footer reading) with a PFX certificate once secrets are configured, generating SHA-256 checksums from the signed binaries. Local/CI builds without signing secrets skip signing safely. See [docs/SIGNING.md](docs/SIGNING.md).
 - **Winget and Scoop manifests.** The repository now contains Winget and Scoop manifests and a script that stamps the version and the SHA-256 of the setup ZIP into them. They are not published yet. See [docs/PACKAGE-MANAGERS.md](docs/PACKAGE-MANAGERS.md).
 - **README.** The flat 8 GB disk-space estimate is replaced by the sizes of the optional parts.
 

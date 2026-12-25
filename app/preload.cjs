@@ -616,6 +616,11 @@ contextBridge.exposeInMainWorld('charles', {
     ipcRenderer.on('mcp-changed', fn);
     return () => ipcRenderer.removeListener('mcp-changed', fn);
   },
+  onMcpMetricsChanged: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('mcp-metrics-changed', fn);
+    return () => ipcRenderer.removeListener('mcp-metrics-changed', fn);
+  },
   onMcpApproval: (callback) => {
     const fn = (_e, value) => callback(value);
     ipcRenderer.on('mcp-approval', fn);

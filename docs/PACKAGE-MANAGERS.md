@@ -4,7 +4,7 @@ The repository holds manifests for the **Windows Package Manager (Winget)** in
 [`packaging/winget/`](../packaging/winget/) and for **Scoop** in
 [`packaging/scoop/charles.json`](../packaging/scoop/charles.json).
 
-> **Status in v1.3.0: not published.** Charles is not in `microsoft/winget-pkgs` or in a Scoop bucket yet. The
+> **Status in v1.3.1: not published.** Charles is not in `microsoft/winget-pkgs` or in a Scoop bucket yet. The
 > manifests in the repository carry the placeholder hash `SHA256-PENDING-run-update-manifests` until
 > `scripts/update-manifests.cjs` has written the real one; with it, Winget and Scoop refuse them. The commands
 > below work only once a release has been stamped and published.
@@ -58,7 +58,7 @@ After `release/v<version>/charles-setup-<version>.zip` and its `.sha256` exist (
 or the release workflow):
 
 ```powershell
-node scripts/update-manifests.cjs --version 1.3.0 --setup release/v1.3.0/charles-setup-1.3.0.zip
+node scripts/update-manifests.cjs --version 1.3.1 --setup release/v1.3.1/charles-setup-1.3.1.zip
 node scripts/update-manifests.cjs --check
 ```
 

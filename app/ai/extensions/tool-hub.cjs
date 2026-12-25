@@ -9,7 +9,8 @@
 //
 const { ToolCatalog, validateToolInput, executeCatalogTool } = require('../mcp/catalog.cjs');
 const { ToolSelector, userPrompt, searchCatalogTools } = require('../mcp/selector.cjs');
-const { INTERNAL_SERVERS: S, schemaHash, ERROR_CODES: E, createToolError, EXTENSION_TO_SERVICE } = require('../mcp/contracts.cjs');
+const { INTERNAL_SERVERS: S, schemaHash, estimateSchemaTokens, ERROR_CODES: E, createToolError, EXTENSION_TO_SERVICE } = require('../mcp/contracts.cjs');
+const { UNKNOWN_TOOL, statusOf, textTokens } = require('../mcp/metrics.cjs');
 const selector = new ToolSelector();
 const { buildInstructions } = require('./prompts.cjs');
 const repomap = require('./repomap.cjs');
@@ -290,6 +291,23 @@ async function prepareTurn({
     permissionManager?.getLevel?.({ projectKey, chatId, serverId: r.serverId, toolName: r.originalName }) !== 'deny';
   const denied = () => createToolError({ code: E.PERMISSION_DENIED, message: 'Araç bu turda kullanılamıyor.' });
   const allowedDirs = [projectDir, ...(Array.isArray(folders) ? folders : []), ...(Array.isArray(reach?.dirs) ? reach.dirs : [])].filter(Boolean);
+
+  /** Counts one call of this turn; a temporary chat stays out of the statistics whatever `call` says. */
+  function recordCall(call) {
+    try {
+      return metrics?.recordCall?.({ provider, ...call, temporary: temporary || call?.temporary === true }) === true;
+    } catch { return false; }
+  }
+  /** Counts a call the catalog never runs, and hands its answer on. Without `started` nothing ran. */
+  function routed(result, { toolName = UNKNOWN_TOOL, record = null, meta = null, started, serverId = S.CODE }) {
+    recordCall({ serverId: record?.serverId || serverId, serverName: record?.serverName, toolName: record?.originalName || toolName,
+      status: statusOf({ status: result.ok ? 'success' : 'error', errorCode: result.errorCode }), errorCode: result.errorCode || '',
+      executed: started !== undefined, durationMs: started === undefined ? 0 : Date.now() - started,
+      estimatedSchemaTokens: record?.estimatedTokens || (meta ? estimateSchemaTokens(meta) : 0),
+      estimatedResultTokens: textTokens(result.text) });
+    return result;
+  }
+
   async function execute(name, rawArgs, options) {
     const signal = options?.signal ?? (options?.addEventListener ? options : undefined);
     const invoke = (record, args, direct) => executeCatalogTool(record, args, {
@@ -299,17 +317,22 @@ async function prepareTurn({
     });
     if (direct.has(name)) return invoke(permitted.get(name), rawArgs, true);
     const meta = lazyRouter && LAZY_META_TOOLS.find(t => t.name === name);
-    if (!meta) return denied();
+    // A tool of the catalog keeps its name in the statistics; one the model made up does not.
+    if (!meta) return routed(denied(), { record: catalog.resolve(name) });
     let args;
     try { args = typeof rawArgs === 'string' ? JSON.parse(rawArgs) : rawArgs === undefined ? {} : rawArgs; }
-    catch { return createToolError({ code: E.SCHEMA_INVALID, message: 'Geçersiz JSON.' }); }
+    catch { return routed(createToolError({ code: E.SCHEMA_INVALID, message: 'Geçersiz JSON.' }), { toolName: name, meta }); }
     const validation = validateToolInput(meta.inputSchema, args);
-    if (!validation.ok) return validation;
+    if (!validation.ok) return routed(validation, { toolName: name, meta });
     if (name === 'charles_search_tools') {
+      const started = Date.now();
       const tools = searchCatalogTools([...permitted.values()].filter(current), args);
-      return { ok: true, isError: false, text: JSON.stringify({ tools }) };
+      return routed({ ok: true, isError: false, text: JSON.stringify({ tools }) }, { toolName: name, meta, started });
     }
-    return invoke(permitted.get(args.name), args.arguments, false);
+    // A call that reaches a tool is counted once, by the catalog and under that tool's name.
+    const target = permitted.get(args.name);
+    const result = await invoke(target, args.arguments, false);
+    return target ? result : routed(result, { record: catalog.resolve(args.name) });
   }
 
   const serviceGroups = {};
@@ -317,7 +340,7 @@ async function prepareTurn({
     const tools = exposedSpecs.filter(s => (permitted.get(s.name)?.serviceGroup || S.CODE) === id);
     const names = new Set(tools.map(t => t.name));
     serviceGroups[id] = { tools, specs: tools, execute: async (name, ...rest) =>
-      names.has(name) ? execute(name, ...rest) : denied() };
+      names.has(name) ? execute(name, ...rest) : routed(denied(), { record: catalog.resolve(name), serverId: id }) };
   }
 
   return {
@@ -342,6 +365,7 @@ async function prepareTurn({
       exposedSpecs.map((s) => ({ type: 'function', function: { name: s.name, description: s.description, parameters: s.inputSchema } })),
     hasTool: name => exposedSpecs.some(s => s.name === name),
     execute,
+    recordCall, // for a tool of this turn that runs outside the catalog (providers.cjs: web tools)
   };
 }
 

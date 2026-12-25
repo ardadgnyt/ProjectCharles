@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ACCOUNT_FILES = ['plugins.enc.json', 'gemini-live.enc.json', 'speech.enc.json', 'speech-microsoft.enc.json', 'services.enc.json', 'evren.enc.json'];
+const ACCOUNT_FILES = ['plugins.enc.json', 'gemini-live.enc.json', 'speech.enc.json', 'speech-microsoft.enc.json', 'services.enc.json', 'evren.enc.json', 'mcp-secrets.enc.json'];
 const ACCOUNT_DIRS = ['providers'];
 const DATA_FILES = [
   'personal.json',
@@ -28,6 +28,10 @@ const DATA_FILES = [
   'subagent-teams.json',
   'profile-sync.json',
   'profile-local-restore.json',
+  // v1.3.1: MCP server configuration, tool permissions and local statistics
+  'mcp-servers.json',
+  'mcp-permissions.json',
+  'mcp-metrics.json',
 ];
 // v1.2.4: the pictures and videos of the chats go with them
 const DATA_DIRS = ['chat-workspace', 'inbox', 'voice-temp', 'history-images', 'history-videos', 'checkpoints', 'restore-pending'];
@@ -63,8 +67,9 @@ function apply(dir, now = Date.now()) {
     } catch {}
   };
   for (const name of files) for (const suffix of ['', '.bak', '.tmp', '.tmp-a']) move(name + suffix);
-  if (scope !== 'accounts') {
-    for (const name of fs.readdirSync(dir)) if (name.startsWith('charles-history.json.corrupt-')) move(name);
+  const corruptPrefixes = files.map((f) => f + '.corrupt-');
+  for (const name of fs.readdirSync(dir)) {
+    if (corruptPrefixes.some((prefix) => name.startsWith(prefix))) move(name);
   }
   for (const name of dirs) move(name);
   return { scope, backup: moved.length ? backup : null, moved };

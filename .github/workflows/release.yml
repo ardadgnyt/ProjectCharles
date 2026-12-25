@@ -1,9 +1,9 @@
 # Release build of Charles (Windows x64). See docs/SIGNING.md.
 #
-# Runs only on manual dispatch (Actions → Release → Run workflow) until SignPath signing and CI fetching of
+# Runs only on manual dispatch (Actions → Release → Run workflow) until code signing and CI fetching of
 # tools/antigravity and tools/cursor are configured. Keeping automatic tag triggers off prevents a CI build
 # from racing with or overwriting locally built release files when a version tag is published by hand.
-# It never changes package.json. Signing happens only when the secrets of one method exist; without them the
+# It never changes package.json. Signing happens only when the PFX certificate secrets exist; without them the
 # packages are built unsigned, exactly as on a developer machine. Checksums are always made after signing.
 #
 # What this CI build cannot do yet (see docs/SIGNING.md, "Limits of the CI build"):
@@ -36,7 +36,6 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
-      actions: read # SignPath reads the uploaded artifact through the job's token
     defaults:
       run:
         shell: pwsh
@@ -103,7 +102,7 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Verify signed-binary metadata (SignPath requirement)
+      - name: Verify binary version metadata
         env:
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -119,20 +118,15 @@ jobs:
           if (Test-Path 'test/*.test.cjs') { npm test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           else { Write-Host '::notice::test/ is not tracked in git; the tests are run locally before tagging.' }
 
-      # ── which signing method (secrets go into env first, never into if:) ─────────────────────────────────
+      # ── signing configuration (secrets go into env first, never into if:) ───────────────────────────────
       - name: Detect signing
         id: sign_cfg
         env:
           PFX_BASE64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
           PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
-          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
         run: |
           $mode = 'none'
           if ($env:PFX_BASE64 -and $env:PFX_PASSWORD) { $mode = 'pfx' }
-          elseif ($env:SIGNPATH_TOKEN -and $env:SIGNPATH_ORG -and $env:SIGNPATH_PROJECT -and $env:SIGNPATH_POLICY) { $mode = 'signpath' }
           $setup = if ($mode -ne 'none' -and (Select-String -Path 'setup/CharlesSetup.cs' -Pattern 'SIGNED-FOOTER-V1' -SimpleMatch -Quiet)) { 'true' } else { 'false' }
           "mode=$mode" >> $env:GITHUB_OUTPUT
           "setup=$setup" >> $env:GITHUB_OUTPUT
@@ -174,48 +168,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Signature check failed: $bin" }
           }
 
-      - name: Collect Charles.exe and charles-helper.exe for SignPath
-        if: steps.sign_cfg.outputs.mode == 'signpath'
-        run: |
-          $in = Join-Path $env:RUNNER_TEMP 'signpath-programs'
-          New-Item -ItemType Directory -Force (Join-Path $in 'app/system') | Out-Null
-          Copy-Item 'Charles.exe' (Join-Path $in 'Charles.exe')
-          Copy-Item 'app/system/charles-helper.exe' (Join-Path $in 'app/system/charles-helper.exe')
-
-      - name: Upload the unsigned programs
-        id: programs_unsigned
-        if: steps.sign_cfg.outputs.mode == 'signpath'
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned-programs
-          path: ${{ runner.temp }}/signpath-programs/
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Sign the programs (SignPath)
-        if: steps.sign_cfg.outputs.mode == 'signpath'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_PROGRAMS_CONFIGURATION_SLUG }}
-          github-artifact-id: ${{ steps.programs_unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: ${{ runner.temp }}/signpath-programs-signed
-
-      - name: Put the signed programs back
-        if: steps.sign_cfg.outputs.mode == 'signpath'
-        run: |
-          $out = Join-Path $env:RUNNER_TEMP 'signpath-programs-signed'
-          foreach ($bin in 'Charles.exe', 'app/system/charles-helper.exe') {
-            $signed = Join-Path $out $bin
-            if (-not (Test-Path $signed)) { throw "SignPath returned no $bin" }
-            if ((Get-AuthenticodeSignature $signed).Status -ne 'Valid') { throw "SignPath signature is not valid: $bin" }
-            Copy-Item $signed $bin -Force
-          }
-
       # ── 2. the update package (contains the signed Charles.exe; its checksum is made after signing) ─────
       - name: Pack the update package
         run: |
@@ -253,37 +205,6 @@ jobs:
           if (-not $ok) { throw 'Signing CharlesSetup.exe failed.' }
           & $env:SIGNTOOL verify /pa $exe
           if ($LASTEXITCODE -ne 0) { throw 'Signature check of CharlesSetup.exe failed.' }
-
-      - name: Upload the unsigned setup
-        id: setup_unsigned
-        if: steps.sign_cfg.outputs.setup == 'true' && steps.sign_cfg.outputs.mode == 'signpath'
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned-setup
-          path: ${{ runner.temp }}/setup-sign/CharlesSetup.exe
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Sign CharlesSetup.exe (SignPath)
-        if: steps.sign_cfg.outputs.setup == 'true' && steps.sign_cfg.outputs.mode == 'signpath'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_SETUP_CONFIGURATION_SLUG }}
-          github-artifact-id: ${{ steps.setup_unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: ${{ runner.temp }}/setup-signed
-
-      - name: Take the SignPath-signed setup
-        if: steps.sign_cfg.outputs.setup == 'true' && steps.sign_cfg.outputs.mode == 'signpath'
-        run: |
-          $signed = Join-Path $env:RUNNER_TEMP 'setup-signed/CharlesSetup.exe'
-          if (-not (Test-Path $signed)) { throw 'SignPath returned no CharlesSetup.exe' }
-          if ((Get-AuthenticodeSignature $signed).Status -ne 'Valid') { throw 'SignPath signature of CharlesSetup.exe is not valid.' }
-          Copy-Item $signed (Join-Path $env:RUNNER_TEMP 'setup-sign/CharlesSetup.exe') -Force
 
       - name: Check the signed setup's payload, then checksum and zip it
         if: steps.sign_cfg.outputs.setup == 'true'

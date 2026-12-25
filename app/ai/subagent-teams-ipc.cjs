@@ -77,7 +77,7 @@ async function resolveTeamTurn({
   };
 }
 
-function registerTeamsIpc({ safeHandler, store, pick, demo = false }) {
+function registerTeamsIpc({ safeHandler, store, pick, demo = false, onChange = null }) {
   const guard = () => {
     if (demo) throw Error('Önizleme modunda takımlar değiştirilmez.');
   };
@@ -86,19 +86,26 @@ function registerTeamsIpc({ safeHandler, store, pick, demo = false }) {
     guard();
     if (!patch || typeof patch !== 'object') throw Error('Geçersiz alt ajan ayarı.');
     store.setGlobal({ defaultSubagents: patch.defaultSubagents, encourageSubagents: patch.encourageSubagents });
+    onChange?.();
     return store.view();
   });
   safeHandler('subagent-team-save', (input) => {
     guard();
-    return store.saveTeam(input);
+    const out = store.saveTeam(input);
+    onChange?.();
+    return out;
   });
   safeHandler('subagent-team-duplicate', (id) => {
     guard();
-    return store.duplicateTeam(id);
+    const out = store.duplicateTeam(id);
+    onChange?.();
+    return out;
   });
   safeHandler('subagent-team-delete', (id) => {
     guard();
-    return store.deleteTeam(id);
+    const out = store.deleteTeam(id);
+    onChange?.();
+    return out;
   });
   safeHandler('subagent-team-pick-folder', async () => {
     const [dir] = await pick({ title: 'Takım klasörünü seç', properties: ['openDirectory'] });

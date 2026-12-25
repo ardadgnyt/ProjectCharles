@@ -18,6 +18,9 @@ const { KITS } = require('./cli-kits.cjs');
 // v1.1.2: Agent-controlled subagent tools (native HTTP function calls for EVREN + loopback MCP for CLIs)
 const { SubagentMcpServer } = require('./subagent-mcp.cjs');
 const { SUBAGENT_TOOL_INSTRUCTION, executeSubagentTool, mcpWaitSlice, batchReply } = require('./subagent-tool.cjs');
+const { ERROR_CODES, INTERNAL_SERVERS, PROVIDER_CAPABILITIES, estimateSchemaTokens } = require('./mcp/contracts.cjs');
+const { authorizeTimed, statusOf, textTokens } = require('./mcp/metrics.cjs');
+const webTools = require('./web-tools.cjs');
 const KIT_IDS = Object.keys(KITS);
 // v0.8.0: every provider Charles can sign in to besides GPT
 // v0.9.6: EVREN - an OpenAI-compatible HTTP API reached with the user's own API key.
@@ -296,6 +299,80 @@ function cleanKitModels(id, list) {
     if (out.length >= 80) break;
   }
   return out;
+}
+/** A page that is too long is cut inside its fence (core/untrusted.cjs): the line that closes it stays. */
+function fitPage(text, max) {
+  if (text.length <= max) return text;
+  const close = text.lastIndexOf('\n</');
+  const tail =
+    '\n[Charles: yanıt boyut sınırı nedeniyle kısaltıldı; tam veri eksiktir]' + (close < 0 ? '' : text.slice(close));
+  return text.slice(0, Math.max(0, max - tail.length)).replace(/[\uD800-\uDBFF]$/, '') + tail;
+}
+/**
+ * v1.3.1: one call of a web tool of Charles that is not in the turn's tool catalog: Antigravity's page
+ * reader, and EVREN and the local models in a web or research task. Asks for the permission first and
+ * counts the call whatever became of it, also when it was refused or stopped (`runWebTool` throws then).
+ * `ctx` is the chat's subagentCtx; a task has none and counts with the `recordCall` of its turn
+ * (tool-hub.cjs). With `maxChars` the answer has the shape that evren-tools.cjs passes on as it is.
+ */
+async function gatedWebTool(n, a, sig, { ctx, recordCall, provider = '', spec = webTools.PAGE_MCP_TOOL, maxChars } = {}) {
+  const arrived = Date.now();
+  let started;
+  let approvalMs = 0;
+  let result;
+  try {
+    const pm = ctx?.permissionManager;
+    if (typeof pm?.authorize === 'function') {
+      const asked = await authorizeTimed(pm, {
+        callId: `web-${arrived}-${Math.random().toString(36).slice(2, 8)}`,
+        serverId: INTERNAL_SERVERS.WEB,
+        serverName: 'Charles Web',
+        toolName: n,
+        sideEffectClass: 'network',
+        args: a || {},
+        chatId: String(ctx.chatId || ctx.parentId || ''),
+        projectKey: String(ctx.projectKey || ''),
+        provider,
+        temporary: Boolean(ctx.temporary),
+        depth: Number(ctx.depth) || 0,
+        signal: sig,
+      });
+      const auth = asked.decision;
+      approvalMs = asked.approvalMs;
+      if (!auth?.allowed) {
+        result = { ok: false, isError: true, errorCode: auth?.errorCode || ERROR_CODES.PERMISSION_DENIED, text: auth?.reason || 'Araç izni verilmedi.' };
+        return result;
+      }
+    }
+    started = Date.now();
+    result = await webTools.runWebTool(n, a, { signal: sig });
+    if (maxChars) {
+      const text = fitPage(result.text, maxChars);
+      result = { ...result, isError: !result.ok, text, truncated: text !== result.text };
+    }
+    return result;
+  } finally {
+    // The statistics are never worth a failed answer.
+    try {
+      const now = Date.now();
+      const errorCode = result?.ok ? '' : result?.errorCode || (sig?.aborted ? ERROR_CODES.CANCELLED : '');
+      const call = {
+        serverId: INTERNAL_SERVERS.WEB,
+        toolName: n,
+        provider,
+        status: statusOf({ status: result?.ok ? 'success' : 'error', errorCode }),
+        errorCode,
+        executed: started !== undefined,
+        queueMs: Math.max(0, (started ?? now) - arrived - approvalMs),
+        approvalMs,
+        durationMs: started === undefined ? 0 : now - started,
+        estimatedSchemaTokens: estimateSchemaTokens(spec),
+        estimatedResultTokens: textTokens(result?.text),
+      };
+      if (ctx?.metrics?.recordCall) ctx.metrics.recordCall({ ...call, temporary: Boolean(ctx.temporary) });
+      else recordCall?.(call);
+    } catch {}
+  }
 }
 class Providers {
   constructor(root, dir) {
@@ -1765,7 +1842,6 @@ class Providers {
       : args.background !== true && !args.untrusted && !task && !isSubagent && args.aiExt && typeof args.aiExt === 'object'
         ? args.aiExt
         : null;
-    const { PROVIDER_CAPABILITIES, INTERNAL_SERVERS } = require('./mcp/contracts.cjs');
     const aiExtMcpTools = !isAbacus && aiExt && typeof aiExt.mcpTools === 'function' ? aiExt.mcpTools() : [];
     // v1.2.4: agy lists a page reader (read_url_content) but never gives it to the model in a run without
     // a window, whatever its rules allow (checked live with 1.4.7): it could search and open nothing.
@@ -1784,55 +1860,15 @@ class Providers {
           toolName: 'web_fetch',
         }) === 'deny',
     );
-    const runGatedWebTool = async (n, a, sig) => {
-      const pm = args.subagentCtx?.permissionManager;
-      const startedAt = Date.now();
-      if (pm && typeof pm.authorize === 'function') {
-        const auth = await pm.authorize({
-          callId: `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          serverId: INTERNAL_SERVERS.WEB,
-          serverName: 'Charles Web',
-          toolName: n,
-          sideEffectClass: 'network',
-          args: a || {},
-          chatId: String(args.subagentCtx?.chatId || args.subagentCtx?.parentId || ''),
-          projectKey: String(args.subagentCtx?.projectKey || ''),
-          provider,
-          temporary: Boolean(args.subagentCtx?.temporary),
-          depth: Number(args.subagentCtx?.depth) || 0,
-          signal: sig,
-        });
-        if (!auth?.allowed) {
-          args.subagentCtx?.metrics?.record?.({
-            serverId: INTERNAL_SERVERS.WEB,
-            toolName: n,
-            provider,
-            status: auth?.errorCode === 'approval_cancelled' ? 'cancelled' : 'error',
-            errorCode: auth?.errorCode || 'permission_denied',
-            durationMs: Date.now() - startedAt,
-            temporary: Boolean(args.subagentCtx?.temporary),
-          });
-          return { ok: false, isError: true, errorCode: auth?.errorCode || 'permission_denied', text: auth?.reason || 'Araç izni verilmedi.' };
-        }
-      }
-      const res = await require('./web-tools.cjs').runWebTool(n, a, { signal: sig });
-      args.subagentCtx?.metrics?.record?.({
-        serverId: INTERNAL_SERVERS.WEB,
-        toolName: n,
-        provider,
-        status: res?.ok === false ? 'error' : 'ok',
-        durationMs: Date.now() - startedAt,
-        temporary: Boolean(args.subagentCtx?.temporary),
-      });
-      return res;
-    };
+    const runGatedWebTool = (n, a, sig, extra) =>
+      gatedWebTool(n, a, sig, { ctx: args.subagentCtx, recordCall: args.aiExt?.recordCall, provider, ...extra });
     const pageTools =
       provider === 'gemini' && !args.untrusted && args.background !== true && !isSubagent && args.video !== true &&
       !webFetchPermDenied &&
       !aiExt?.webToolsManaged &&
       (internet || task === 'web' || task === 'research' || (!task && args.voice !== true && (args.access === 'full' || args.mode === 'project'))) &&
       !aiExtMcpTools.some((t) => t.name === 'web_fetch')
-        ? [require('./web-tools.cjs').PAGE_MCP_TOOL]
+        ? [webTools.PAGE_MCP_TOOL]
         : [];
     const allowAnyMcp = allowSubagentTools || aiExtMcpTools.length > 0 || pageTools.length > 0;
     let mcpTurn = null;
@@ -2438,13 +2474,26 @@ class Providers {
           }
         : null;
       const evrenExtraTools = aiExt && typeof aiExt.openaiFunctionTools === 'function' ? aiExt.openaiFunctionTools() : [];
-      const evrenExtraExec = aiExt?.execute ? (name, rawArgs, { signal }) => aiExt.execute(name, rawArgs, signal) : null;
+      const evrenWebFlag = internet && !aiExt?.webToolsManaged;
+      // v1.3.1: web tools outside the catalog (web and research tasks) run here instead of inside the tool
+      // loop, which knows neither the permissions nor the statistics
+      const evrenWebTools = evrenWebFlag
+        ? webTools.WEB_TOOLS.filter((w) => !evrenExtraTools.some((t) => t.function.name === w.function.name))
+        : [];
+      const evrenExtraExec =
+        aiExt?.execute || evrenWebTools.length
+          ? (name, rawArgs, { signal, maxChars }) => {
+              const web = evrenWebTools.find((t) => t.function.name === name);
+              return web
+                ? runGatedWebTool(name, rawArgs, signal, { spec: web.function, maxChars })
+                : aiExt.execute(name, rawArgs, signal);
+            }
+          : null;
       const evrenPrompt = subagentTool
         ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review, args.subagentTools?.teamInstruction)
           + (isLocal ? ' Tüm alt ajan görevlerini tek bir run_subagents çağrısında ver. Sonucu alınca doğrudan yanıtla.' : '')
           + '\n' + prompt.slice(accessHeader.length)
         : prompt;
-      const evrenWebFlag = internet && !aiExt?.webToolsManaged;
       const answering = !noLocalTools && (subagentTool || evrenExtraTools.length || evrenTools.toolSpecs(plan.reach, { web: evrenWebFlag }).length)
         ? Promise.resolve()
             .then(() => service.prepare({ model, prompt: evrenPrompt, effort, images: evrenImages }))
@@ -2463,7 +2512,7 @@ class Providers {
                 onDelta,
                 onItem: (method, item) => emit(method, { item: { ...item, id: id + '-' + item.id } }),
                 subagentTool,
-                extraTools: evrenExtraTools,
+                extraTools: [...evrenWebTools, ...evrenExtraTools],
                 extraToolExecute: evrenExtraExec,
                 compactCommandOutput: Boolean(aiExt?.compactorActive),
                 compactMaxLines: aiExt?.compactMaxLines,
@@ -3062,6 +3111,7 @@ module.exports = {
   cleanClaudeModels,
   PROVIDERS,
   streamText,
+  gatedWebTool,
   Providers,
   subscriptionEnv,
   MODELS,

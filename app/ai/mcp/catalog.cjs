@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { fence } = require('../../core/untrusted.cjs');
 const { canonicalToolId, makeProviderAlias, schemaHash, estimateSchemaTokens, inferSideEffectClass,
   INTERNAL_SERVERS: S, EXTENSION_TO_SERVICE, ERROR_CODES: E, createToolError, stableJson } = require('./contracts.cjs');
+const { authorizeTimed, statusOf, textTokens } = require('./metrics.cjs');
 
 function freeze(value) {
   if (value && typeof value === 'object') {
@@ -152,13 +153,31 @@ async function executeCatalogTool(record, rawArgs, ctx = {}) {
   const allowed = permitted instanceof Set ? permitted : new Set(permitted);
   const fail = (code, message, uncertainOutcome = false) => createToolError({ code, message, uncertainOutcome,
     serverId: record?.serverId, toolName: record?.originalName });
-  if (!record || (!allowed.has(record.id) && !allowed.has(record))) return fail(E.PERMISSION_DENIED, 'Araç bu turda izinli değil.');
+  const start = Date.now();
+  let timer, started, result, approvalMs = 0;
+  // One row per call, whatever became of it. Three times that are never mixed: until the tool could
+  // start, with an approval card open (the user's time) and the tool's own.
+  async function note() {
+    try {
+      const now = Date.now();
+      const errorCode = result?.errorCode || '';
+      await ctx.metrics?.recordCall?.({ serverId: record.serverId, serverName: record.serverName, provider,
+        toolName: record.originalName, status: statusOf({ status: result?.ok ? 'success' : 'error', errorCode }), errorCode,
+        executed: started !== undefined, queueMs: Math.max(0, (started ?? now) - start - approvalMs), approvalMs,
+        durationMs: started === undefined ? 0 : now - started, retries: result?.retries || 0,
+        measuredTokens: result?.measuredTokens, estimatedSchemaTokens: record.estimatedTokens,
+        estimatedResultTokens: textTokens(result?.text), searchTurnsSaved: ctx.direct ? 1 : 0, temporary: !!ctx.temporary });
+    } catch { /* Telemetry cannot alter the tool outcome. */ }
+  }
+  if (!record || (!allowed.has(record.id) && !allowed.has(record))) {
+    result = fail(E.PERMISSION_DENIED, 'Araç bu turda izinli değil.');
+    if (record) await note();
+    return result;
+  }
   const { serverId, serverName, originalName: toolName, serverFingerprint, sideEffectClass, builtin } = record;
   const callId = crypto.randomUUID();
-  const start = Date.now();
   const controller = new AbortController();
   const abort = () => controller.abort();
-  let timer, started, result;
   async function run() {
     let args;
     try {
@@ -180,7 +199,9 @@ async function executeCatalogTool(record, rawArgs, ctx = {}) {
       return fail(E.PERMISSION_DENIED, 'Araç izni yok.');
     for (const method of ['authorize', 'recheckBeforeExecute']) {
       if (!pm?.[method]) continue;
-      const decision = await pm[method]({ ...req });
+      let decision;
+      if (method === 'authorize') ({ decision, approvalMs } = await authorizeTimed(pm, { ...req }));
+      else decision = await pm[method]({ ...req });
       if (decision?.allowed !== true) return fail(decision?.errorCode || E.PERMISSION_DENIED, decision?.reason || 'Araç izni verilmedi.');
       if (signal?.aborted) return fail(E.CANCELLED, 'İşlem durduruldu.');
     }
@@ -205,21 +226,7 @@ async function executeCatalogTool(record, rawArgs, ctx = {}) {
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
-    try {
-      const code = result?.errorCode || '';
-      const status = result?.ok
-        ? 'success'
-        : code === E.TIMEOUT
-          ? 'timeout'
-          : [E.CANCELLED, E.APPROVAL_CANCELLED, E.PERMISSION_DENIED].includes(code)
-            ? 'cancelled'
-            : 'error';
-      await ctx.metrics?.recordCall?.({ serverId, serverName, provider, toolName, status, errorCode: code,
-        queueMs: (started ?? Date.now()) - start, durationMs: started ? Date.now() - started : 0,
-        retries: Number.isFinite(result?.retries) ? result.retries : 0,
-        measuredTokens: result?.measuredTokens, estimatedSchemaTokens: record.estimatedTokens,
-        searchTurnsSaved: ctx.direct ? 1 : 0, temporary: !!ctx.temporary });
-    } catch { /* Telemetry cannot alter the tool outcome. */ }
+    await note();
   }
   return result;
 }

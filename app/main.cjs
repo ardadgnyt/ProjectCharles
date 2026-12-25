@@ -254,6 +254,7 @@ let mailBubble = null,
   mcpManager = null,
   mcpPermissions = null,
   mcpMetrics = null,
+  mcpMetricsTimer = null,
   mailAlerts = null,
   proposals = null,
   bubbleTimer = null;
@@ -2135,6 +2136,7 @@ else {
         safeHandler,
         store: teams,
         demo,
+        onChange: () => profileSync?.notifyChange(),
         pick: async (options) => {
           const seq = beginDialog();
           try {
@@ -2379,6 +2381,26 @@ else {
       };
       mcpStore.on('change', emitMcpChanged);
       mcpManager.on('status', emitMcpChanged);
+      const emitMcpMetrics = () => {
+        if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+        try {
+          win.webContents.send('mcp-metrics-changed', mcpMetrics.snapshot());
+        } catch {}
+      };
+      mcpMetrics.on('change', ({ reason } = {}) => {
+        if (reason === 'clear' || reason === 'toggle') {
+          clearTimeout(mcpMetricsTimer);
+          mcpMetricsTimer = null;
+          emitMcpMetrics();
+          return;
+        }
+        if (mcpMetricsTimer) return;
+        mcpMetricsTimer = setTimeout(() => {
+          mcpMetricsTimer = null;
+          emitMcpMetrics();
+        }, 250);
+        mcpMetricsTimer.unref?.();
+      });
       plugins = new (require('./plugins/plugins.cjs').Plugins)(
         app.getPath('userData'),
         safeStorage,
@@ -2675,9 +2697,17 @@ else {
         if (demo) throw Error('Önizlemede hesap bağlanmaz.');
         const result = await plugins.login(id);
         void plugins.poll();
+        if (id === 'google') {
+          profileSync?.resumeAuto?.(['not_connected', 'auth', 'needs_consent']);
+          profileSync?.emit?.();
+        }
         return result;
       });
-      safeHandler('plugins-disconnect', (id) => plugins.disconnect(id));
+      safeHandler('plugins-disconnect', (id) => {
+        const result = plugins.disconnect(id);
+        if (id === 'google') profileSync?.emit?.();
+        return result;
+      });
       safeHandler('plugins-settings', (v) => plugins.settings(v));
       safeHandler('plugins-list', (kind, q) => plugins.list(kind, q));
       safeHandler('plugins-home', (entity, action) => plugins.homeAction(entity, action));
@@ -2999,6 +3029,7 @@ else {
         position(oldSide !== v2.data.side);
         // Only a city change needs a new weather fetch; docking must not reset the weather.
         companion.refresh({ weather: value && 'city' in value });
+        profileSync?.notifyChange();
         return companion.snapshot();
       });
       // v1.0.0 (perf2 P10): is this run in low-memory mode, and the restart its switch offers
@@ -3217,6 +3248,7 @@ else {
       safeHandler('profile-save', (items) => {
         const result = profileTransfer.save(personal, items);
         win.webContents.send('personal-changed', result.data);
+        profileSync?.notifyChange();
         return result.added;
       });
       safeHandler('personal-edit', ({ action, args }) => {
@@ -3229,6 +3261,7 @@ else {
         position();
         win.setOpacity(1);
         win.webContents.send('personal-changed', value);
+        profileSync?.notifyChange();
         return value;
       });
       safeHandler('clipboard-copy', async (text, html) => {
@@ -3353,6 +3386,7 @@ else {
         const id = transfer.importChat(agent, fs.readFileSync(file, 'utf8'));
         win.webContents.send('agent-event', { type: 'sessions', data: agent.uiList() });
         win.webContents.send('folders-changed');
+        profileSync?.notifyChange();
         return { imported: true, id };
       });
       const folderStore = new (require('./ai/chat-folders.cjs').ChatFolders)(agent);
@@ -3366,13 +3400,17 @@ else {
       safeHandler('folders-edit', args => {
         folderStore.edit(args);
         win.webContents.send('folders-changed');
+        profileSync?.notifyChange();
         return true;
       });
       classifier = new (require('./ai/chat-classifier.cjs').ChatClassifier)(
         agent,
         folderStore,
         root,
-        () => win.webContents.send('folders-changed'),
+        () => {
+          win.webContents.send('folders-changed');
+          profileSync?.notifyChange();
+        },
       );
       safeHandler('folders-classify', async () => {
         if (demo) throw Error('Önizlemede AI hesabı kullanılmaz.');
@@ -3664,6 +3702,7 @@ else {
         const result = extras.settings(value);
         position();
         win.webContents.send('extras-changed', result);
+        profileSync?.notifyChange();
         return result;
       });
       // Serialize first-launch registration and manual toggles so an opt-out always wins.
@@ -4144,11 +4183,17 @@ else {
         return true;
       });
       safeHandler('shortcuts-read', () => shortcuts.read());
-      safeHandler('shortcuts-save', (v) => shortcuts.save(v));
+      safeHandler('shortcuts-save', (v) => {
+        const out = shortcuts.save(v);
+        profileSync?.notifyChange();
+        return out;
+      });
       // v0.9.26: one row, applied as soon as it was recorded; the answer says why a key was refused
       safeHandler('shortcuts-apply', (id, key) => {
         if (typeof id !== 'string' || typeof key !== 'string' || key.length > 80) throw Error('Geçersiz kısayol.');
-        return shortcuts.apply(id, key);
+        const out = shortcuts.apply(id, key);
+        if (out?.ok !== false) profileSync?.notifyChange();
+        return out;
       });
       safeHandler('capture', async () => {
         await capture.start();
@@ -5920,6 +5965,7 @@ else {
         moduleHost.reload(r.id);
         win.webContents.send('modules-changed');
         trayMenu();
+        profileSync?.notifyChange();
         return r;
       });
       safeHandler('modules-cancel', (token) => moduleRegistry.cancel(String(token)));
@@ -5929,6 +5975,7 @@ else {
         if (!value) moduleHost.close(String(id));
         const v = moduleRegistry.setEnabled(String(id), value);
         trayMenu();
+        profileSync?.notifyChange();
         return v;
       });
       safeHandler('modules-remove', (id, deleteData) => {
@@ -5936,6 +5983,7 @@ else {
         if (deleteData === true) moduleHost.folders?.removeModule(String(id));
         moduleRegistry.remove(String(id), deleteData === true);
         trayMenu();
+        profileSync?.notifyChange();
         return modulesState();
       });
       safeHandler('modules-folder-revoke', (moduleId, grantId) => {
@@ -5958,6 +6006,7 @@ else {
         const clean = require('./core/dash-layout.cjs').cleanDash(patch, cur);
         v2.data.workspaceDash = clean;
         v2.save();
+        profileSync?.notifyChange();
         return clean;
       });
       safeHandler('workspace', (on) => {
@@ -6167,6 +6216,7 @@ else {
             throw Error('Geçersiz cihaz listesi.');
           v2.data.workspaceHome = [...new Set(ids)];
           v2.save();
+          profileSync?.notifyChange();
         }
         return Array.isArray(v2.data.workspaceHome) ? v2.data.workspaceHome : null;
       });
@@ -6459,6 +6509,8 @@ else {
       subagents?.shutdown();
     } catch {}
     try {
+      clearTimeout(mcpMetricsTimer);
+      mcpMetricsTimer = null;
       mcpMetrics?.flush?.();
     } catch {}
     try {

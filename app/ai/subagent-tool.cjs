@@ -7,6 +7,8 @@
 // connected providers/models to run parallel or staged (`dependsOn`) subagents.
 const team = require('./subagent-team.cjs');
 const { formatSubagentSummary, stoppedByUser, MAX_TASKS_PER_RUN, MAX_DEPTH } = require('./subagents.cjs');
+const { ERROR_CODES, estimateSchemaTokens } = require('./mcp/contracts.cjs');
+const { UNKNOWN_TOOL, authorizeTimed, statusOf, textTokens } = require('./mcp/metrics.cjs');
 
 const TOOL_NAMES = {
   LIST: 'list_subagent_providers',
@@ -319,6 +321,7 @@ function batchReply(ctx, batchId, outcome) {
 }
 /** The connection closed while the call waited: the news is kept for the next call (nobody reads this). */
 const NOBODY_THERE = 'Bağlantı kapandı; alt ajanlar çalışmayı sürdürüyor.';
+const STOPPED = 'Alt ajan görevi durduruldu.';
 /** The run was stopped only to go on with an extra instruction (providers.cjs interrupt). */
 const steered = (signal) => signal?.reason?.steer === true;
 
@@ -373,33 +376,87 @@ function isSubagentToolAllowed(toolName, ctx = {}) {
   return !pm.isToolDenied?.(req) && pm.getLevel?.(req) !== 'deny';
 }
 
+/** What the statistics know the tools by; a name the model made up is not among them. */
+const SCHEMA_TOKENS = new Map(SUBAGENT_TOOL_SPECS.map((spec) => [spec.name, estimateSchemaTokens(spec)]));
+
+/** Answers given before anything was started or waited for. They say nothing about how long a run takes. */
+const turnedAway = new WeakMap(); // answer -> error code, for the statistics only
+function refuse(text, errorCode = ERROR_CODES.SCHEMA_INVALID) {
+  const answer = { ok: false, text };
+  turnedAway.set(answer, errorCode);
+  return answer;
+}
+
+/** One row in the statistics per call. They are never worth a failed answer. */
+function noteCall(toolName, ctx, { arrived, started, approvalMs }, result) {
+  try {
+    const now = Date.now();
+    const refusal = turnedAway.get(result);
+    const stopped =
+      ctx.signal?.aborted || ctx.gone?.aborted || result?.text === STOPPED || result?.text === NOBODY_THERE;
+    const errorCode = result?.ok ? '' : refusal || result?.errorCode || (stopped ? ERROR_CODES.CANCELLED : '');
+    const executed = started !== undefined && !refusal;
+    ctx.metrics?.recordCall?.({
+      serverId: MCP_SERVER_NAME,
+      toolName: SCHEMA_TOKENS.has(toolName) ? toolName : UNKNOWN_TOOL,
+      provider: String(ctx.provider || ''),
+      status: statusOf({ status: result?.ok ? 'success' : 'error', errorCode }),
+      errorCode,
+      executed,
+      queueMs: Math.max(0, (started ?? now) - arrived - approvalMs),
+      approvalMs,
+      durationMs: executed ? now - started : 0,
+      estimatedSchemaTokens: SCHEMA_TOKENS.get(toolName),
+      estimatedResultTokens: textTokens(result?.text),
+      temporary: Boolean(ctx.temporary),
+    });
+  } catch {}
+}
+
 /**
  * Executes `list_subagent_providers` or `run_subagents` against the main process's SubagentManager
  * using server-bound turn context (`ctx`) so the model can never forge roomId, folders, or depth.
  */
 async function executeSubagentTool(name, rawArgs, ctx = {}) {
   const toolName = String(name || '').trim();
+  const call = { arrived: Date.now(), started: undefined, approvalMs: 0 };
+  let result;
+  try {
+    result = await authorizedCall(toolName, rawArgs, ctx, call);
+    return result;
+  } finally {
+    noteCall(toolName, ctx, call, result); // also a call that was refused, stopped or threw
+  }
+}
+
+/** Notes in `call` when the tool itself began and how long the user was asked before that. */
+async function authorizedCall(toolName, rawArgs, ctx, call) {
   if (ctx.untrusted) {
-    return { ok: false, text: 'Güvenilmeyen dış içerik taşıyan turlarda alt ajan araçları kullanılamaz.' };
+    return refuse(
+      'Güvenilmeyen dış içerik taşıyan turlarda alt ajan araçları kullanılamaz.',
+      ERROR_CODES.PERMISSION_DENIED,
+    );
   }
   if (Number(ctx.depth || 0) >= MAX_DEPTH) {
-    return { ok: false, text: 'Alt ajanlar kendi alt ajanlarını başlatamaz (maksimum derinlik: 1).' };
+    return refuse(
+      'Alt ajanlar kendi alt ajanlarını başlatamaz (maksimum derinlik: 1).',
+      ERROR_CODES.PERMISSION_DENIED,
+    );
   }
   if (!ctx.subagents) {
-    return { ok: false, text: 'Alt ajan yöneticisi hazır değil.' };
+    return refuse('Alt ajan yöneticisi hazır değil.', ERROR_CODES.SERVER_UNAVAILABLE);
   }
   let parsedArgs = {};
   try {
     parsedArgs = typeof rawArgs === 'string' ? (rawArgs.trim() ? JSON.parse(rawArgs) : {}) : rawArgs || {};
   } catch {
-    return { ok: false, text: 'Hata: araç argümanları geçerli JSON değil.' };
+    return refuse('Hata: araç argümanları geçerli JSON değil.');
   }
   if (!parsedArgs || typeof parsedArgs !== 'object') parsedArgs = {};
 
   const pm = ctx.permissionManager;
-  const startedAt = Date.now();
   if (pm && typeof pm.authorize === 'function') {
-    const auth = await pm.authorize({
+    const { decision: auth, approvalMs } = await authorizeTimed(pm, {
       callId: ctx.callId || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       serverId: MCP_SERVER_NAME,
       serverName: 'Charles Alt Ajanlar',
@@ -414,29 +471,13 @@ async function executeSubagentTool(name, rawArgs, ctx = {}) {
       depth: Number(ctx.depth) || 0,
       signal: ctx.signal,
     });
+    call.approvalMs = approvalMs;
     if (!auth?.allowed) {
-      ctx.metrics?.record?.({
-        serverId: MCP_SERVER_NAME,
-        toolName,
-        provider: String(ctx.provider || ''),
-        status: auth?.errorCode === 'approval_cancelled' ? 'cancelled' : 'error',
-        errorCode: auth?.errorCode || 'permission_denied',
-        durationMs: Date.now() - startedAt,
-        temporary: Boolean(ctx.temporary),
-      });
       return { ok: false, isError: true, errorCode: auth?.errorCode || 'permission_denied', text: auth?.reason || 'Araç izni verilmedi.' };
     }
   }
-  const result = await executeSubagentToolBody(toolName, parsedArgs, ctx);
-  ctx.metrics?.record?.({
-    serverId: MCP_SERVER_NAME,
-    toolName,
-    provider: String(ctx.provider || ''),
-    status: result?.ok ? 'ok' : ctx.signal?.aborted ? 'cancelled' : 'error',
-    durationMs: Date.now() - startedAt,
-    temporary: Boolean(ctx.temporary),
-  });
-  return result;
+  call.started = Date.now();
+  return executeSubagentToolBody(toolName, parsedArgs, ctx);
 }
 
 async function executeSubagentToolBody(toolName, args, ctx = {}) {
@@ -492,10 +533,10 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
     // the connection can break before the id arrives: the open ones are named
     const open = () => ctx.subagents.openNote?.(String(ctx.parentId || ctx.roomId || 'default')) || '';
     if (!batchId) {
-      return { ok: false, text: 'Beklenecek alt ajan grubu için batchId belirtilmelidir.' + open() };
+      return refuse('Beklenecek alt ajan grubu için batchId belirtilmelidir.' + open());
     }
     if (typeof ctx.subagents.waitBatch !== 'function') {
-      return { ok: false, text: 'Bu alt ajan yöneticisi beklemeyi desteklemiyor.' };
+      return refuse('Bu alt ajan yöneticisi beklemeyi desteklemiyor.', ERROR_CODES.SERVER_UNAVAILABLE);
     }
     const parentId = String(ctx.parentId || ctx.roomId || 'default');
     const outcome = await ctx.subagents.waitBatch(batchId, {
@@ -506,26 +547,26 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
       since,
     });
     if (!outcome.found) {
-      return { ok: false, text: `Alt ajan grubu bulunamadı veya bu sohbete ait değil (${batchId}).` + open() };
+      return refuse(`Alt ajan grubu bulunamadı veya bu sohbete ait değil (${batchId}).` + open());
     }
     if (outcome.cancelled || ctx.signal?.aborted) {
       if (!steered(ctx.signal)) ctx.subagents.cancelBatch?.(batchId, 'Ana görev durduruldu');
-      return { ok: false, text: 'Alt ajan görevi durduruldu.' };
+      return { ok: false, text: STOPPED };
     }
     if (outcome.gone) return { ok: false, text: NOBODY_THERE };
     return batchReply(ctx, batchId, outcome);
   }
 
   if (toolName !== TOOL_NAMES.RUN) {
-    return { ok: false, text: `Bilinmeyen alt ajan aracı: ${toolName}` };
+    return refuse(`Bilinmeyen alt ajan aracı: ${toolName}`);
   }
 
   const rawTasks = Array.isArray(args.tasks) ? args.tasks : [];
   if (!rawTasks.length) {
-    return { ok: false, text: 'En az 1 alt ajan görevi (`tasks`) belirtilmelidir.' };
+    return refuse('En az 1 alt ajan görevi (`tasks`) belirtilmelidir.');
   }
   if (rawTasks.length > MAX_TASKS_PER_RUN) {
-    return { ok: false, text: `Tek çağrıda en fazla ${MAX_TASKS_PER_RUN} alt ajan başlatılabilir.` };
+    return refuse(`Tek çağrıda en fazla ${MAX_TASKS_PER_RUN} alt ajan başlatılabilir.`);
   }
 
   await ctx.providers?.refreshAuth?.().catch(() => {});
@@ -545,7 +586,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
     gptSignedIn: Boolean(ctx.isGptSignedIn?.()),
   });
   if (!available.length) {
-    return { ok: false, text: 'Şu anda bağlı hiçbir yapay zekâ sağlayıcısı yok.' };
+    return refuse('Şu anda bağlı hiçbir yapay zekâ sağlayıcısı yok.', ERROR_CODES.SERVER_UNAVAILABLE);
   }
 
   const mainProv = team.providerOf(ctx.mainModel || null);
@@ -582,10 +623,9 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
 
     let provider = explicitProvider || normalizeProviderId(poolPick?.provider) || modelProvider;
     if (provider && !available.includes(provider)) {
-      return {
-        ok: false,
-        text: `Seçilen alt ajanlardan biri bağlı değil. (${team.LABELS[provider] || provider} / ${provider}). Bağlı sağlayıcılar: ${available.map((p) => `${p} (${team.LABELS[p] || p})`).join(', ')}.`,
-      };
+      return refuse(
+        `Seçilen alt ajanlardan biri bağlı değil. (${team.LABELS[provider] || provider} / ${provider}). Bağlı sağlayıcılar: ${available.map((p) => `${p} (${team.LABELS[p] || p})`).join(', ')}.`,
+      );
     }
     if (!provider) {
       provider = available.includes(mainProv) ? mainProv : available[0];
@@ -623,7 +663,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
       providerModels: ctx.providers?.models?.() || [],
     });
     if (!resolvedEffort.ok) {
-      return { ok: false, text: resolvedEffort.error };
+      return refuse(resolvedEffort.error);
     }
     model = resolvedEffort.model;
     const effort = resolvedEffort.effort;
@@ -643,10 +683,10 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
   }
 
   if (!prepared.length) {
-    return { ok: false, text: 'Geçerli alt ajan görevi bulunamadı.' };
+    return refuse('Geçerli alt ajan görevi bulunamadı.');
   }
   if (ctx.signal?.aborted) {
-    return { ok: false, text: 'Alt ajan görevi durduruldu.' };
+    return refuse(STOPPED, ERROR_CODES.CANCELLED);
   }
 
   // v1.2.4: only the dependsOn the AI wrote. Guessing it from words in the task ("özet", "alt ajan
@@ -663,7 +703,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
   }
   if (review && ctx.reviewLabel) ctx.announceReview?.();
   // stopped while the accounts were checked: nothing is started for an answer that is gone
-  if (ctx.signal?.aborted) return { ok: false, text: 'Alt ajan görevi durduruldu.' };
+  if (ctx.signal?.aborted) return refuse(STOPPED, ERROR_CODES.CANCELLED);
   const inheritedAccess = ['ask', 'auto', 'full'].includes(ctx.access) ? ctx.access : 'ask';
   // the same call once more because the connection broke before its answer: those subagents work already
   const asked = JSON.stringify(finalTasks);
@@ -685,7 +725,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
     untrusted: false,
     depth: Number(ctx.depth || 0),
     });
-  } catch (error) { return {ok:false,text:error.message}; }
+  } catch (error) { return refuse(error.message, ERROR_CODES.SERVER_UNAVAILABLE); }
 
   const started = ctx.subagents.getBatch?.(runPromise.batchId);
   if (started) started.byAgent = true;
@@ -737,7 +777,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
       });
       if (outcome.cancelled || ctx.signal?.aborted) {
         onAbort();
-        return { ok: false, text: 'Alt ajan görevi durduruldu.' };
+        return { ok: false, text: STOPPED };
       }
       const unheard = () => { if (started) started.unheard = asked; };
       if (outcome.gone) {
@@ -755,7 +795,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
   try {
     const settled = await runPromise;
     if (ctx.signal?.aborted) {
-      return { ok: false, text: 'Alt ajan görevi durduruldu.' };
+      return { ok: false, text: STOPPED };
     }
     return { ok: true, text: formatSubagentSummary(settled) };
   } catch (e) {

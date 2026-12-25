@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Windows desktop AI companion with a dynamic island, Slime assistant, multi-provider AI workspace, voice and local tools.",
   "homepage": "https://github.com/ardadgnyt/ProjectCharles",
   "license": "GPL-3.0-or-later",
@@ -11,8 +11,8 @@
   ],
   "architecture": {
     "64bit": {
-      "url": "https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-setup-1.3.0.zip",
-      "hash": "845ca59e3f8e3d2157e030808311a08523c0f396c3b7bfbcb1e19b50b8e184a1",
+      "url": "https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-setup-1.3.1.zip",
+      "hash": "f696d48e42d11fdf36d66dcaaf2a27ffa453f28ec465f814849fc321be950bd7",
       "bin": [
         [
           "CharlesSetup.exe",

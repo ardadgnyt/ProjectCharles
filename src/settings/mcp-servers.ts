@@ -1254,10 +1254,10 @@ export function mcpServersUI(api: any, notice: (s: string) => void) {
         ? table(
             'mcp-table-stats',
             t(title),
-            ['Ad', 'Çağrı', 'Başarı', 'Hata', 'İptal edilen', 'Zaman aşımı', 'p50', 'p95'],
+            ['Ad', 'Çağrı', 'Başarı', 'Hata', 'Reddedilen', 'İptal edilen', 'Zaman aşımı', 'p50', 'p95'],
             rows.map((row) => [
               raw('td', 'mcp-wrap', statName(row)),
-              ...[row?.calls, row?.success, row?.errors, row?.cancelled, row?.timeouts].map((n) =>
+              ...[row?.calls, row?.success, row?.errors, row?.denied, row?.cancelled, row?.timeouts].map((n) =>
                 el('td', 'mcp-num', number(n)),
               ),
               ...[row?.p50Ms, row?.p95Ms].map((n) => el('td', 'mcp-num', millis(n))),
@@ -1296,13 +1296,27 @@ export function mcpServersUI(api: any, notice: (s: string) => void) {
         ),
       );
     }
+    const retention = metrics?.retention;
+    const retentionNote =
+      retention?.days && retention?.records
+        ? ' ' +
+          tf('Son {days} gün veya en fazla {records} kayıt saklanır.', {
+            days: number(retention.days),
+            records: number(retention.records),
+          })
+        : '';
     section.append(
       el(
         'p',
         'hint',
-        t('Geçici sohbetler hariç tutulur. Hiçbir telemetri dışa gönderilmez; sayılar bu bilgisayarda kalır.'),
+        t('Geçici sohbetler hariç tutulur. Hiçbir telemetri dışa gönderilmez; sayılar bu bilgisayarda kalır.') +
+          retentionNote,
       ),
     );
+    const metricWarnings: any[] = Array.isArray(metrics?.warnings) ? metrics.warnings : [];
+    for (const w of metricWarnings) {
+      section.append(el('p', 'mcp-warn', t(String(w))));
+    }
     panelOf('stats').replaceChildren(section);
     if (!metrics || metrics.failed || metrics.empty) {
       const text = !metrics ? 'Yükleniyor…' : metrics.failed ? 'İstatistikler okunamadı.' : 'Henüz ölçüm yok.';
@@ -1315,14 +1329,17 @@ export function mcpServersUI(api: any, notice: (s: string) => void) {
       ['Toplam çağrı', number(sum.calls)],
       ['Başarı', number(sum.success)],
       ['Hata', number(sum.errors)],
+      ['Reddedilen', number(sum.denied)],
       ['İptal edilen', number(sum.cancelled)],
       ['Zaman aşımı', number(sum.timeouts)],
       ['Yeniden deneme', number(sum.retries)],
       ['Medyan p50', millis(sum.p50Ms)],
       ['p95', millis(sum.p95Ms)],
       ['Ort. kuyruk', millis(sum.avgQueueMs)],
-      ['Ölçülen token', number(sum.measuredTokens)],
+      ['Ort. onay', millis(sum.avgApprovalMs)],
+      ...(sum.measuredTokens > 0 ? ([['Ölçülen token', number(sum.measuredTokens)]] as [string, string][]) : []),
       ['Tahmini şema maliyeti', number(sum.estimatedSchemaTokens)],
+      ['Tahmini sonuç maliyeti', number(sum.estimatedResultTokens)],
     ];
     const clear = keyed(
       btn('danger', t('İstatistikleri temizle'), () => {}, 'trash'),
@@ -1411,6 +1428,13 @@ export function mcpServersUI(api: any, notice: (s: string) => void) {
     if (!shown()) return; // read and drawn again when the page opens
     if (complete) render();
     else void load();
+  });
+  api.onMcpMetricsChanged?.((next: any) => {
+    const complete = typeof next?.empty === 'boolean';
+    if (complete) metrics = next;
+    if (!shown() || tab !== 'stats') return;
+    if (complete) render();
+    else void loadMetrics();
   });
 
   document.addEventListener('charles-language', () => {

@@ -3,6 +3,7 @@
 // process; the page only sends it. A few renderer settings live in localStorage, so they are
 // read here and passed along as `local`; after a restore they come back as status.localRestore.
 import { t } from './i18n';
+import { refreshOnShow } from './refresh-on-show';
 
 // localStorage keys that travel with a backup (same list as LOCAL_KEYS / LOCAL_PREFIXES in
 // app/personal/profile-backup.cjs)
@@ -98,9 +99,12 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
   let working = false;
   let workingProgressLabel = '';
   let lastPercent = 0;
-  const say = (text: string, kind: '' | 'ok' | 'error' = '') => {
+  let statusFromProgress = false;
+  let lastShownErrorAt = 0;
+  const say = (text: string, kind: '' | 'ok' | 'error' = '', fromProgress = false) => {
     status.textContent = text;
     status.dataset.kind = kind;
+    statusFromProgress = fromProgress;
   };
   const fail = (e: any) => {
     const message = t(clean(e) || 'İşlem tamamlanamadı.');
@@ -139,10 +143,11 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
   );
   const savePw = button('Parolayı kaydet', () => {
     const a = pw1.value;
+    const b = pw2.value;
     if ([...a].length < MIN_PASSWORD) return fail(t('Parola en az 10 karakter olmalı.'));
-    if (a !== pw2.value) return fail(t('Parolalar eşleşmiyor.'));
+    if (a !== b) return fail(t('Parolalar eşleşmiyor.'));
     void run('Parola kaydediliyor…', async () => {
-      await api.profileSyncPassword({ password: a, confirm: pw2.value });
+      await api.profileSyncPassword({ password: a, confirm: b });
       pw1.value = pw2.value = '';
       pwEdit = false;
       say(t('Parola bu bilgisayarda Windows şifrelemesiyle saklandı.'), 'ok');
@@ -198,11 +203,14 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
   const driveBox = el('div', 'profile-sync-block');
   const driveInfo = el('p', 'profile-sync-info');
   const drive = toggle('Drive yedeği', 'Yedek Google Drive’ın gizli uygulama klasörüne yüklenir; Drive’daki diğer dosyalarını göremez.');
-  drive.input.onchange = () =>
+  drive.input.onchange = () => {
+    // Capture the toggled value before run() calls paint(), which restores controls from saved state.
+    const driveEnabled = drive.input.checked;
     void run('Ayar kaydediliyor…', async () => {
-      await api.profileSyncConfigure({ driveEnabled: drive.input.checked });
+      await api.profileSyncConfigure({ driveEnabled });
       say(t('Kaydedildi.'), 'ok');
     });
+  };
   const connect = button('Drive iznini ver', () =>
     void run('Google hesabında izin bekleniyor…', async () => {
       await api.profileSyncConnect();
@@ -210,11 +218,14 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
     }),
   );
   const auto = toggle('Otomatik Senkronizasyon', 'Değişikliklerden birkaç dakika sonra, en fazla yarım saatte bir Drive’a yedekler. Kayıtlı parola gerekir.');
-  auto.input.onchange = () =>
+  auto.input.onchange = () => {
+    // Capture the toggled value before run() calls paint(), which restores controls from saved state.
+    const autoEnabled = auto.input.checked;
     void run('Ayar kaydediliyor…', async () => {
-      await api.profileSyncConfigure({ auto: auto.input.checked });
+      await api.profileSyncConfigure({ auto: autoEnabled });
       say(t('Kaydedildi.'), 'ok');
     });
+  };
   const driveRow = el('div', 'button-row');
   driveBox.append(el('h4', '', 'Google Drive'), driveInfo, drive.row, auto.row, driveRow);
 
@@ -469,7 +480,6 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
     conflictBox.querySelectorAll('button').forEach((b) => (b.disabled = off));
     pendingBox.hidden = !s.pendingRestore;
     pendingBox.querySelectorAll('button').forEach((b) => (b.disabled = working));
-    if (!working && s.lastError?.message && !status.textContent) say(t('Son otomatik yedek başarısız:') + ' ' + t(s.lastError.message), 'error');
     const prog = s.progress && typeof s.progress === 'object' ? s.progress : null;
     const showProg = Boolean(prog || workingProgressLabel || (s.busy && s.busy !== 'check'));
     progBox.hidden = !showProg;
@@ -483,9 +493,19 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
       progPct.textContent = pct + '%';
       progBar.setAttribute('aria-valuenow', String(pct));
       progFill.style.width = pct + '%';
-      say(lbl + ' ' + pct + '%');
-    } else if (!working && s.busy && !status.textContent) {
-      say(t('Yedek işlemi sürüyor…'));
+      say(lbl + ' ' + pct + '%', '', true);
+    } else {
+      if (statusFromProgress) say('');
+      if (!working && s.lastError?.message) {
+        const errAt = Number(s.lastError.at) || 0;
+        if (!status.textContent || errAt > lastShownErrorAt) {
+          lastShownErrorAt = errAt || Date.now();
+          const prefix = s.lastError.auto === false ? '' : t('Son otomatik yedek başarısız:') + ' ';
+          say(prefix + t(s.lastError.message), 'error');
+        }
+      } else if (!working && s.busy && !status.textContent) {
+        say(t('Yedek işlemi sürüyor…'), '', true);
+      }
     }
   }
   // settings saved by a restore that live in this page's localStorage
@@ -518,6 +538,9 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
   });
 
   card.append(status, conflictBox, pendingBox, pwBox, driveBox, incBox, actBox, missingBox);
+  refreshOnShow(card, () => {
+    if (!working) void refresh();
+  });
   paint();
   void refresh();
   void paintMissing();
