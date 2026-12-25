@@ -148,5 +148,6 @@ export const english130sync: Record<string, string> = {
   'Google Drive’a bağlanılamadı. İnternet bağlantını kontrol et.': 'Could not reach Google Drive. Check your internet connection.',
   'Google Drive erişimi reddedildi (403).': 'Google Drive access was denied (403).',
   'Drive’daki yedek bulunamadı (404). Başka bir cihaz silmiş olabilir.': 'The backup on Drive was not found (404). Another device may have deleted it.',
+  'Google Drive yüklemesi ilerlemedi.': 'The Google Drive upload made no progress.',
   'Yedek dosyası çok büyük.': 'The backup file is too large.',
 };

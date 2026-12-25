@@ -107,14 +107,31 @@ function describe(file) {
   };
 }
 
+function parseRangeEnd(header) {
+  if (typeof header !== 'string') return null;
+  const m = /^bytes=\d+-(\d+)$/i.exec(header.trim());
+  if (!m) return null;
+  const end = Number(m[1]);
+  return Number.isSafeInteger(end) && end >= 0 ? end : null;
+}
+
+function isRetryableChunkError(e) {
+  const code = String(e?.code || '');
+  if (['timeout', 'network', 'rate', 'server'].includes(code)) return true;
+  const status = Number(e?.status) || 0;
+  return status === 429 || status >= 500;
+}
+
 class DriveBackup {
-  constructor({ access, timeoutMs = 60000, maxBytes = MAX_BYTES, keep = KEEP, multipartLimit = MULTIPART_LIMIT, chunkSize = CHUNK_SIZE } = {}) {
+  constructor({ access, timeoutMs = 60000, maxBytes = MAX_BYTES, keep = KEEP, multipartLimit = MULTIPART_LIMIT, chunkSize = CHUNK_SIZE, maxChunkRetries = 3, retryDelayMs = 1000 } = {}) {
     this.access = access || null;
     this.timeoutMs = timeoutMs;
     this.maxBytes = maxBytes;
     this.keep = keep;
     this.multipartLimit = multipartLimit;
     this.chunkSize = Math.max(256 * 1024, chunkSize);
+    this.maxChunkRetries = Math.max(0, Number(maxChunkRetries) || 0);
+    this.retryDelayMs = Math.max(0, Number(retryDelayMs) || 0);
   }
   state() {
     const a = this.access;
@@ -229,34 +246,101 @@ class DriveBackup {
         body: JSON.stringify(metadata),
       });
       const location = start.headers?.get?.('location');
+      await start.body?.cancel?.().catch?.(() => {});
       let u;
       try {
         u = new URL(location);
       } catch {}
       if (!u || u.protocol !== 'https:' || u.hostname !== 'www.googleapis.com' || !u.pathname.startsWith('/upload/drive/v3/files'))
         throw fail('Google Drive yükleme adresi vermedi.', 'bad_response');
+      const wait = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
       let offset = 0;
+      let retries = 0;
       while (offset < data.length) {
         const end = Math.min(data.length, offset + this.chunkSize);
         const chunk = data.subarray(offset, end);
         const isLast = end === data.length;
-        r = await this.call(
-          u.href,
-          {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'Content-Range': `bytes ${offset}-${end - 1}/${data.length}`,
+        try {
+          r = await this.call(
+            u.href,
+            {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'Content-Range': `bytes ${offset}-${end - 1}/${data.length}`,
+              },
+              body: chunk,
             },
-            body: chunk,
-          },
-          chunk.length,
-          isLast ? {} : { allowStatuses: [308] },
-        );
-        offset = end;
-        report?.(offset / data.length);
-        if (r.status === 200 || r.status === 201) break;
+            chunk.length,
+            { allowStatuses: [308] },
+          );
+        } catch (err) {
+          if (!isRetryableChunkError(err) || retries >= this.maxChunkRetries) throw err;
+          retries++;
+          await wait(this.retryDelayMs * retries);
+          let probe;
+          try {
+            probe = await this.call(
+              u.href,
+              {
+                method: 'PUT',
+                headers: { 'Content-Range': `bytes */${data.length}` },
+                body: Buffer.alloc(0),
+              },
+              0,
+              { allowStatuses: [308] },
+            );
+          } catch (probeErr) {
+            if (!isRetryableChunkError(probeErr) || retries >= this.maxChunkRetries) throw probeErr;
+            continue;
+          }
+          if (probe.status === 200 || probe.status === 201) {
+            r = probe;
+            offset = data.length;
+            report?.(1);
+            break;
+          }
+          const ack = parseRangeEnd(probe.headers?.get?.('range'));
+          await probe.body?.cancel?.().catch?.(() => {});
+          const next = ack !== null ? Math.min(data.length, ack + 1) : 0;
+          if (next > offset) retries = 0;
+          offset = next;
+          report?.(offset / data.length);
+          continue;
+        }
+        if (r.status === 200 || r.status === 201) {
+          offset = data.length;
+          report?.(1);
+          break;
+        }
+        // 308 Resume Incomplete: respect Google Drive's Range header if partial and release the body
+        const nextLoc = r.headers?.get?.('location');
+        if (nextLoc) {
+          try {
+            const nextU = new URL(nextLoc);
+            if (nextU.protocol === 'https:' && nextU.hostname === 'www.googleapis.com' && nextU.pathname.startsWith('/upload/drive/v3/files')) u = nextU;
+          } catch {}
+        }
+        const ack = parseRangeEnd(r.headers?.get?.('range'));
+        await r.body?.cancel?.().catch?.(() => {});
+        if (ack !== null) {
+          const next = Math.min(data.length, ack + 1);
+          if (next <= offset) {
+            if (retries >= this.maxChunkRetries) throw fail('Google Drive yüklemesi ilerlemedi.', 'bad_response');
+            retries++;
+            await wait(this.retryDelayMs * retries);
+            continue;
+          }
+          offset = next;
+          retries = 0;
+          report?.(offset / data.length);
+          if (offset >= data.length) throw fail('Google Drive yüklemeyi doğrulamadı.', 'bad_response');
+          continue;
+        }
         if (isLast) throw fail('Google Drive yüklemeyi doğrulamadı.', 'bad_response');
+        offset = end;
+        retries = 0;
+        report?.(offset / data.length);
       }
     }
     let file;

@@ -95,20 +95,37 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
 
+  const actStatus = el('p', 'profile-sync-line profile-sync-action-line');
+  actStatus.setAttribute('role', 'status');
+  actStatus.setAttribute('aria-live', 'polite');
+
   let state: any = null;
   let working = false;
   let workingProgressLabel = '';
   let lastPercent = 0;
   let statusFromProgress = false;
   let lastShownErrorAt = 0;
+  const setActionLine = (text: string, kind: '' | 'ok' | 'error' = '') => {
+    actStatus.textContent = text;
+    actStatus.dataset.kind = kind;
+  };
   const say = (text: string, kind: '' | 'ok' | 'error' = '', fromProgress = false) => {
     status.textContent = text;
     status.dataset.kind = kind;
     statusFromProgress = fromProgress;
+    if (!fromProgress && kind) {
+      workingProgressLabel = '';
+      if (kind === 'error') lastShownErrorAt = Math.max(lastShownErrorAt, Number(state?.lastError?.at) || 0, Date.now());
+    }
   };
-  const fail = (e: any) => {
+  const sayAction = (text: string, kind: '' | 'ok' | 'error' = '') => {
+    say(text, kind);
+    setActionLine(text, kind);
+  };
+  const fail = (e: any, showInActions = false) => {
     const message = t(clean(e) || 'İşlem tamamlanamadı.');
     say(message, 'error');
+    if (showInActions) setActionLine(message, 'error');
     notice(message);
   };
   const run = async (label: string, fn: () => Promise<any>, showProgress = false) => {
@@ -116,12 +133,13 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
     working = true;
     workingProgressLabel = showProgress ? label : '';
     lastPercent = 0;
+    if (showProgress) setActionLine('');
     say(t(label));
     paint();
     try {
       return await fn();
     } catch (e) {
-      fail(e);
+      fail(e, showProgress);
       return undefined;
     } finally {
       working = false;
@@ -270,8 +288,8 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
         'Yedekleniyor…',
         async () => {
           const r = await api.profileSyncBackup({ local: readLocal(), password: takeOnce() });
-          if (r?.conflict) say(t('Drive’da bu bilgisayarın görmediği bir yedek var. Aşağıdan ne yapılacağını seç.'), 'error');
-          else if (r?.uploaded) say(t('Drive’a yedeklendi.') + ' ' + size(r.size), 'ok');
+          if (r?.conflict) sayAction(t('Drive’da bu bilgisayarın görmediği bir yedek var. Aşağıdan ne yapılacağını seç.'), 'error');
+          else if (r?.uploaded) sayAction(t('Drive’a yedeklendi.') + ' ' + size(r.size), 'ok');
         },
         true,
       ),
@@ -283,8 +301,8 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
       'Şifreli yedek hazırlanıyor…',
       async () => {
         const r = await api.profileSyncExport({ local: readLocal(), password: takeOnce() });
-        if (r?.exported) say(t('Şifreli yedek dosyası kaydedildi.') + ' ' + size(r.size), 'ok');
-        else if (r?.canceled) say('');
+        if (r?.exported) sayAction(t('Şifreli yedek dosyası kaydedildi.') + ' ' + size(r.size), 'ok');
+        else if (r?.canceled) sayAction('');
       },
       true,
     ),
@@ -310,7 +328,7 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
 
   const askBox = el('div', 'profile-sync-ask');
   askBox.hidden = true;
-  actBox.append(el('h4', '', 'Yedekle ve geri yükle'), once, actRow, progBox, askBox);
+  actBox.append(el('h4', '', 'Yedekle ve geri yükle'), once, actRow, progBox, actStatus, askBox);
 
   // restore: replace or merge, then "are you sure?"
   function ask(source: 'drive' | 'file') {
@@ -327,9 +345,9 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
         async () => {
           const args = { mode, password: takeOnce(), restart: false };
           const r = source === 'drive' ? await api.profileSyncRestore(args) : await api.profileSyncImport(args);
-          if (r?.canceled) return say('');
+          if (r?.canceled) return sayAction('');
           askBox.hidden = true;
-          if (r?.staged) say(t('Geri yükleme hazır. Charles yeniden açıldığında uygulanacak.'), 'ok');
+          if (r?.staged) sayAction(t('Geri yükleme hazır. Charles yeniden açıldığında uygulanacak.'), 'ok');
         },
         true,
       );
@@ -353,8 +371,8 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
       resolution === 'upload' ? 'Yedekleniyor…' : 'Drive’dan indiriliyor…',
       async () => {
         const r = await api.profileSyncBackup({ resolution, local: readLocal(), password: takeOnce() });
-        if (r?.uploaded) say(t('Drive’a yedeklendi.') + ' ' + size(r.size), 'ok');
-        else if (r?.staged) say(t('Geri yükleme hazır. Charles yeniden açıldığında uygulanacak.'), 'ok');
+        if (r?.uploaded) sayAction(t('Drive’a yedeklendi.') + ' ' + size(r.size), 'ok');
+        else if (r?.staged) sayAction(t('Geri yükleme hazır. Charles yeniden açıldığında uygulanacak.'), 'ok');
       },
       true,
     );
@@ -493,7 +511,7 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
       progPct.textContent = pct + '%';
       progBar.setAttribute('aria-valuenow', String(pct));
       progFill.style.width = pct + '%';
-      say(lbl + ' ' + pct + '%', '', true);
+      if (!status.dataset.kind || statusFromProgress) say(lbl + ' ' + pct + '%', '', true);
     } else {
       if (statusFromProgress) say('');
       if (!working && s.lastError?.message) {

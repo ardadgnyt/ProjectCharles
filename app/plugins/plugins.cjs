@@ -673,12 +673,33 @@ class Plugins {
         let refreshed = false;
         for (;;) {
           const token = await this.token('google', { forceRefresh: refreshed });
+          // redirect:'manual' never follows redirects (the token never leaves googleapis.com) while
+          // still letting Google Drive's HTTP 308 Resume Incomplete response pass through for
+          // chunked resumable uploads (redirect:'error' rejects every 308 in Node fetch/undici).
           const r = await this.fetch(u.href, {
             ...options,
             headers: { ...(options.headers || {}), Authorization: 'Bearer ' + token },
-            redirect: 'error',
+            redirect: 'manual',
           });
+          if (r.status >= 300 && r.status < 400) {
+            const loc = r.headers?.get?.('location');
+            let safe308 = r.status === 308 && !loc;
+            if (r.status === 308 && loc) {
+              try {
+                const target = new URL(loc, u.href);
+                safe308 =
+                  target.protocol === 'https:' &&
+                  target.hostname === 'www.googleapis.com' &&
+                  target.pathname.startsWith('/upload/drive/v3/files');
+              } catch {}
+            }
+            if (!safe308) {
+              await r.body?.cancel?.().catch?.(() => {});
+              throw Error('Beklenmeyen Google Drive yönlendirmesi.');
+            }
+          }
           if (r.status === 401 && !refreshed && this.data.tokens.google?.refresh_token) {
+            await r.body?.cancel?.().catch?.(() => {});
             refreshed = true;
             continue;
           }

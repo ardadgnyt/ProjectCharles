@@ -165,10 +165,10 @@ Release **v1.3.1 Stable** was scanned locally on 25 December 2026 with **Kaspers
 
 | File | Objects scanned | Result | SHA-256 |
 | --- | --- | --- | --- |
-| `CharlesSetup.exe` *(inside `charles-setup-1.3.1.zip`)* | 9,490 / 9,490 OK | 0 detections | `a4c637ec6960c4d2ca4098e94bb66a49ad3bc72e000cbbcb463575769405c38a` |
-| `charles-update-1.3.1.zip` | 4,127 / 4,127 OK | 0 detections | `bd3594c02f4ba26b0c1889a1bd6afe50f54e780afc07b012121a64f0648daff4` |
+| `CharlesSetup.exe` *(inside `charles-setup-1.3.1.zip`)* | 9,490 / 9,490 OK | 0 detections | `42795a4fc8abf3b0e012b021ea7b50eaf1325a3e8affbc48bc255c0e5cbd62c2` |
+| `charles-update-1.3.1.zip` | 4,127 / 4,127 OK | 0 detections | `f672cad913088f9bddb5660e63aace09933a521af4f51783f7175a92887d8c48` |
 
-- `charles-setup-1.3.1.zip` SHA-256: `f696d48e42d11fdf36d66dcaaf2a27ffa453f28ec465f814849fc321be950bd7`
+- `charles-setup-1.3.1.zip` SHA-256: `b3ad91dd56d12f6631c02a5bd84a3cbd1ec914127e776cf569d242d765183c65`
 - Full scan statistics and log excerpts: [docs/SCAN-v1.3.1.md](docs/SCAN-v1.3.1.md) · [Code signing details](docs/SIGNING.md)
 - Note: the Windows installer is unsigned, and a local antivirus scan cannot verify publisher identity or guarantee safety.
 
