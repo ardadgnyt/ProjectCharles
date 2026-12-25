@@ -529,6 +529,7 @@ contextBridge.exposeInMainWorld('charles', {
   profileSyncExport: (value) => invoke('profile-sync-export', value),
   profileSyncImport: (value) => invoke('profile-sync-import', value),
   profileSyncMissingPaths: () => invoke('profile-sync-missing-paths'),
+  profileSyncDismissPrompt: () => invoke('profile-sync-dismiss-prompt'),
   onProfileSync: (callback) => {
     const fn = (_e, value) => callback(value);
     ipcRenderer.on('profile-sync-status', fn);

@@ -58,8 +58,12 @@ function registerProfileSyncIpc({ safeHandler, sync, dialog, getWindow = () => n
   };
   const afterStage = async (result, opts) => {
     if (opts.restart === true && result?.staged && restart) {
-      await restart();
-      return scrub({ ...result, restarting: true });
+      try {
+        await restart();
+        return scrub({ ...result, restarting: true });
+      } catch (e) {
+        return scrub({ ...result, restarting: false, restartError: String(e?.message || e || 'Yeniden başlatılamadı.') });
+      }
     }
     return scrub(result);
   };
@@ -108,7 +112,14 @@ function registerProfileSyncIpc({ safeHandler, sync, dialog, getWindow = () => n
     guard();
     const v = options(value);
     if (v.resolution !== undefined && !RESOLUTIONS.includes(v.resolution)) throw Error('Geçersiz çakışma seçimi.');
-    const result = await sync.backupNow({ resolution: v.resolution, local: local(v.local), password: password(v.password) });
+    if (v.expectedRevision !== undefined && (typeof v.expectedRevision !== 'string' || v.expectedRevision.length > 128))
+      throw Error('Geçersiz yedek sürümü.');
+    const result = await sync.backupNow({
+      resolution: v.resolution,
+      local: local(v.local),
+      password: password(v.password),
+      expectedRevision: v.expectedRevision,
+    });
     return afterStage(result, v);
   });
   safeHandler('profile-sync-check', async () => {
@@ -158,6 +169,10 @@ function registerProfileSyncIpc({ safeHandler, sync, dialog, getWindow = () => n
   safeHandler('profile-sync-missing-paths', () => {
     if (demo || !sync) return [];
     return sync.missingPaths();
+  });
+  safeHandler('profile-sync-dismiss-prompt', () => {
+    guard();
+    return scrub(sync.dismissStartupPrompt());
   });
 }
 

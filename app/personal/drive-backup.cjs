@@ -23,6 +23,13 @@ function fail(message, code, status) {
   return e;
 }
 
+/** Caps a Google Drive appProperties value by UTF-8 bytes so key+value always stays under Drive's 124-byte limit. */
+function capUtf8(value, maxBytes = 100) {
+  let s = String(value || '').replace(/[\r\n\t\x00-\x1f]/g, ' ').trim();
+  while (s && Buffer.byteLength(s, 'utf8') > maxBytes) s = s.slice(0, -1);
+  return s;
+}
+
 async function reasons(r) {
   const out = [];
   try {
@@ -216,7 +223,7 @@ class DriveBackup {
       rev: String(meta.rev || crypto.randomUUID()).slice(0, 64),
       createdAt: String(createdAt),
       deviceId: String(meta.deviceId || '').slice(0, 64),
-      deviceName: String(meta.deviceName || '').slice(0, 40),
+      deviceName: capUtf8(meta.deviceName, 100),
       appVersion: String(meta.appVersion || '').slice(0, 32),
       format: '1',
     };

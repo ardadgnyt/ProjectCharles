@@ -49,6 +49,29 @@ export const english130sync: Record<string, string> = {
   'Otomatik Senkronizasyon': 'Automatic Sync',
   'Değişikliklerden birkaç dakika sonra, en fazla yarım saatte bir Drive’a yedekler. Kayıtlı parola gerekir.':
     'Backs up to Drive a few minutes after changes, at most every half hour. Needs a saved password.',
+  'Açılışta Drive’ı kontrol eder; yerel daha yeniyse yedekler, Drive’da yeni yedek varsa sorar. Değişikliklerden sonra da otomatik yedekler.':
+    'Checks Drive at start-up; backs up if local is newer, or asks if Drive has a newer backup. Also backs up automatically after changes.',
+  'Daha yeni bir yedek bulundu': 'Newer backup found',
+  'Google Drive’da bu bilgisayardakinden farklı veya daha yeni bir profil yedeği bulundu. Hangi sürümü tercih edeceksiniz?':
+    'A different or newer profile backup was found on Google Drive. Which version do you want to use?',
+  'Drive yedeği (Yeni sürüm)': 'Drive backup (Newer version)',
+  'Bu bilgisayar (Yerel sürüm)': 'This PC (Local version)',
+  'Son yerel değişiklik:': 'Last local change:',
+  'Bu yedek farklı bir parolayla şifrelenmiş. Açmak için parolayı veya kurtarma anahtarını gir.':
+    'This backup is encrypted with a different password. Enter the password or recovery key to open it.',
+  'Yeni sürümü yükle (Drive)': 'Load newer version (Drive)',
+  'Drive’daki yedeği indirir ve uygulamak için Charles’ı yeniden başlatır.':
+    'Downloads the backup from Drive and restarts Charles to apply it.',
+  'Birleştirerek yükle': 'Merge and load',
+  'Yerel ve Drive sohbetlerini birleştirir ve Charles’ı yeniden başlatır.':
+    'Merges local and Drive chats and restarts Charles.',
+  'Eski (yerel) sürümü kullan': 'Keep older (local) version',
+  'Bu bilgisayardaki sürümü korur ve Drive yedeğini baştan alarak günceller.':
+    'Keeps the version on this PC and overwrites the Drive backup with a fresh one.',
+  'Şimdi değil': 'Not now',
+  'Yedek indirildi; Charles yeniden başlatılıyor…': 'Backup downloaded; restarting Charles…',
+  'Drive’a yeni yedek yüklendi.': 'Uploaded a new backup to Drive.',
+  'Parola gerekli.': 'A password is required.',
   'Yedeğe girenler': 'What is included',
   'API anahtarları ve hesap bağlantıları': 'API keys and account connections',
   'Kapalıyken anahtarlar, girişler ve çerezler yedeğe hiç girmez. Açarsan yalnızca yedek parolası onları korur; parolası olan herkes hesaplarına erişebilir.':

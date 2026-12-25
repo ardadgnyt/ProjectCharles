@@ -235,7 +235,11 @@ export function profileSyncCard(api: any, notice: (s: string) => void): HTMLElem
       say(t('Google Drive yedeği bağlandı.'), 'ok');
     }),
   );
-  const auto = toggle('Otomatik Senkronizasyon', 'Değişikliklerden birkaç dakika sonra, en fazla yarım saatte bir Drive’a yedekler. Kayıtlı parola gerekir.');
+  // v1.3.2 (v1.3.0: Değişikliklerden birkaç dakika sonra, en fazla yarım saatte bir Drive’a yedekler. Kayıtlı parola gerekir.)
+  const auto = toggle(
+    'Otomatik Senkronizasyon',
+    'Açılışta Drive’ı kontrol eder; yerel daha yeniyse yedekler, Drive’da yeni yedek varsa sorar. Değişikliklerden sonra da otomatik yedekler.',
+  );
   auto.input.onchange = () => {
     // Capture the toggled value before run() calls paint(), which restores controls from saved state.
     const autoEnabled = auto.input.checked;

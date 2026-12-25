@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.1-stable" aria-label="v1.3.1 Stable" title="v1.3.1 Stable"><img alt="v1.3.1 Stable" src="https://img.shields.io/badge/version-v1.3.1%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.2-stable" aria-label="v1.3.2 Stable" title="v1.3.2 Stable"><img alt="v1.3.2 Stable" src="https://img.shields.io/badge/version-v1.3.2%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -34,8 +34,8 @@
 
 | Windows x64 | Package | Checksum |
 | --- | --- | --- |
-| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-setup-1.3.1.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-setup-1.3.1.zip.sha256) |
-| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-update-1.3.1.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.1-stable/charles-update-1.3.1.zip.sha256) |
+| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-setup-1.3.2.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-setup-1.3.2.zip.sha256) |
+| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-update-1.3.2.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-update-1.3.2.zip.sha256) |
 
 For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is currently unsigned; see [Kaspersky scan results](#kaspersky-scan-results) and [code signing details](docs/SIGNING.md). The archive includes the executable’s own checksum.
 
@@ -161,15 +161,15 @@ Charles stores chats, settings and Windows-encrypted (DPAPI) account keys in `%A
 
 ## Kaspersky scan results
 
-Release **v1.3.1 Stable** was scanned locally on 25 December 2026 with **Kaspersky 21.27.6.532** (AV bases `2026-12-25 13:46:00`, deep scan with iChecker and iSwift disabled) and returned **0 detections, 0 suspicions, and 0 errors**:
+Release **v1.3.2 Stable** was scanned locally on 26 December 2026 with **Kaspersky 21.27.6.532** (databases updated `2026-12-25 23:48:08`, deep scan with iChecker and iSwift disabled) and returned **0 detections, 0 suspicions, and 0 errors**:
 
 | File | Objects scanned | Result | SHA-256 |
 | --- | --- | --- | --- |
-| `CharlesSetup.exe` *(inside `charles-setup-1.3.1.zip`)* | 9,490 / 9,490 OK | 0 detections | `42795a4fc8abf3b0e012b021ea7b50eaf1325a3e8affbc48bc255c0e5cbd62c2` |
-| `charles-update-1.3.1.zip` | 4,127 / 4,127 OK | 0 detections | `f672cad913088f9bddb5660e63aace09933a521af4f51783f7175a92887d8c48` |
+| `CharlesSetup.exe` *(inside `charles-setup-1.3.2.zip`)* | 9,489 / 9,489 OK | 0 detections | `371f3de45873daeb48d5dec92ffb71cad5be79d9c068d1a10dd228751a62b8c7` |
+| `charles-update-1.3.2.zip` | 4,128 / 4,128 OK | 0 detections | `68bc046bc722df3b8a9e26a495db0c106894405dcf079373e41135079274395e` |
 
-- `charles-setup-1.3.1.zip` SHA-256: `b3ad91dd56d12f6631c02a5bd84a3cbd1ec914127e776cf569d242d765183c65`
-- Full scan statistics and log excerpts: [docs/SCAN-v1.3.1.md](docs/SCAN-v1.3.1.md) · [Code signing details](docs/SIGNING.md)
+- `charles-setup-1.3.2.zip` SHA-256: `3b49f78c13e79e9ef5b9be37ef354628111f2f271e44a2c9334ae037088cca62`
+- Full scan statistics and log excerpts: [docs/SCAN-v1.3.2.md](docs/SCAN-v1.3.2.md) · [Code signing details](docs/SIGNING.md)
 - Note: the Windows installer is unsigned, and a local antivirus scan cannot verify publisher identity or guarantee safety.
 
 <details>

@@ -147,7 +147,31 @@ export const de: Record<string, string> = {
   'Google Drive access was denied (403).': 'Der Zugriff auf Google Drive wurde verweigert (403).',
   'The backup on Drive was not found (404). Another device may have deleted it.':
     'Die Sicherung in Drive wurde nicht gefunden (404). Vielleicht hat ein anderes Gerät sie gelöscht.',
+  'The Google Drive upload made no progress.': 'Der Google-Drive-Upload hat keinen Fortschritt gemacht.',
   'The backup file is too large.': 'Die Sicherungsdatei ist zu groß.',
+  'Checks Drive at start-up; backs up if local is newer, or asks if Drive has a newer backup. Also backs up automatically after changes.':
+    'Prüft Drive beim Start; sichert, wenn lokal neuer ist, oder fragt nach, wenn Drive eine neuere Sicherung hat. Sichert auch automatisch nach Änderungen.',
+  'Newer backup found': 'Neuere Sicherung gefunden',
+  'A different or newer profile backup was found on Google Drive. Which version do you want to use?':
+    'In Google Drive wurde eine andere oder neuere Profilsicherung gefunden. Welche Version möchtest du verwenden?',
+  'Drive backup (Newer version)': 'Drive-Sicherung (Neuere Version)',
+  'This PC (Local version)': 'Dieser PC (Lokale Version)',
+  'Last local change:': 'Letzte lokale Änderung:',
+  'This backup is encrypted with a different password. Enter the password or recovery key to open it.':
+    'Diese Sicherung wurde mit einem anderen Passwort verschlüsselt. Gib zum Öffnen das Passwort oder den Wiederherstellungsschlüssel ein.',
+  'Load newer version (Drive)': 'Neuere Version laden (Drive)',
+  'Downloads the backup from Drive and restarts Charles to apply it.':
+    'Lädt die Sicherung aus Drive herunter und startet Charles neu, um sie anzuwenden.',
+  'Merge and load': 'Zusammenführen und laden',
+  'Merges local and Drive chats and restarts Charles.':
+    'Führt lokale und Drive-Chats zusammen und startet Charles neu.',
+  'Keep older (local) version': 'Ältere (lokale) Version behalten',
+  'Keeps the version on this PC and overwrites the Drive backup with a fresh one.':
+    'Behält die Version auf diesem PC und aktualisiert die Drive-Sicherung durch eine neue.',
+  'Not now': 'Jetzt nicht',
+  'Backup downloaded; restarting Charles…': 'Sicherung heruntergeladen; Charles wird neu gestartet…',
+  'Uploaded a new backup to Drive.': 'Neue Sicherung auf Drive hochgeladen.',
+  'A password is required.': 'Ein Passwort ist erforderlich.',
 };
 
 export const fr: Record<string, string> = {
@@ -298,7 +322,31 @@ export const fr: Record<string, string> = {
   'Google Drive access was denied (403).': 'L’accès à Google Drive a été refusé (403).',
   'The backup on Drive was not found (404). Another device may have deleted it.':
     'La sauvegarde sur Drive est introuvable (404). Un autre appareil l’a peut-être supprimée.',
+  'The Google Drive upload made no progress.': 'L’envoi vers Google Drive n’a pas progressé.',
   'The backup file is too large.': 'Le fichier de sauvegarde est trop volumineux.',
+  'Checks Drive at start-up; backs up if local is newer, or asks if Drive has a newer backup. Also backs up automatically after changes.':
+    'Vérifie Drive au démarrage ; sauvegarde si la version locale est plus récente, ou demande si Drive a une sauvegarde plus récente. Sauvegarde aussi automatiquement après les modifications.',
+  'Newer backup found': 'Sauvegarde plus récente trouvée',
+  'A different or newer profile backup was found on Google Drive. Which version do you want to use?':
+    'Une sauvegarde de profil différente ou plus récente a été trouvée sur Google Drive. Quelle version veux-tu utiliser ?',
+  'Drive backup (Newer version)': 'Sauvegarde Drive (Version plus récente)',
+  'This PC (Local version)': 'Ce PC (Version locale)',
+  'Last local change:': 'Dernière modification locale :',
+  'This backup is encrypted with a different password. Enter the password or recovery key to open it.':
+    'Cette sauvegarde est chiffrée avec un autre mot de passe. Saisis le mot de passe ou la clé de récupération pour l’ouvrir.',
+  'Load newer version (Drive)': 'Charger la nouvelle version (Drive)',
+  'Downloads the backup from Drive and restarts Charles to apply it.':
+    'Télécharge la sauvegarde depuis Drive et redémarre Charles pour l’appliquer.',
+  'Merge and load': 'Fusionner et charger',
+  'Merges local and Drive chats and restarts Charles.':
+    'Fusionne les discussions locales et Drive puis redémarre Charles.',
+  'Keep older (local) version': 'Garder l’ancienne version (locale)',
+  'Keeps the version on this PC and overwrites the Drive backup with a fresh one.':
+    'Conserve la version de ce PC et remplace la sauvegarde Drive par une nouvelle.',
+  'Not now': 'Pas maintenant',
+  'Backup downloaded; restarting Charles…': 'Sauvegarde téléchargée ; redémarrage de Charles…',
+  'Uploaded a new backup to Drive.': 'Nouvelle sauvegarde envoyée sur Drive.',
+  'A password is required.': 'Un mot de passe est requis.',
 };
 
 export const es: Record<string, string> = {
@@ -449,7 +497,31 @@ export const es: Record<string, string> = {
   'Google Drive access was denied (403).': 'Se denegó el acceso a Google Drive (403).',
   'The backup on Drive was not found (404). Another device may have deleted it.':
     'No se encontró la copia en Drive (404). Puede que otro dispositivo la haya borrado.',
+  'The Google Drive upload made no progress.': 'La subida a Google Drive no avanzó.',
   'The backup file is too large.': 'El archivo de copia es demasiado grande.',
+  'Checks Drive at start-up; backs up if local is newer, or asks if Drive has a newer backup. Also backs up automatically after changes.':
+    'Comprueba Drive al iniciar; hace una copia si la versión local es más reciente o pregunta si hay una copia más reciente en Drive. También hace copias automáticas tras los cambios.',
+  'Newer backup found': 'Se encontró una copia más reciente',
+  'A different or newer profile backup was found on Google Drive. Which version do you want to use?':
+    'Se encontró una copia del perfil diferente o más reciente en Google Drive. ¿Qué versión prefieres usar?',
+  'Drive backup (Newer version)': 'Copia en Drive (Versión más reciente)',
+  'This PC (Local version)': 'Este PC (Versión local)',
+  'Last local change:': 'Último cambio local:',
+  'This backup is encrypted with a different password. Enter the password or recovery key to open it.':
+    'Esta copia está cifrada con otra contraseña. Escribe la contraseña o la clave de recuperación para abrirla.',
+  'Load newer version (Drive)': 'Cargar la versión nueva (Drive)',
+  'Downloads the backup from Drive and restarts Charles to apply it.':
+    'Descarga la copia de Drive y reinicia Charles para aplicarla.',
+  'Merge and load': 'Combinar y cargar',
+  'Merges local and Drive chats and restarts Charles.':
+    'Combina los chats locales y de Drive y reinicia Charles.',
+  'Keep older (local) version': 'Usar la versión anterior (local)',
+  'Keeps the version on this PC and overwrites the Drive backup with a fresh one.':
+    'Mantiene la versión de este PC y actualiza la copia de Drive creándola de nuevo.',
+  'Not now': 'Ahora no',
+  'Backup downloaded; restarting Charles…': 'Copia descargada; reiniciando Charles…',
+  'Uploaded a new backup to Drive.': 'Se subió una nueva copia a Drive.',
+  'A password is required.': 'Se necesita una contraseña.',
 };
 
 export const zh: Record<string, string> = {
@@ -589,5 +661,27 @@ export const zh: Record<string, string> = {
   'Could not reach Google Drive. Check your internet connection.': '无法连接 Google Drive。请检查你的网络连接。',
   'Google Drive access was denied (403).': 'Google Drive 访问被拒绝（403）。',
   'The backup on Drive was not found (404). Another device may have deleted it.': '在 Drive 中找不到该备份（404）。可能已被另一台设备删除。',
+  'The Google Drive upload made no progress.': 'Google Drive 上传没有进展。',
   'The backup file is too large.': '备份文件太大。',
+  'Checks Drive at start-up; backs up if local is newer, or asks if Drive has a newer backup. Also backs up automatically after changes.':
+    '启动时检查 Drive；若本地较新则自动备份，若 Drive 有较新备份则询问。更改后也会自动备份。',
+  'Newer backup found': '发现更新的备份',
+  'A different or newer profile backup was found on Google Drive. Which version do you want to use?':
+    '在 Google Drive 中发现了与这台电脑不同或更新的个人资料备份。你要使用哪个版本？',
+  'Drive backup (Newer version)': 'Drive 备份（较新版本）',
+  'This PC (Local version)': '这台电脑（本地版本）',
+  'Last local change:': '上次本地更改：',
+  'This backup is encrypted with a different password. Enter the password or recovery key to open it.':
+    '此备份使用了不同的密码加密。请输入密码或恢复密钥以打开它。',
+  'Load newer version (Drive)': '加载较新版本（Drive）',
+  'Downloads the backup from Drive and restarts Charles to apply it.': '从 Drive 下载备份并重启 Charles 以应用。',
+  'Merge and load': '合并并加载',
+  'Merges local and Drive chats and restarts Charles.': '合并本地与 Drive 聊天并重启 Charles。',
+  'Keep older (local) version': '使用旧的（本地）版本',
+  'Keeps the version on this PC and overwrites the Drive backup with a fresh one.':
+    '保留这台电脑上的版本，并重新备份以更新 Drive 备份。',
+  'Not now': '暂不',
+  'Backup downloaded; restarting Charles…': '备份已下载；正在重启 Charles…',
+  'Uploaded a new backup to Drive.': '已向 Drive 上传新备份。',
+  'A password is required.': '需要密码。',
 };

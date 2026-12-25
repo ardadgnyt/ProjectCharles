@@ -2416,10 +2416,15 @@ else {
           drive: new DriveBackup({ access: plugins.driveAccess() }),
           appVersion: app.getVersion(),
           onStatus: (s) => sendUi('profile-sync-status', s),
+          onStartupPrompt: () => {
+            fullscreenGate.run('activate', 'open:profile-sync-startup', () => {
+              if (!win || win.isDestroyed()) return;
+              expand(true, true);
+            });
+          },
         });
         if (restoreError) {
-          profileSync.state.lastError = { at: Date.now(), message: restoreError.slice(0, 300) };
-          profileSync.save();
+          profileSync.onRestoreFailed(restoreError);
         }
         agent.on('telemetry', ({ event }) => {
           if (event?.type === 'agent' && event.data?.method === 'turn/completed') profileSync.notifyChange();
@@ -6429,6 +6434,7 @@ else {
           !shelfHeld &&
           !voiceHeld &&
           !dialogOpen &&
+          !profileSync?.startupPrompt &&
           Date.now() > dropHeldUntil &&
           Date.now() - lastInside > Math.min(2500, extras.prefs.closeSeconds * 1000)
         ) {
@@ -6440,6 +6446,7 @@ else {
           extras.prefs.autoClose &&
           !panelPinned &&
           !dialogOpen &&
+          !profileSync?.startupPrompt &&
           Date.now() > dropHeldUntil &&
           !capture?.busy &&
           !voiceHeld &&

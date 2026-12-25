@@ -839,6 +839,10 @@ function mergeRooms(baseFile, remoteFile) {
       SELECT ?, t.seq, m.id, t.user_no FROM r.timeline t JOIN r.events e ON e.id=t.event JOIN main.events m ON m.hash=e.hash WHERE t.room=?`);
     const moveTimeline = db.prepare('UPDATE main.timeline SET room=? WHERE room=?');
     const moveRoom = db.prepare('UPDATE main.rooms SET id=?, meta=? WHERE id=?');
+    const localHashes = db.prepare('SELECT e.hash FROM main.timeline t JOIN main.events e ON e.id=t.event WHERE t.room=? ORDER BY t.seq');
+    const remoteHashes = db.prepare('SELECT e.hash FROM r.timeline t JOIN r.events e ON e.id=t.event WHERE t.room=? ORDER BY t.seq');
+    const updateRoomFromRemote = db.prepare('UPDATE main.rooms SET meta=?, n=(SELECT n FROM r.rooms WHERE id=?), users=(SELECT users FROM r.rooms WHERE id=?) WHERE id=?');
+    const deleteTimeline = db.prepare('DELETE FROM main.timeline WHERE room=?');
     const copyRemote = (src, dst, meta) => {
       insertRoom.run(dst, JSON.stringify(meta), src);
       insertEvents.run(src);
@@ -856,6 +860,30 @@ function mergeRooms(baseFile, remoteFile) {
         }
         if (lr.n === rr.n && lr.meta === rr.meta) continue;
         const lMeta = parseMeta(lr.meta);
+        if (lr.n !== rr.n) {
+          const lHashes = localHashes.all(lr.id).map((row) => row.hash);
+          const rHashes = remoteHashes.all(rr.id).map((row) => row.hash);
+          const minN = Math.min(lHashes.length, rHashes.length);
+          let isPrefix = minN > 0;
+          for (let i = 0; isPrefix && i < minN; i++) {
+            const lh = Buffer.isBuffer(lHashes[i]) ? lHashes[i] : Buffer.from(lHashes[i]);
+            const rh = Buffer.isBuffer(rHashes[i]) ? rHashes[i] : Buffer.from(rHashes[i]);
+            if (!lh.equals(rh)) isPrefix = false;
+          }
+          if (isPrefix) {
+            if (rr.n > lr.n && (Number(rMeta.updatedAt) || 0) >= (Number(lMeta.updatedAt) || 0)) {
+              const meta = remap(rMeta, rr.id, lr.id, false);
+              updateRoomFromRemote.run(JSON.stringify(meta), rr.id, rr.id, lr.id);
+              insertEvents.run(rr.id);
+              deleteTimeline.run(lr.id);
+              insertTimeline.run(lr.id, rr.id);
+              continue;
+            }
+            if (lr.n > rr.n && (Number(lMeta.updatedAt) || 0) >= (Number(rMeta.updatedAt) || 0)) {
+              continue;
+            }
+          }
+        }
         const copy = nextId();
         if ((Number(rMeta.updatedAt) || 0) > (Number(lMeta.updatedAt) || 0)) {
           // the local version becomes the copy, the newer one keeps the id

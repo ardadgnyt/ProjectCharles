@@ -73,6 +73,7 @@ import { contextMenu, quoteFor } from './ui/context-menu';
 import { contentContext } from './chat/content-context';
 import { messageEditor } from './chat/message-editor';
 import { releaseNotes } from './chat/release-notes';
+import { profileSyncPrompt } from './chat/profile-sync-prompt';
 import { showConnected } from './settings/connected-state';
 import { agentDetail } from './chat/agent-detail';
 import { syncAgentPets } from './chat/agent-pets';
@@ -2218,6 +2219,7 @@ async function explainFiles(items: any[], text: string) {
   ($('composer') as HTMLFormElement).requestSubmit();
 }
 releaseNotes({ api, notice, explain: explainFiles });
+profileSyncPrompt({ api, notice });
 // v0.9.18: Charles dropped on a page, a document or a mail (chat/content-context.ts)
 const dropped = contentContext({
   api,

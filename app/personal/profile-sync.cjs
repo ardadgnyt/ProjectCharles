@@ -9,6 +9,7 @@
 // lost is recognized later and is no conflict. Automatic backups wait for a quiet moment, but never
 // longer than AUTO_MAX_WAIT, and are tried again (AUTO_RETRY) after a network or server error only.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readStore, writeStore } = require('../core/store.cjs');
@@ -19,6 +20,7 @@ const AUTO_MIN_INTERVAL = 30 * 60 * 1000;
 const AUTO_DEBOUNCE = 2 * 60 * 1000;
 const AUTO_MAX_WAIT = 10 * 60 * 1000;
 const AUTO_RETRY = [2, 5, 15, 30, 60, 120, 240].map((minutes) => minutes * 60 * 1000);
+const STARTUP_RETRY = [15, 30, 60, 120, 300, 900, 1800, 3600].map((seconds) => seconds * 1000);
 const AUTO_BUSY_WAIT = 60 * 1000;
 // chats and settings reach the disk a moment after the change: a backup started within this time
 // may not hold the change yet
@@ -35,6 +37,20 @@ function fail(message, code) {
   e.code = code;
   return e;
 }
+function cleanDeviceName(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\r\n\t\x00-\x1f]/g, ' ').trim().slice(0, 64);
+}
+function resolveDeviceName(deviceId, explicitName = null) {
+  const fromOpt = cleanDeviceName(explicitName);
+  if (fromOpt) return fromOpt;
+  let host = '';
+  try {
+    host = cleanDeviceName(os.hostname());
+  } catch {}
+  if (!host) host = cleanDeviceName(process.env.COMPUTERNAME);
+  return host || 'Bilgisayar-' + String(deviceId || '').slice(0, 4);
+}
 /** Goes away on its own (network, timeout, busy server); everything else needs the user. */
 function isTransient(e) {
   const code = String(e?.code || '');
@@ -49,7 +65,19 @@ class ProfileSync {
    * drive: DriveBackup (or null); collectOptions: extra options for backup.collect.
    * kdf / timers: for the unit tests only (small scrypt N, fake timers); main.cjs never sets them.
    */
-  constructor({ userData, safeStorage, drive = null, appVersion = '', now = () => Date.now(), onStatus = () => {}, collectOptions = {}, kdf = null, timers = null } = {}) {
+  constructor({
+    userData,
+    safeStorage,
+    drive = null,
+    appVersion = '',
+    deviceName = null,
+    now = () => Date.now(),
+    onStatus = () => {},
+    onStartupPrompt = () => {},
+    collectOptions = {},
+    kdf = null,
+    timers = null,
+  } = {}) {
     if (typeof userData !== 'string' || !userData) throw Error('Profil klasörü bilinmiyor.');
     this.userData = userData;
     this.safeStorage = safeStorage || null;
@@ -57,6 +85,7 @@ class ProfileSync {
     this.appVersion = String(appVersion || '');
     this.now = now;
     this.onStatus = onStatus;
+    this.onStartupPrompt = onStartupPrompt;
     this.collectOptions = collectOptions || {};
     this.kdf = kdf;
     this.timers = timers || { setTimeout, clearTimeout };
@@ -65,6 +94,9 @@ class ProfileSync {
     this.progress = null;
     this.timer = null;
     this.dueAt = 0; // when the timer fires
+    this.startupTimer = null;
+    this.startupPrompt = null;
+    this.startupPending = false;
     this.dirtySince = null; // the first change that no backup holds yet
     this.lastChange = null;
     this.retries = 0; // failed automatic tries in a row
@@ -73,19 +105,22 @@ class ProfileSync {
       saved = readStore(this.file, (v) => v && typeof v === 'object' && !Array.isArray(v)).value;
     } catch {}
     const deviceId = typeof saved?.deviceId === 'string' && /^[0-9a-f-]{36}$/.test(saved.deviceId) ? saved.deviceId : crypto.randomUUID();
+    const resolvedDeviceName = resolveDeviceName(deviceId, deviceName);
     this.state = {
       version: 1,
       driveEnabled: saved?.driveEnabled === true,
       auto: saved?.auto === true,
       include: backup.normalizeInclude(saved?.include || {}),
       deviceId,
-      // generic, never the real computer name
-      deviceName: typeof saved?.deviceName === 'string' && /^Bilgisayar-[0-9a-f]{4}$/.test(saved.deviceName) ? saved.deviceName : 'Bilgisayar-' + deviceId.slice(0, 4),
+      deviceName: resolvedDeviceName,
       lastBackup: plain(saved?.lastBackup),
       lastRemote: plain(saved?.lastRemote),
+      preRestoreRemote: plain(saved?.preRestoreRemote),
       conflict: plain(saved?.conflict),
       lastError: plain(saved?.lastError),
       lastAuto: Number(saved?.lastAuto) || 0,
+      lastLocalChange: Number(saved?.lastLocalChange) || 0,
+      needsUploadAfterMerge: saved?.needsUploadAfterMerge === true,
       // the last uploads of this device, noted before they start; pending: no answer from Drive yet
       uploads: (Array.isArray(saved?.uploads) ? saved.uploads : [])
         .filter((u) => plain(u) && typeof u.rev === 'string' && u.rev)
@@ -95,7 +130,7 @@ class ProfileSync {
       recoveryEnc: typeof saved?.recoveryEnc === 'string' ? saved.recoveryEnc : null,
       local: backup.cleanLocal(saved?.local) || {},
     };
-    if (!saved) this.save();
+    if (!saved || saved.deviceName !== resolvedDeviceName) this.save();
   }
   save() {
     writeStore(this.file, this.state);
@@ -150,6 +185,9 @@ class ProfileSync {
       lastBackup: s.lastBackup ? { at: s.lastBackup.at, size: s.lastBackup.size } : null,
       lastRemote: s.lastRemote ? { createdAt: s.lastRemote.createdAt, deviceName: s.lastRemote.deviceName } : null,
       conflict: s.conflict ? { remote: { ...s.conflict.remote }, local: { ...s.conflict.local } } : null,
+      startupPrompt: this.startupPrompt
+        ? { revision: this.startupPrompt.revision, remote: { ...this.startupPrompt.remote }, local: { ...this.startupPrompt.local } }
+        : null,
       // auto: an automatic backup failed (only those errors carry a code; a failed restore has none)
       lastError: s.lastError ? { at: s.lastError.at, message: s.lastError.message, auto: !!s.lastError.code } : null,
       busy: this.busy,
@@ -251,8 +289,8 @@ class ProfileSync {
     if (!pw) throw fail('Önce yedek parolasını belirle.', 'no_password');
     return pw;
   }
-  async build(password, local, { op = 'backup', collectRange = [5, 35], encryptRange = [35, 60] } = {}) {
-    const createdAt = this.now();
+  async build(password, local, { op = 'backup', collectRange = [5, 35], encryptRange = [35, 60], minCreatedAt = 0 } = {}) {
+    const createdAt = Math.max(this.now(), Number(minCreatedAt) || 0);
     const onCollect = this.rangeProgress(op, 'collect', 'Veriler toplanıyor…', collectRange[0], collectRange[1]);
     const payload = await backup.collectAsync({
       ...this.collectOptions,
@@ -308,13 +346,53 @@ class ProfileSync {
     s.uploads = [...s.uploads.filter((u) => u.rev !== rev), { rev, createdAt, size, pending: true }].slice(-MAX_UPLOADS);
     this.save();
   }
+  localChatUpdatedAt() {
+    const file = path.join(this.userData, 'charles-history.sqlite');
+    if (!fs.existsSync(file)) return 0;
+    let db = null;
+    try {
+      const { DatabaseSync } = require('node:sqlite');
+      db = new DatabaseSync(file, { readOnly: true });
+      let max = 0;
+      for (const row of db.prepare('SELECT meta FROM rooms').all()) {
+        try {
+          const at = Number(JSON.parse(row.meta)?.updatedAt) || 0;
+          if (at > max) max = at;
+        } catch {}
+      }
+      return max;
+    } catch {
+      return 0;
+    } finally {
+      try {
+        db?.close();
+      } catch {}
+    }
+  }
+  localUpdatedAt() {
+    return Math.max(Number(this.state.lastLocalChange) || 0, this.localChatUpdatedAt());
+  }
+  syncedWatermark() {
+    return Math.max(
+      Number(this.state.lastBackup?.at) || 0,
+      Number(this.state.lastRemote?.syncedAt) || 0,
+      Number(this.state.lastRemote?.createdAt) || 0,
+    );
+  }
+  dismissStartupPrompt() {
+    this.startupPrompt = null;
+    this.emit();
+    return this.status();
+  }
   recordUploadDone(rev, createdAt, size, file) {
     const s = this.state;
     const list = s.uploads.filter((u) => u.rev !== rev);
     list.push({ rev, createdAt, size, pending: false });
     s.uploads = list.slice(-MAX_UPLOADS);
     s.lastBackup = { at: createdAt, size };
-    this.seen({ ...file, revision: file?.revision || rev, createdAt, deviceName: s.deviceName, deviceId: s.deviceId });
+    s.needsUploadAfterMerge = false;
+    s.preRestoreRemote = null;
+    this.seen({ ...file, revision: file?.revision || rev, createdAt, deviceName: s.deviceName, deviceId: s.deviceId }, createdAt);
     s.lastError = null;
     this.save();
   }
@@ -336,7 +414,7 @@ class ProfileSync {
       }
     }
     if (s.lastRemote?.revision !== remote.revision || s.conflict) {
-      this.seen(remote);
+      this.seen(remote, at || 0);
       changed = true;
     }
     if (changed) this.save();
@@ -352,15 +430,40 @@ class ProfileSync {
   setConflict(remote) {
     this.state.conflict = {
       revision: remote.revision,
-      remote: { deviceName: remote.deviceName || 'Bilinmeyen cihaz', createdAt: remote.createdAt },
-      local: { deviceName: this.state.deviceName, lastBackupAt: Number(this.state.lastBackup?.at) || null },
+      remote: {
+        deviceName: remote.deviceName || 'Bilinmeyen cihaz',
+        createdAt: remote.createdAt,
+        size: Number(remote.size) || 0,
+        appVersion: String(remote.appVersion || ''),
+      },
+      local: {
+        deviceName: this.state.deviceName,
+        lastBackupAt: Number(this.state.lastBackup?.at) || null,
+        localUpdatedAt: this.localUpdatedAt() || null,
+      },
     };
     this.save();
     return { conflict: { remote: { ...this.state.conflict.remote }, local: { ...this.state.conflict.local } } };
   }
-  seen(remote) {
-    this.state.lastRemote = { revision: remote.revision, createdAt: remote.createdAt, deviceName: remote.deviceName, deviceId: remote.deviceId };
+  seen(remote, syncedAt = this.now()) {
+    this.state.lastRemote = {
+      revision: remote.revision,
+      createdAt: remote.createdAt,
+      deviceName: remote.deviceName,
+      deviceId: remote.deviceId,
+      syncedAt: Number(syncedAt) || 0,
+    };
     this.state.conflict = null;
+    this.startupPrompt = null;
+  }
+  onRestoreFailed(message) {
+    if (this.state.preRestoreRemote !== undefined) {
+      this.state.lastRemote = plain(this.state.preRestoreRemote);
+      this.state.preRestoreRemote = null;
+    }
+    this.state.needsUploadAfterMerge = false;
+    this.state.lastError = { at: this.now(), message: String(message || 'Geri yükleme tamamlanamadı.').slice(0, 300) };
+    this.save();
   }
   async stageRemote(remote, password, mode, op = 'restore') {
     const onDownload = this.rangeProgress(op, 'download', 'Drive’dan indiriliyor…', 5, 55);
@@ -369,7 +472,14 @@ class ProfileSync {
     const { payload } = await this.open(data, password, onDecrypt);
     this.setProgress(op, 'stage', 85, 'Geri yükleme hazırlanıyor…');
     const result = backup.stageRestore(payload, { userData: this.userData, mode, safeStorage: this.safeStorage, now: this.now() });
-    this.seen(remote);
+    this.state.preRestoreRemote = plain(this.state.lastRemote) ? { ...this.state.lastRemote } : null;
+    this.seen(remote, this.now());
+    if (mode === 'replace') {
+      this.state.lastLocalChange = 0;
+      this.state.needsUploadAfterMerge = false;
+    } else if (mode === 'merge') {
+      this.state.needsUploadAfterMerge = true;
+    }
     this.state.lastError = null;
     this.save();
     this.setProgress(op, 'stage', 100, 'Tamamlanıyor…');
@@ -377,7 +487,7 @@ class ProfileSync {
   }
 
   /** resolution: undefined | 'upload' | 'download' | 'merge'. */
-  async backupNow({ resolution, local, password } = {}) {
+  async backupNow({ resolution, local, password, expectedRevision } = {}) {
     if (resolution !== undefined && !RESOLUTIONS.includes(resolution)) throw Error('Geçersiz çakışma seçimi.');
     return this.run('backup', async () => {
       if (!this.state.driveEnabled || !this.drive) throw fail('Drive yedeği kapalı. Önce “Drive yedeği”ni aç.', 'drive_off');
@@ -390,16 +500,34 @@ class ProfileSync {
       this.setProgress('backup', 'check', 2, 'Drive kontrol ediliyor…');
       const remote = await this.drive.latest();
       this.reconcileOwnUpload(remote);
+      const expectedRev = typeof expectedRevision === 'string' && expectedRevision ? expectedRevision : null;
+      if (resolution === 'download' || resolution === 'merge') {
+        if (!remote) throw fail('Drive’da Charles profil yedeği bulunamadı.', 'no_backup');
+        if (expectedRev && remote.revision !== expectedRev) {
+          const c = this.setConflict(remote);
+          if (this.startupPrompt) {
+            this.startupPrompt = { revision: remote.revision, remote: { ...this.state.conflict.remote }, local: { ...this.state.conflict.local } };
+          }
+          return c;
+        }
+        return this.stageRemote(remote, pw, resolution === 'download' ? 'replace' : 'merge', 'backup');
+      }
+      if (resolution === 'upload' && expectedRev && remote && remote.revision !== expectedRev) {
+        const c = this.setConflict(remote);
+        if (this.startupPrompt) {
+          this.startupPrompt = { revision: remote.revision, remote: { ...this.state.conflict.remote }, local: { ...this.state.conflict.local } };
+        }
+        return c;
+      }
       if (this.isConflict(remote)) {
         if (!resolution) return this.setConflict(remote);
-        if (resolution === 'download') return this.stageRemote(remote, pw, 'replace', 'backup');
-        if (resolution === 'merge') return this.stageRemote(remote, pw, 'merge', 'backup');
       }
-      const { data, createdAt } = await this.build(pw, local, { op: 'backup', collectRange: [5, 35], encryptRange: [35, 60] });
+      const minCreatedAt = remote ? (Number(remote.createdAt) || 0) + 1 : 0;
+      const { data, createdAt } = await this.build(pw, local, { op: 'backup', collectRange: [5, 35], encryptRange: [35, 60], minCreatedAt });
       // the remote may have changed while the backup was being made
       const again = await this.drive.latest();
       this.reconcileOwnUpload(again);
-      if ((again?.revision || null) !== (remote?.revision || null)) return this.setConflict(again);
+      if (again && (again.revision || null) !== (remote?.revision || null)) return this.setConflict(again);
       const rev = crypto.randomUUID();
       this.recordUploadStart(rev, createdAt, data.length);
       const onUpload = this.rangeProgress('backup', 'upload', 'Drive’a yükleniyor…', 60, 96);
@@ -503,6 +631,10 @@ class ProfileSync {
     const s = this.state;
     return Boolean(s.auto && s.driveEnabled && !s.conflict && s.passwordEnc && this.drive && !backup.hasPendingRestore(this.userData));
   }
+  canStartupCheck() {
+    const s = this.state;
+    return Boolean(s.auto && s.driveEnabled && s.passwordEnc && this.drive && !backup.hasPendingRestore(this.userData));
+  }
   scheduleAt(targetAt) {
     this.cancelAuto();
     const now = this.now();
@@ -515,8 +647,24 @@ class ProfileSync {
     }, delay);
     this.timer?.unref?.();
   }
+  scheduleStartup(delay) {
+    this.cancelStartup();
+    const ms = Math.max(0, Math.round(Number(delay) || 0));
+    this.startupTimer = this.timers.setTimeout(() => {
+      this.startupTimer = null;
+      void this.startupCheck();
+    }, ms);
+    this.startupTimer?.unref?.();
+  }
+  cancelStartup() {
+    if (this.startupTimer) this.timers.clearTimeout(this.startupTimer);
+    this.startupTimer = null;
+  }
   pauseAuto() {
     this.cancelAuto();
+    this.cancelStartup();
+    this.startupPending = false;
+    this.startupPrompt = null;
     this.retries = 0;
     this.dirtySince = null;
     this.lastChange = null;
@@ -529,12 +677,23 @@ class ProfileSync {
       this.save();
     }
     this.retries = 0;
+    if (this.startupPending && this.canStartupCheck()) {
+      void this.startupCheck();
+      return;
+    }
     if (this.canAuto()) this.notifyChange();
   }
   /** Call after a change worth saving (chats, settings); debounced up to AUTO_MAX_WAIT, at most every 30 minutes. */
   notifyChange() {
-    if (!this.canAuto()) return;
     const now = this.now();
+    const prevChange = Number(this.state.lastLocalChange) || 0;
+    const watermark = this.syncedWatermark();
+    const changeAt = watermark > now ? watermark + 1 : now;
+    if (changeAt > prevChange) {
+      this.state.lastLocalChange = changeAt;
+      if (changeAt - prevChange >= 1000 || prevChange <= watermark) this.save();
+    }
+    if (!this.canAuto()) return;
     this.lastChange = now;
     if (this.dirtySince === null) this.dirtySince = now;
     this.retries = 0;
@@ -546,6 +705,130 @@ class ProfileSync {
     if (this.timer) this.timers.clearTimeout(this.timer);
     this.timer = null;
     this.dueAt = 0;
+  }
+  async runStartupBackup() {
+    try {
+      const result = await this.backupNow();
+      if (result?.uploaded) {
+        this.state.lastAuto = this.now();
+        this.state.needsUploadAfterMerge = false;
+        this.retries = 0;
+        this.dirtySince = null;
+        this.save();
+      } else if (result?.conflict && this.state.conflict) {
+        this.startupPrompt = {
+          revision: this.state.conflict.revision,
+          remote: { ...this.state.conflict.remote },
+          local: { ...this.state.conflict.local },
+        };
+        this.cancelAuto();
+        this.dirtySince = null;
+        this.emit();
+        try {
+          this.onStartupPrompt(this.status().startupPrompt);
+        } catch {}
+        return result;
+      }
+      this.emit();
+      return result;
+    } catch (e) {
+      this.state.lastError = { at: this.now(), message: String(e?.message || e).slice(0, 300), code: String(e?.code || 'error') };
+      this.save();
+      if (isTransient(e) && this.canAuto()) {
+        const delay = AUTO_RETRY[Math.min(this.retries, AUTO_RETRY.length - 1)];
+        this.retries++;
+        this.scheduleAt(this.now() + delay);
+      }
+      this.emit();
+      return null;
+    }
+  }
+  async startupCheck() {
+    this.cancelStartup();
+    if (!this.canStartupCheck()) {
+      this.startupPending = false;
+      return { action: 'skip' };
+    }
+    if (this.busy) {
+      this.startupPending = true;
+      this.scheduleStartup(AUTO_BUSY_WAIT);
+      return null;
+    }
+    let remote;
+    try {
+      remote = await this.run('check', async () => {
+        this.drive.ensure();
+        const r = await this.drive.latest();
+        this.reconcileOwnUpload(r);
+        return r;
+      });
+    } catch (e) {
+      const code = String(e?.code || 'error');
+      this.state.lastError = { at: this.now(), message: String(e?.message || e).slice(0, 300), code };
+      this.save();
+      if (isTransient(e) && this.canStartupCheck()) {
+        this.startupPending = true;
+        const delay = STARTUP_RETRY[Math.min(this.retries, STARTUP_RETRY.length - 1)];
+        this.retries++;
+        this.scheduleStartup(delay);
+      } else if (DRIVE_ERRORS.includes(code)) {
+        this.startupPending = true;
+      } else {
+        this.startupPending = false;
+      }
+      this.emit();
+      return null;
+    }
+    if (!this.canStartupCheck()) {
+      this.startupPending = false;
+      return { action: 'skip' };
+    }
+    let stateChanged = false;
+    if (this.state.lastError?.code) {
+      this.state.lastError = null;
+      stateChanged = true;
+    }
+    this.startupPending = false;
+    this.retries = 0;
+    if (!remote) {
+      if (this.state.conflict) {
+        this.state.conflict = null;
+        stateChanged = true;
+      }
+      this.startupPrompt = null;
+      if (stateChanged) this.save();
+      const result = await this.runStartupBackup();
+      return { action: 'upload', result };
+    }
+    if (this.isConflict(remote)) {
+      this.setConflict(remote);
+      this.startupPrompt = {
+        revision: remote.revision,
+        remote: { ...this.state.conflict.remote },
+        local: { ...this.state.conflict.local },
+      };
+      this.cancelAuto();
+      this.emit();
+      const prompt = this.status().startupPrompt;
+      try {
+        this.onStartupPrompt(prompt);
+      } catch {}
+      return { action: 'prompt', prompt };
+    }
+    if (this.state.conflict) {
+      this.state.conflict = null;
+      stateChanged = true;
+    }
+    this.startupPrompt = null;
+    if (stateChanged) this.save();
+    const localAt = this.localUpdatedAt();
+    const watermark = this.syncedWatermark();
+    if (this.state.needsUploadAfterMerge || localAt > watermark) {
+      const result = await this.runStartupBackup();
+      return { action: 'upload', result };
+    }
+    this.emit();
+    return { action: 'up_to_date' };
   }
   async autoRun() {
     if (!this.canAuto()) return null;
@@ -584,10 +867,18 @@ class ProfileSync {
     }
   }
   start() {
-    if (this.canAuto()) this.notifyChange();
+    if (this.state.preRestoreRemote && !backup.hasPendingRestore(this.userData)) {
+      this.state.preRestoreRemote = null;
+      this.save();
+    }
+    if (this.canStartupCheck()) {
+      this.startupPending = true;
+      void this.startupCheck();
+    }
   }
   stop() {
     this.cancelAuto();
+    this.cancelStartup();
   }
 }
 
@@ -602,6 +893,7 @@ module.exports = {
   AUTO_DEBOUNCE,
   AUTO_MAX_WAIT,
   AUTO_RETRY,
+  STARTUP_RETRY,
   AUTO_BUSY_WAIT,
   WRITE_DELAY,
   isTransient,

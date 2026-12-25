@@ -4,14 +4,14 @@
 Authenticode using a certificate file (`.pfx`) through `signtool.exe`. Signing is optional. **Without the
 certificate secrets the workflow skips signing and builds the same packages unsigned**; it does not fail.
 
-> Status in v1.3.1: no code-signing certificate is configured yet. Charles v1.3.1 is published unsigned, as every
+> Status in v1.3.2: no code-signing certificate is configured yet. Charles v1.3.2 is published unsigned, as every
 > release before it, so Windows SmartScreen may warn about it. Local Kaspersky scan results for the published
-> packages are available in [`docs/SCAN-v1.3.1.md`](SCAN-v1.3.1.md).
+> packages are available in [`docs/SCAN-v1.3.2.md`](SCAN-v1.3.2.md).
 
 ## When the workflow runs
 
 - **Manual dispatch only** (**Actions → Release → Run workflow**). Automatic `push: tags` triggers are disabled so
-  that publishing a locally built release tag (`v1.3.1-stable`) by hand never triggers CI to race with or overwrite
+  that publishing a locally built release tag (`v1.3.2-stable`) by hand never triggers CI to race with or overwrite
   the local packages.
 - By default, a manual run uploads the build files as a workflow artifact without touching GitHub Releases. Set the
   `create_draft_release` workflow input to `true` when you want CI to create a **draft** GitHub Release for review.
@@ -84,9 +84,9 @@ attributes verified by the release workflow:
 
 | Binary | `ProductName` | `ProductVersion` / `FileVersion` | `CompanyName` |
 | --- | --- | --- | --- |
-| `Charles.exe` (`setup/CharlesLauncher.cs`) | `Charles` | `<major>.<minor>.<patch>.0` (e.g. `1.3.1.0`) | `HzPederPan` |
-| `app/system/charles-helper.exe` (`setup/CharlesHelper.cs`) | `Charles` | `<major>.<minor>.<patch>.0` (e.g. `1.3.1.0`) | `HzPederPan` |
-| `CharlesSetup.exe` (`setup/CharlesSetup.cs`) | `Charles` | `<major>.<minor>.<patch>.0` (e.g. `1.3.1.0`) | `HzPederPan` |
+| `Charles.exe` (`setup/CharlesLauncher.cs`) | `Charles` | `<major>.<minor>.<patch>.0` (e.g. `1.3.2.0`) | `HzPederPan` |
+| `app/system/charles-helper.exe` (`setup/CharlesHelper.cs`) | `Charles` | `<major>.<minor>.<patch>.0` (e.g. `1.3.2.0`) | `HzPederPan` |
+| `CharlesSetup.exe` (`setup/CharlesSetup.cs`) | `Charles` | `<major>.<minor>.<patch>.0` (e.g. `1.3.2.0`) | `HzPederPan` |
 
 See [`docs/PRIVACY.md`](PRIVACY.md) for the project's privacy policy.
 
@@ -112,8 +112,8 @@ signature valid after the certificate expires.
 
 ```powershell
 Get-AuthenticodeSignature .\CharlesSetup.exe | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
-(Get-FileHash .\charles-setup-1.3.1.zip -Algorithm SHA256).Hash.ToLower()
-Get-Content .\charles-setup-1.3.1.zip.sha256
+(Get-FileHash .\charles-setup-1.3.2.zip -Algorithm SHA256).Hash.ToLower()
+Get-Content .\charles-setup-1.3.2.zip.sha256
 ```
 
 An unsigned file reports `NotSigned`; a signed one `Valid`. The two hashes must be the same.

@@ -58,10 +58,12 @@
   gap: 4px;
   padding: 0 8px;
   min-height: 20px;
+  border: 1px solid var(--cream-12);
   border-radius: var(--r-pill);
   background: var(--cream-08);
   color: var(--sb-muted);
   font-size: var(--fs-i1);
+  font-weight: var(--fw-strong);
   line-height: 1;
   white-space: nowrap;
 }
@@ -71,13 +73,15 @@
   flex: none;
 }
 .components-card .component-state.state-installed {
-  background: var(--ok-soft);
-  color: var(--ok-strong);
+  background: color-mix(in srgb, var(--ok-strong) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ok-strong) 40%, transparent);
+  color: var(--ok-soft);
 }
 .components-card .component-state.state-partial,
 .components-card .component-state.state-busy {
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+  color: var(--warn-soft);
 }
 
 .components-card .component-purpose {
