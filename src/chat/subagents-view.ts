@@ -39,7 +39,39 @@ export type SubagentTask = {
   canWrite?: boolean;
   /** v1.0.4: read back from disk at start-up, i.e. made in an earlier run of Charles */
   restored?: boolean;
+  /**
+   * v1.3.0: the task's steps as the connection reported them (item/started, item/completed), the last 60,
+   * kept by app/ai/subagents.cjs (recordStepItem). Drawn like the main chat's steps (chat/steps.ts).
+   */
+  stepItems?: SubagentStepItem[];
+  /** v1.3.0: made by a provider's own built-in subagent tool, mirrored here (not a charles_subagents task) */
+  native?: boolean;
 };
+
+/** v1.3.0: one reported step of a subagent task (see recordStepItem in app/ai/subagents.cjs). */
+export type SubagentStepItem = {
+  id: string;
+  type: string;
+  status?: string;
+  phase?: string;
+  tool?: string;
+  command?: string;
+  cwd?: string;
+  query?: string;
+  path?: string;
+  changes?: { path: string }[];
+  text?: string;
+  stepImages?: string[];
+  exitCode?: number;
+  aggregatedOutput?: string;
+  result?: string;
+  error?: { message: string };
+  /** item/completed was seen */
+  completed?: boolean;
+};
+
+/** v1.3.0: the label of a task made by a provider's own built-in subagent tool */
+export const NATIVE_LABEL = 'Yerleşik alt ajan';
 
 /** v1.0.4: what the tracker knows about the open chat (from the room snapshot of app/ai/sessions.cjs) */
 export type SubagentRoomInfo = {
@@ -211,6 +243,50 @@ export function filterVisibleLogs(logs?: SubagentLog[]): SubagentLog[] {
   return out.slice(-40);
 }
 
+/** v1.3.0: the reported steps that can be shown (never the reasoning itself), at most the last 60. */
+export function filterStepItems(items?: unknown): SubagentStepItem[] {
+  if (!Array.isArray(items)) return [];
+  const out: SubagentStepItem[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String((item as any).id || '').trim();
+    const type = String((item as any).type || '').trim();
+    if (!id || !type || HIDDEN_LOG_KINDS.has(type.toLowerCase())) continue;
+    out.push({ ...(item as any), id, type });
+  }
+  return out.slice(-60);
+}
+
+/** A log line of app/ai/subagents.cjs (describeAgentItem) back as the kind of step it was about. */
+function logStep(line: string): Record<string, unknown> {
+  let m: RegExpExecArray | null;
+  if ((m = /^Komut: (.+)$/.exec(line))) return { type: 'commandExecution', command: m[1] };
+  if ((m = /^Web araması: (.+)$/.exec(line))) return { type: 'webSearch', query: m[1] };
+  if ((m = /^Dosya düzenlendi: (.+)$/.exec(line))) return { type: 'fileChange', changes: [{ path: m[1] }] };
+  if ((m = /^Okunuyor: (.+)$/.exec(line))) return { type: 'mcpToolCall', tool: 'read_file', command: m[1] };
+  if ((m = /^Araç: (.+)$/.exec(line))) return { type: 'mcpToolCall', tool: m[1] };
+  return { type: 'subagentLog', title: line };
+}
+
+/**
+ * v1.3.0: what the task's list of steps is drawn from. Its reported steps when it has them; otherwise
+ * (older tasks, connections that only write a log) its step log lines, as rows of the same design: the
+ * last one runs while the task does. Ids stay the same from one update to the next.
+ */
+export function taskStepItems(task: SubagentTask): any[] {
+  if (task.stepItems?.length) return task.stepItems;
+  const lines = (task.logs || []).filter((l) => l.kind === 'step' && !/çalışıyor…$|^Yanıt yazılıyor/.test(l.text));
+  const active = isActiveStatus(task.status);
+  const seen = new Map<string, number>();
+  return lines.map((l, i) => {
+    const base = 'log-' + l.at + '-' + l.text;
+    const n = (seen.get(base) || 0) + 1;
+    seen.set(base, n);
+    const running = active && i === lines.length - 1;
+    return { id: base + '#' + n, ...logStep(l.text), status: running ? 'inProgress' : 'completed', completed: !running };
+  });
+}
+
 export function normalizeTask(raw: any): SubagentTask | null {
   if (!raw || typeof raw !== 'object') return null;
   const id = String(raw.id || '').trim();
@@ -241,6 +317,8 @@ export function normalizeTask(raw: any): SubagentTask | null {
     finishedAt: Number.isFinite(Number(raw.finishedAt)) ? Number(raw.finishedAt) : undefined,
     canWrite: raw.canWrite === true,
     restored: raw.restored === true,
+    stepItems: filterStepItems(raw.stepItems),
+    native: raw.native === true,
   };
 }
 
@@ -394,6 +472,7 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
 
   async function requestCancel(taskId: string) {
     if (!taskId || cancellingTasks.has(taskId)) return;
+    if (store.find((t) => t.id === taskId)?.native === true) return;
     cancellingTasks.add(taskId);
     renderAll();
     try {
@@ -449,13 +528,17 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
     const modelSep = card.querySelector<HTMLElement>('.sa-model-sep');
     if (modelSep) modelSep.hidden = !(roleText && modelText);
 
+    // v1.3.0: a provider's own built-in subagent says so beside the provider's name
+    const nativeEl = card.querySelector<HTMLElement>('.sa-native-chip');
+    if (nativeEl) nativeEl.hidden = task.native !== true;
+
     const badgeEl = card.querySelector<HTMLElement>('.sa-badge')!;
     const currentStatusLabel = statusLabel(task.status);
     badgeEl.dataset.status = task.status;
     badgeEl.textContent = currentStatusLabel;
 
     const cancelBtn = card.querySelector<HTMLButtonElement>('.sa-cancel')!;
-    cancelBtn.hidden = !active;
+    cancelBtn.hidden = !active || task.native === true;
     cancelBtn.disabled = cancelling;
     const cancelText = cancelling ? 'İptal ediliyor…' : 'İptal et';
     cancelBtn.setAttribute('aria-label', `${task.title} · ${cancelText}`);
@@ -557,6 +640,8 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
 
     const modelEl = makeEl('span', 'sa-model-pill');
     modelEl.setAttribute('translate', 'no');
+    const nativeEl = makeEl('span', 'sa-native-chip', NATIVE_LABEL);
+    nativeEl.hidden = true;
 
     const badgeEl = makeEl('span', 'sa-badge');
 
@@ -598,7 +683,7 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
     if (mode === 'panel') {
       // Name, provider/model, assignment. Each field wraps fully in the narrow pane.
       const meta = makeEl('div', 'sa-panel-meta');
-      meta.append(modelEl);
+      meta.append(modelEl, nativeEl);
 
       const foot = makeEl('div', 'sa-panel-foot');
       foot.append(titleEl, actionEl);
@@ -611,7 +696,7 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
 
       top.append(statusIcon, copy, actionsCol);
     } else {
-      top.append(statusIcon, roleEl, titleEl, modelEl, badgeEl, cancelBtn, expandBtn);
+      top.append(statusIcon, roleEl, titleEl, modelEl, nativeEl, badgeEl, cancelBtn, expandBtn);
     }
     top.onclick = (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
@@ -883,6 +968,7 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
     return visibleTasks().map((t) => ({
       ...t,
       logs: [...(t.logs || [])],
+      stepItems: [...(t.stepItems || [])],
     }));
   }
 

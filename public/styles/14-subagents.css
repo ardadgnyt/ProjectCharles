@@ -1,0 +1,222 @@
+/* 14-subagents · v1.3.0 Ayarlar → Alt Ajanlar: the default pool, the teams and the team editor. Tokens only
+   (00-tokens.css and the --sb-* surface set), 4/8 px rhythm, no gradients of its own. */
+
+#settings-panel .sa-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 8px 0 0;
+  cursor: pointer;
+}
+#settings-panel .sa-field-label {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--sb-text);
+  font-size: var(--fs-i3);
+  font-weight: var(--fw-strong);
+}
+#settings-panel .sa-cfg-card > .sa-field-label {
+  margin-top: 16px;
+}
+
+/* model · level · role · add: one line when there is room, else each on its own */
+#settings-panel .sa-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#settings-panel .sa-inline-row > select,
+#settings-panel .sa-inline-row > input {
+  flex: 1 1 168px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+#settings-panel .sa-inline-row > .sa-effort {
+  flex: 0 1 128px;
+}
+#settings-panel .settings-page .sa-inline-row > button {
+  flex: none;
+  margin: 0;
+}
+#settings-panel .sa-inline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#settings-panel .sa-inline-head .sa-field-label {
+  margin: 0;
+}
+
+/* chosen agents and paths */
+#settings-panel .sa-chip-list,
+#settings-panel .sa-path-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+#settings-panel .sa-agent-row,
+#settings-panel .sa-path-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--sb-line);
+  border-radius: var(--r-md);
+}
+#settings-panel .sa-agent-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+#settings-panel .sa-agent-info strong {
+  font-size: var(--fs-i3);
+  font-weight: var(--fw-strong);
+  overflow-wrap: anywhere;
+}
+#settings-panel .sa-role-badge,
+#settings-panel .sa-policy-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--sb-line-strong);
+  border-radius: var(--r-pill);
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#settings-panel .sa-path-text {
+  min-width: 0;
+  color: var(--sb-text);
+  font-size: var(--fs-i2);
+  overflow-wrap: anywhere;
+}
+#settings-panel .sa-path-row.is-missing {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+#settings-panel .sa-path-row.is-missing .sa-path-text::after {
+  content: ' · ' attr(data-missing);
+  color: var(--warn);
+}
+#settings-panel .settings-page button.sa-mini-btn {
+  flex: none;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: var(--fs-i2);
+  white-space: nowrap;
+}
+#settings-panel .settings-page button.sa-mini-btn.danger {
+  color: var(--danger);
+}
+#settings-panel .settings-card .hint.sa-empty-note {
+  margin: 0;
+}
+#settings-panel .settings-card .hint.sa-status:empty,
+#settings-panel .settings-card .hint.sa-error-note:empty {
+  display: none;
+}
+#settings-panel .settings-card .hint.sa-error-note {
+  margin: 0;
+  color: var(--danger-soft);
+}
+
+/* teams */
+#settings-panel .sa-teams-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#settings-panel .settings-page .sa-teams-head h3,
+#settings-panel .settings-page .sa-teams-head button {
+  margin: 0;
+}
+#settings-panel .sa-teams-list {
+  display: grid;
+  gap: 8px;
+}
+#settings-panel .sa-team-item {
+  padding: 12px;
+  border: 1px solid var(--sb-line);
+  border-radius: var(--r-md);
+}
+#settings-panel .sa-team-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#settings-panel .sa-team-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+#settings-panel .sa-team-name {
+  font-size: var(--fs-i4);
+  font-weight: var(--fw-strong);
+  overflow-wrap: anywhere;
+}
+#settings-panel .sa-team-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#settings-panel .sa-team-meta {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--sb-text);
+  font-size: var(--fs-i3);
+  line-height: 1.5;
+}
+#settings-panel .sa-team-line {
+  overflow-wrap: anywhere;
+}
+#settings-panel .sa-team-sub {
+  color: var(--sb-muted);
+}
+#settings-panel .sa-missing-warn {
+  color: var(--warn);
+}
+
+/* the editor: a form inside the card, over the list */
+#settings-panel .sa-team-editor {
+  display: grid;
+  gap: 16px;
+  margin: 0 0 12px;
+  padding: 16px;
+  border: 1px solid var(--sb-line-strong);
+  border-radius: var(--r-md);
+}
+#settings-panel .settings-page .settings-card .sa-team-editor h4 {
+  margin: 0;
+}
+#settings-panel .sa-field {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+#settings-panel .sa-field > input,
+#settings-panel .sa-field > select,
+#settings-panel .sa-field > textarea {
+  width: 100%;
+  margin: 0;
+}
+#settings-panel .sa-field > textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+#settings-panel .sa-team-editor .button-row {
+  margin: 0;
+}

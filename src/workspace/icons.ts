@@ -109,6 +109,9 @@ export const ICONS: Record<string, string> = {
   searchFile: 'M6 3.5h8l4 4v5M14 3.5v4h4M6 3.5v17h6M17 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM19 19.5l1.8 1.8',
   // v1.1.2: subagents right-side column toggle
   agents: 'M9 8m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0M4 18a5 5 0 0 1 10 0M17.5 9.5m-2.2 0a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M15 18a4 4 0 0 1 6 0',
+  // v1.3.0: original hub-and-spoke team orchestration icon for Settings -> Alt Ajanlar
+  subagentHub: 'M12 5.5m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M12 8v4M5.5 16v-2a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2M12 12v4.5M5.5 18.5m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 18.5m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M18.5 18.5m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  cloudSync: 'M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.4 3.8 3.8 0 0 0 7 18zM10 13.5l2-2 2 2M12 11.5V16',
 };
 
 export function icon(name: string, cls = ''): SVGSVGElement {

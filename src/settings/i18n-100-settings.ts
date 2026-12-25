@@ -87,16 +87,16 @@ export const english100Settings: Record<string, string> = {
     'While this is on, saying “Hey Charles” starts a voice conversation. The wake phrase is detected on your computer; the microphone keeps listening while it is on. You can turn it off any time on the General page in Settings.',
   'Bağlı başka bir yapay zekâ yok; Ayarlar’daki AI Modelleri sayfasından ekleyebilirsin.':
     'No other AI is connected; you can add one on the AI models page in Settings.',
-  'Google Takvim’e eklemek için Ayarlar’daki Eklentiler sayfasında Google Takvim’i bağla. Şimdilik Charles hatırlatıcısı olarak kaydedilir.':
-    'To add it to Google Calendar, connect Google Calendar on the Plugins page in Settings. For now it is saved as a Charles reminder.',
+  'Google Takvim’e eklemek için Ayarlar’daki Servisler sayfasında Google Takvim’i bağla. Şimdilik Charles hatırlatıcısı olarak kaydedilir.':
+    'To add it to Google Calendar, connect Google Calendar on the Services page in Settings. For now it is saved as a Charles reminder.',
   'Henüz modül yok. Ayarlar’daki Modüller sayfasından bir .zip modül yükleyebilirsin.':
     'No modules yet. You can install a .zip module on the Modules page in Settings.',
   'Yeni anahtar henüz kaydedilmedi. Önce Anahtarı kaydet’e, ardından Bağlantıyı kontrol et’e bas.':
     'The new key is not saved yet. Press Save key first, then Check connection.',
   'Bu modül kapalı. Ayarlar’daki Modüller sayfasından aç.':
     'This module is off. Turn it on from the Modules page in Settings.',
-  'Etkinlik eklemek için Ayarlar’daki Eklentiler sayfasında Google Takvim’i bağla.':
-    'To add events, connect Google Calendar on the Plugins page in Settings.',
+  'Etkinlik eklemek için Ayarlar’daki Servisler sayfasında Google Takvim’i bağla.':
+    'To add events, connect Google Calendar on the Services page in Settings.',
   'EVREN API anahtarı geçersiz veya eksik. Ayarlar’daki AI Modelleri sayfasında EVREN kartından anahtarını kontrol et.':
     'The EVREN API key is invalid or missing. Check your key on the EVREN card of the AI models page in Settings.',
   'Abacus AI komut satırı aracı bulunamadı. Kurduktan sonra Ayarlar’daki AI Modelleri sayfasında Bağlantıyı kontrol et’e bas.':

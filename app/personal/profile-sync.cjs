@@ -1,0 +1,461 @@
+'use strict';
+// v1.3.0: profile backup and Google Drive sync (Ayarlar → Hesap → Profil yedeği). Keeps its own
+// settings in profile-sync.json (never part of a backup). The sync password and the recovery
+// key are stored only encrypted with Windows (safeStorage); without it they are not saved.
+// One operation at a time. A remote backup from another device (or newer than this device's
+// last one) that this device has not seen is a conflict: nothing is uploaded until the user
+// picks "upload", "download" or "merge".
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { readStore, writeStore } = require('../core/store.cjs');
+const backup = require('./profile-backup.cjs');
+
+const FILE = 'profile-sync.json';
+const AUTO_MIN_INTERVAL = 30 * 60 * 1000;
+const AUTO_DEBOUNCE = 2 * 60 * 1000;
+const MAX_IMPORT = 800 * 1024 * 1024;
+const RESOLUTIONS = ['upload', 'download', 'merge'];
+
+function fail(message, code) {
+  const e = Error(message);
+  e.code = code;
+  return e;
+}
+
+class ProfileSync {
+  /**
+   * drive: DriveBackup (or null); collectOptions: extra options for backup.collect.
+   * kdf / timers: for the unit tests only (small scrypt N, fake timers); main.cjs never sets them.
+   */
+  constructor({ userData, safeStorage, drive = null, appVersion = '', now = () => Date.now(), onStatus = () => {}, collectOptions = {}, kdf = null, timers = null } = {}) {
+    if (typeof userData !== 'string' || !userData) throw Error('Profil klasörü bilinmiyor.');
+    this.userData = userData;
+    this.safeStorage = safeStorage || null;
+    this.drive = drive;
+    this.appVersion = String(appVersion || '');
+    this.now = now;
+    this.onStatus = onStatus;
+    this.collectOptions = collectOptions || {};
+    this.kdf = kdf;
+    this.timers = timers || { setTimeout, clearTimeout };
+    this.file = path.join(userData, FILE);
+    this.busy = null;
+    this.progress = null;
+    this.timer = null;
+    let saved = null;
+    try {
+      saved = readStore(this.file, (v) => v && typeof v === 'object' && !Array.isArray(v)).value;
+    } catch {}
+    const deviceId = typeof saved?.deviceId === 'string' && /^[0-9a-f-]{36}$/.test(saved.deviceId) ? saved.deviceId : crypto.randomUUID();
+    this.state = {
+      version: 1,
+      driveEnabled: saved?.driveEnabled === true,
+      auto: saved?.auto === true,
+      include: backup.normalizeInclude(saved?.include || {}),
+      deviceId,
+      // generic, never the real computer name
+      deviceName: typeof saved?.deviceName === 'string' && /^Bilgisayar-[0-9a-f]{4}$/.test(saved.deviceName) ? saved.deviceName : 'Bilgisayar-' + deviceId.slice(0, 4),
+      lastBackup: plain(saved?.lastBackup),
+      lastRemote: plain(saved?.lastRemote),
+      conflict: plain(saved?.conflict),
+      lastError: plain(saved?.lastError),
+      lastAuto: Number(saved?.lastAuto) || 0,
+      passwordEnc: typeof saved?.passwordEnc === 'string' ? saved.passwordEnc : null,
+      recoveryEnc: typeof saved?.recoveryEnc === 'string' ? saved.recoveryEnc : null,
+      local: backup.cleanLocal(saved?.local) || {},
+    };
+    if (!saved) this.save();
+  }
+  save() {
+    writeStore(this.file, this.state);
+  }
+  emit() {
+    try {
+      this.onStatus(this.status());
+    } catch {}
+  }
+  encryptionAvailable() {
+    try {
+      return !!this.safeStorage?.isEncryptionAvailable?.();
+    } catch {
+      return false;
+    }
+  }
+  secret(field) {
+    const value = this.state[field];
+    if (!value || !this.encryptionAvailable()) return null;
+    try {
+      return String(this.safeStorage.decryptString(Buffer.from(value, 'base64')));
+    } catch {
+      return null;
+    }
+  }
+  storeSecret(field, value) {
+    if (!this.encryptionAvailable()) throw fail('Windows şifrelemesi kullanılamıyor; parola bu bilgisayarda kaydedilmedi.', 'no_encryption');
+    this.state[field] = Buffer.from(this.safeStorage.encryptString(value)).toString('base64');
+    this.save();
+  }
+  password() {
+    return this.secret('passwordEnc');
+  }
+
+  /** What the page may see: never the password or the recovery key. */
+  status() {
+    const s = this.state;
+    let localRestore = null;
+    try {
+      const file = path.join(this.userData, backup.LOCAL_RESTORE_FILE);
+      if (fs.existsSync(file)) localRestore = backup.cleanLocal(JSON.parse(fs.readFileSync(file, 'utf8')));
+    } catch {}
+    return {
+      driveEnabled: s.driveEnabled,
+      auto: s.auto,
+      include: { ...s.include },
+      deviceName: s.deviceName,
+      hasPassword: !!s.passwordEnc,
+      hasRecoveryKey: !!s.recoveryEnc,
+      encryptionAvailable: this.encryptionAvailable(),
+      drive: this.drive ? this.drive.state() : { available: false, connected: false, needsConsent: false },
+      lastBackup: s.lastBackup ? { at: s.lastBackup.at, size: s.lastBackup.size } : null,
+      lastRemote: s.lastRemote ? { createdAt: s.lastRemote.createdAt, deviceName: s.lastRemote.deviceName } : null,
+      conflict: s.conflict ? { remote: { ...s.conflict.remote }, local: { ...s.conflict.local } } : null,
+      lastError: s.lastError ? { at: s.lastError.at, message: s.lastError.message } : null,
+      busy: this.busy,
+      progress: this.progress ? { ...this.progress } : null,
+      pendingRestore: backup.hasPendingRestore(this.userData),
+      localRestore: localRestore && Object.keys(localRestore).length ? localRestore : null,
+    };
+  }
+
+  setPassword(password) {
+    backup.checkPassword(password);
+    this.storeSecret('passwordEnc', password);
+    this.emit();
+    return this.status();
+  }
+  forgetPassword() {
+    this.state.passwordEnc = null;
+    this.state.auto = false;
+    this.cancelAuto();
+    this.save();
+    this.emit();
+    return this.status();
+  }
+  /** A new recovery key; shown once. Later backups can also be opened with it. */
+  createRecoveryKey() {
+    const key = backup.generateRecoveryKey();
+    this.storeSecret('recoveryEnc', key);
+    this.emit();
+    return key;
+  }
+  configure(value = {}) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Geçersiz ayar.');
+    const s = this.state;
+    if (typeof value.driveEnabled === 'boolean') {
+      if (value.driveEnabled && !this.drive) throw fail('Google Drive bağlantısı kullanılamıyor.', 'unavailable');
+      s.driveEnabled = value.driveEnabled;
+      if (!s.driveEnabled) s.conflict = null;
+    }
+    if (typeof value.auto === 'boolean') {
+      if (value.auto && !s.passwordEnc) throw fail('Otomatik senkronizasyon için önce yedek parolasını belirle.', 'no_password');
+      s.auto = value.auto;
+    }
+    if (value.include && typeof value.include === 'object') s.include = backup.normalizeInclude({ ...s.include, ...value.include });
+    if (value.local !== undefined) s.local = backup.cleanLocal(value.local) || {};
+    if (value.clearLocalRestore === true) {
+      try {
+        fs.rmSync(path.join(this.userData, backup.LOCAL_RESTORE_FILE), { force: true });
+      } catch {}
+    }
+    this.save();
+    if (s.auto && s.driveEnabled) this.notifyChange();
+    else this.cancelAuto();
+    this.emit();
+    return this.status();
+  }
+  async connectDrive() {
+    if (!this.drive) throw fail('Google Drive bağlantısı kullanılamıyor.', 'unavailable');
+    await this.drive.connect();
+    this.state.driveEnabled = true;
+    this.save();
+    this.emit();
+    return this.status();
+  }
+
+  setProgress(op, stage, percent, label) {
+    const raw = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    const p = this.progress && this.progress.op === op ? Math.max(this.progress.percent, raw) : raw;
+    if (this.progress && this.progress.op === op && this.progress.stage === stage && this.progress.percent === p && this.progress.label === label) return;
+    this.progress = { op, stage, percent: p, label };
+    this.emit();
+  }
+  rangeProgress(op, stage, label, from, to) {
+    this.setProgress(op, stage, from, label);
+    return (frac) => {
+      const f = Math.max(0, Math.min(1, Number(frac) || 0));
+      this.setProgress(op, stage, from + f * (to - from), label);
+    };
+  }
+  async run(kind, fn) {
+    if (this.busy) throw fail('Başka bir yedek işlemi sürüyor; bitmesini bekle.', 'busy');
+    this.busy = kind;
+    this.progress = null;
+    this.emit();
+    try {
+      return await fn();
+    } finally {
+      this.busy = null;
+      this.progress = null;
+      this.emit();
+    }
+  }
+  needPassword(password) {
+    const pw = typeof password === 'string' && password ? password : this.password();
+    if (!pw) throw fail('Önce yedek parolasını belirle.', 'no_password');
+    return pw;
+  }
+  async build(password, local, { op = 'backup', collectRange = [5, 35], encryptRange = [35, 60] } = {}) {
+    const createdAt = this.now();
+    const onCollect = this.rangeProgress(op, 'collect', 'Veriler toplanıyor…', collectRange[0], collectRange[1]);
+    const payload = await backup.collectAsync({
+      ...this.collectOptions,
+      userData: this.userData,
+      include: this.state.include,
+      safeStorage: this.safeStorage,
+      local: local !== undefined ? local : this.state.local,
+      appVersion: this.appVersion,
+      deviceId: this.state.deviceId,
+      deviceName: this.state.deviceName,
+      now: createdAt,
+      onProgress: onCollect,
+    });
+    const onEncrypt = this.rangeProgress(op, 'encrypt', 'Yedek şifreleniyor…', encryptRange[0], encryptRange[1]);
+    const packed = backup.pack(payload);
+    const data = await backup.encrypt(packed, password, {
+      recoveryKey: this.secret('recoveryEnc') || undefined,
+      createdAt,
+      deviceId: this.state.deviceId,
+      deviceName: this.state.deviceName,
+      appVersion: this.appVersion,
+      onProgress: onEncrypt,
+      ...(this.kdf ? { testKdf: this.kdf } : {}),
+    });
+    return { data, createdAt };
+  }
+  async open(data, password, onProgress = null) {
+    try {
+      const { payload, info } = await backup.decrypt(data, password, {
+        ...(this.kdf ? { allowTestKdf: true } : {}),
+        ...(onProgress ? { onProgress: (f) => onProgress(f * 0.9) } : {}),
+      });
+      const unpacked = backup.unpack(payload);
+      onProgress?.(1);
+      return { payload: unpacked, info };
+    } catch (e) {
+      if (e?.code === 'wrong_password')
+        throw fail('Parola yanlış. Yedek başka bir bilgisayarda farklı bir parolayla oluşturulduysa o parolayı ya da kurtarma anahtarını gir.', 'wrong_password');
+      throw e;
+    }
+  }
+  isConflict(remote) {
+    if (!remote) return false;
+    const s = this.state;
+    if (remote.revision === s.lastRemote?.revision) return false;
+    return remote.deviceId !== s.deviceId || remote.createdAt > (Number(s.lastBackup?.at) || 0);
+  }
+  setConflict(remote) {
+    this.state.conflict = {
+      revision: remote.revision,
+      remote: { deviceName: remote.deviceName || 'Bilinmeyen cihaz', createdAt: remote.createdAt },
+      local: { deviceName: this.state.deviceName, lastBackupAt: Number(this.state.lastBackup?.at) || null },
+    };
+    this.save();
+    return { conflict: { remote: { ...this.state.conflict.remote }, local: { ...this.state.conflict.local } } };
+  }
+  seen(remote) {
+    this.state.lastRemote = { revision: remote.revision, createdAt: remote.createdAt, deviceName: remote.deviceName, deviceId: remote.deviceId };
+    this.state.conflict = null;
+  }
+  async stageRemote(remote, password, mode, op = 'restore') {
+    const onDownload = this.rangeProgress(op, 'download', 'Drive’dan indiriliyor…', 5, 55);
+    const data = await this.drive.download(remote.id, { onProgress: onDownload });
+    const onDecrypt = this.rangeProgress(op, 'decrypt', 'Yedek açılıyor…', 55, 80);
+    const { payload } = await this.open(data, password, onDecrypt);
+    this.setProgress(op, 'stage', 85, 'Geri yükleme hazırlanıyor…');
+    const result = backup.stageRestore(payload, { userData: this.userData, mode, safeStorage: this.safeStorage, now: this.now() });
+    this.seen(remote);
+    this.state.lastError = null;
+    this.save();
+    this.setProgress(op, 'stage', 100, 'Tamamlanıyor…');
+    return { ...result, restartRequired: true };
+  }
+
+  /** resolution: undefined | 'upload' | 'download' | 'merge'. */
+  async backupNow({ resolution, local, password } = {}) {
+    if (resolution !== undefined && !RESOLUTIONS.includes(resolution)) throw Error('Geçersiz çakışma seçimi.');
+    return this.run('backup', async () => {
+      if (!this.state.driveEnabled || !this.drive) throw fail('Drive yedeği kapalı. Önce “Drive yedeği”ni aç.', 'drive_off');
+      // the downloaded version is not in place yet: uploading now would put the old state over it
+      if (backup.hasPendingRestore(this.userData)) throw fail('Bekleyen bir geri yükleme var. Önce Charles’ı yeniden başlat.', 'pending_restore');
+      const pw = this.needPassword(password);
+      backup.checkPassword(pw);
+      this.drive.ensure();
+      if (local !== undefined) this.state.local = backup.cleanLocal(local) || {};
+      this.setProgress('backup', 'check', 2, 'Drive kontrol ediliyor…');
+      const remote = await this.drive.latest();
+      if (this.isConflict(remote)) {
+        if (!resolution) return this.setConflict(remote);
+        if (resolution === 'download') return this.stageRemote(remote, pw, 'replace', 'backup');
+        if (resolution === 'merge') return this.stageRemote(remote, pw, 'merge', 'backup');
+      }
+      const { data, createdAt } = await this.build(pw, local, { op: 'backup', collectRange: [5, 35], encryptRange: [35, 60] });
+      // the remote may have changed while the backup was being made
+      const again = await this.drive.latest();
+      if ((again?.revision || null) !== (remote?.revision || null)) return this.setConflict(again);
+      const onUpload = this.rangeProgress('backup', 'upload', 'Drive’a yükleniyor…', 60, 96);
+      const file = await this.drive.upload(
+        data,
+        {
+          rev: crypto.randomUUID(),
+          createdAt,
+          deviceId: this.state.deviceId,
+          deviceName: this.state.deviceName,
+          appVersion: this.appVersion,
+        },
+        { onProgress: onUpload },
+      );
+      this.setProgress('backup', 'finish', 97, 'Tamamlanıyor…');
+      try {
+        await this.drive.prune();
+      } catch {}
+      this.state.lastBackup = { at: createdAt, size: data.length };
+      this.seen({ ...file, createdAt, deviceName: this.state.deviceName, deviceId: this.state.deviceId });
+      this.state.lastError = null;
+      this.save();
+      this.setProgress('backup', 'finish', 100, 'Tamamlanıyor…');
+      return { uploaded: true, at: createdAt, size: data.length };
+    });
+  }
+  async checkRemote() {
+    return this.run('check', async () => {
+      if (!this.drive) throw fail('Google Drive bağlantısı kullanılamıyor.', 'unavailable');
+      this.drive.ensure();
+      const remote = await this.drive.latest();
+      const conflict = this.isConflict(remote);
+      if (conflict) this.setConflict(remote);
+      return {
+        remote: remote ? { createdAt: remote.createdAt, deviceName: remote.deviceName, size: remote.size, appVersion: remote.appVersion } : null,
+        conflict,
+        upToDate: !!remote && !conflict && remote.revision === this.state.lastRemote?.revision,
+      };
+    });
+  }
+  async restoreFromDrive({ mode = 'replace', password } = {}) {
+    if (!['replace', 'merge'].includes(mode)) throw Error('Geçersiz geri yükleme türü.');
+    return this.run('restore', async () => {
+      if (!this.drive) throw fail('Google Drive bağlantısı kullanılamıyor.', 'unavailable');
+      this.drive.ensure();
+      const pw = this.needPassword(password);
+      this.setProgress('restore', 'check', 2, 'Drive kontrol ediliyor…');
+      const remote = await this.drive.latest();
+      if (!remote) throw fail('Drive’da Charles profil yedeği bulunamadı.', 'no_backup');
+      return this.stageRemote(remote, pw, mode, 'restore');
+    });
+  }
+  async exportLocal(filePath, password, { local } = {}) {
+    if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || filePath.length > 1024) throw Error('Geçersiz dosya yolu.');
+    return this.run('export', async () => {
+      const pw = this.needPassword(password);
+      backup.checkPassword(pw);
+      const { data, createdAt } = await this.build(pw, local, { op: 'export', collectRange: [2, 45], encryptRange: [45, 88] });
+      this.setProgress('export', 'write', 90, 'Dosya kaydediliyor…');
+      const tmp = filePath + '.' + crypto.randomUUID() + '.tmp';
+      try {
+        const fh = await fs.promises.open(tmp, 'wx');
+        try {
+          await fh.writeFile(data);
+          await fh.sync();
+        } finally {
+          await fh.close();
+        }
+        await fs.promises.rename(tmp, filePath);
+      } finally {
+        await fs.promises.rm(tmp, { force: true }).catch(() => {});
+      }
+      this.setProgress('export', 'write', 100, 'Tamamlanıyor…');
+      return { exported: true, at: createdAt, size: data.length };
+    });
+  }
+  async importLocal(filePath, password, { mode = 'replace' } = {}) {
+    if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || filePath.length > 1024) throw Error('Geçersiz dosya yolu.');
+    if (!['replace', 'merge'].includes(mode)) throw Error('Geçersiz geri yükleme türü.');
+    return this.run('import', async () => {
+      const st = fs.statSync(filePath);
+      if (!st.isFile()) throw Error('Seçilen öğe bir dosya değil.');
+      if (st.size > MAX_IMPORT) throw Error('Yedek dosyası çok büyük.');
+      const pw = this.needPassword(password);
+      this.setProgress('import', 'read', 5, 'Yedek dosyası okunuyor…');
+      const raw = await fs.promises.readFile(filePath);
+      const onDecrypt = this.rangeProgress('import', 'decrypt', 'Yedek açılıyor…', 15, 65);
+      const { payload, info } = await this.open(raw, pw, onDecrypt);
+      this.setProgress('import', 'stage', 75, 'Geri yükleme hazırlanıyor…');
+      const result = backup.stageRestore(payload, { userData: this.userData, mode, safeStorage: this.safeStorage, now: this.now() });
+      this.setProgress('import', 'stage', 100, 'Tamamlanıyor…');
+      return { ...result, restartRequired: true, source: { createdAt: info.createdAt, deviceName: info.deviceName } };
+    });
+  }
+  missingPaths() {
+    return backup.findMissingPaths({ userData: this.userData });
+  }
+
+  // ── auto sync ──
+  /** Call after a change worth saving (chats, settings); debounced, at most every 30 minutes. */
+  notifyChange() {
+    const s = this.state;
+    if (!s.auto || !s.driveEnabled || s.conflict || !s.passwordEnc || !this.drive || backup.hasPendingRestore(this.userData)) return;
+    if (this.timer) this.timers.clearTimeout(this.timer);
+    const wait = Math.max(AUTO_DEBOUNCE, s.lastAuto + AUTO_MIN_INTERVAL - this.now());
+    this.timer = this.timers.setTimeout(() => {
+      this.timer = null;
+      void this.autoRun();
+    }, wait);
+    this.timer?.unref?.();
+  }
+  cancelAuto() {
+    if (this.timer) this.timers.clearTimeout(this.timer);
+    this.timer = null;
+  }
+  async autoRun() {
+    const s = this.state;
+    if (!s.auto || !s.driveEnabled || s.conflict || backup.hasPendingRestore(this.userData)) return null;
+    if (this.busy) {
+      this.notifyChange();
+      return null;
+    }
+    s.lastAuto = this.now();
+    this.save();
+    try {
+      const result = await this.backupNow();
+      this.emit();
+      return result;
+    } catch (e) {
+      s.lastError = { at: this.now(), message: String(e?.message || e).slice(0, 300) };
+      this.save();
+      this.emit();
+      return null;
+    }
+  }
+  start() {
+    this.notifyChange();
+  }
+  stop() {
+    this.cancelAuto();
+  }
+}
+
+function plain(v) {
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+}
+
+module.exports = { ProfileSync, FILE, AUTO_MIN_INTERVAL, AUTO_DEBOUNCE };

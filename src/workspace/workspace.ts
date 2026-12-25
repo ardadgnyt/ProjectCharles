@@ -26,6 +26,7 @@ export type WorkspaceDeps = {
 
 const SETTINGS_ICONS: Record<string, string> = {
   general: 'sliders',
+  subagents: 'subagentHub',
   'voice-assistant': 'mic',
   account: 'brain',
   look: 'palette',
@@ -42,6 +43,7 @@ const SETTINGS_ICONS: Record<string, string> = {
 };
 
 const PROVIDER_LABEL: Record<string, string> = {
+  charles: 'Charles',
   claude: 'Claude',
   gemini: 'Antigravity',
   cursor: 'Cursor',
@@ -57,9 +59,10 @@ export function modelLabel(model: string) {
   if (!model) return '';
   const option = [...((document.getElementById('model') as HTMLSelectElement | null)?.options || [])].find((o) => o.value === model);
   if (option && option.dataset.auto !== '1') {
-    const text = option.text.replace(/^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|Local|Qwen|OpenAI)\s*·\s*/, '').trim();
+    const text = option.text.replace(/^(?:Charles|Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|Local|Qwen|OpenAI)\s*·\s*/, '').trim();
     if (text) return text;
   }
+  if (model.startsWith('charles:')) return ''; // a team deleted since: its id says nothing
   const id = model.replace(/^[a-z]+:/, '').replace(/@.*$/, '');
   return id
     .split(/[-_]/)
@@ -662,6 +665,7 @@ export function workspaceUI(d: WorkspaceDeps) {
     root.hidden = !on;
     for (const dlg of ['settings-panel', 'sessions-panel'])
       (document.getElementById(dlg) as HTMLDialogElement | null)?.close?.();
+    document.querySelector<HTMLDialogElement>('dialog.checkpoint-dialog[open]')?.close?.();
     if (on) {
       requestAnimationFrame(publishTitle);
       decorateSettings();

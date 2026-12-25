@@ -282,6 +282,8 @@ type Term = {
 };
 type Row = {
   gallery?: HTMLElement;
+  /** v1.3.0: the item's own id ('' when the connection gave none) */
+  id: string;
   item: any;
   view: StepView;
   el: HTMLElement;
@@ -427,6 +429,8 @@ export function stepLists(deps: {
   replaying?: () => boolean;
   /** is an answer being worked on now? */
   busy?: () => boolean;
+  /** v1.3.0: every row says which item it is (data-step-id); off for lists outside the main chat */
+  stepIds?: boolean;
   append: (node: HTMLElement) => void; liveText: (box: HTMLElement, text: string) => void; changed: (pre?: HTMLElement | null) => void }) {
   let group: Group | null = null;
   /** v1.0.1: the list whose turn ended last, until the next turn starts (late items go there) */
@@ -581,6 +585,8 @@ export function stepLists(deps: {
     }
     r.el.dataset.type = v.type;
     r.el.dataset.status = v.status;
+    // v1.3.0: one row is one item; other parts of the chat (e.g. "Geri Al") find it by this id
+    if (deps.stepIds !== false && r.id && r.el.dataset.stepId !== r.id) r.el.dataset.stepId = r.id;
     const q = (c: string) => r.el.querySelector<HTMLElement>(':scope > .step-line > .' + c)!;
     const iconKey = stepIconKey(v.type, v.label);
     const kindIcon = q('step-kind-icon');
@@ -661,7 +667,7 @@ export function stepLists(deps: {
     if (late && late.over && view.status === 'running') view.status = late.over;
     const made = build(view, view.type === 'imageView' && !!deps.images && !!merged.stepImages?.length);
     g.body.append(made.node);
-    const r: Row = { item: merged, view, el: made.node, pre: made.pre, term: made.term, completed: done || !!late, group: g };
+    const r: Row = { id, item: merged, view, el: made.node, pre: made.pre, term: made.term, completed: done || !!late, group: g };
     g.rows.push(r);
     rows.set(key, r);
     paint(r);
@@ -754,4 +760,84 @@ export function stepLists(deps: {
     last = kept.last;
   };
   return { update, output, note, finish, next, resume, clear, hold, restore, has: (id: string) => rows.has(String(id)) };
+}
+
+/** v1.3.0: where a subagent task stands, for its list of steps. */
+export type TaskState = 'active' | 'completed' | 'failed' | 'cancelled';
+
+/**
+ * v1.3.0: the steps of one subagent task, drawn with the very list and rows of the main chat (stepLists).
+ * `sync` is given the task's whole list of items each time. Only an item that changed is passed on, and a
+ * row changes in place: what the reader opened stays open, the place in the page stays, nothing blinks.
+ * A task that ended closes its list like a finished turn (completed, failed, or stopped).
+ */
+export function taskSteps(deps: {
+  host: HTMLElement;
+  images?: (files: string[], label: string) => HTMLElement;
+  liveText?: (box: HTMLElement, text: string) => void;
+  /** a progress note of the task (commentary): fill `node` with `text` */
+  note?: (node: HTMLElement, text: string) => void;
+}) {
+  let active = false;
+  let filling = false;
+  let given = new Map<string, string>();
+  let notes = new Map<string, HTMLElement>();
+  let ended = '';
+  const lists = stepLists({
+    images: deps.images,
+    replaying: () => filling,
+    busy: () => active,
+    stepIds: false,
+    append: (node) => deps.host.append(node),
+    // a command's output and a tool's result are not interface text (in the main chat `#feed pre` says so)
+    liveText: (box, value) => {
+      if (box.getAttribute?.('translate') !== 'no') box.setAttribute('translate', 'no');
+      if (deps.liveText) deps.liveText(box, value);
+      else setText(box, value);
+    },
+    changed: () => {},
+  });
+  function reset() {
+    lists.clear();
+    deps.host.replaceChildren();
+    given = new Map();
+    notes = new Map();
+    ended = '';
+  }
+  /** Draws what is new. `first`: the task was just opened (a finished one is then shown like history). */
+  function sync(items: any[], state: TaskState, first = false): boolean {
+    // a task that runs again after it ended starts a list of its own
+    if (ended && state === 'active') reset();
+    active = state === 'active';
+    filling = first && !active;
+    let changed = false;
+    for (const item of Array.isArray(items) ? items : []) {
+      const id = String(item?.id ?? '');
+      if (!id || !item.type) continue;
+      const key = JSON.stringify(item);
+      if (given.get(id) === key) continue;
+      given.set(id, key);
+      changed = true;
+      if (item.type === 'agentMessage') {
+        const words = text(item.text);
+        if (!deps.note || !words.trim()) continue;
+        let node = notes.get(id);
+        if (!node) {
+          node = el('div', 'message agent progress-message');
+          notes.set(id, node);
+          lists.note(node);
+        }
+        deps.note(node, words);
+        continue;
+      }
+      lists.update(item, item.completed === true);
+    }
+    if (!active && ended !== state) {
+      ended = state;
+      lists.finish(state === 'completed' ? 'completed' : state === 'failed' ? 'failed' : 'interrupted');
+    } else if (changed && active) lists.resume();
+    filling = false;
+    return deps.host.childElementCount > 0;
+  }
+  return { sync, reset };
 }

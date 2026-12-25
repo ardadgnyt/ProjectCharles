@@ -16,7 +16,14 @@ export const CAPABILITIES: Record<string, MenuTask[]> = {
 };
 
 export function providerOf(model: string): string {
-  const m = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(String(model || ''));
+  const raw = String(model || '');
+  if (raw.startsWith('charles:') && typeof document !== 'undefined') {
+    const select = document.getElementById('model') as HTMLSelectElement | null;
+    const opt = [...(select?.options || [])].find((o) => o.value === raw);
+    const lead = opt?.dataset.leadModel || '';
+    if (lead && !lead.startsWith('charles:')) return providerOf(lead);
+  }
+  const m = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(raw);
   return m ? m[1] : 'gpt';
 }
 

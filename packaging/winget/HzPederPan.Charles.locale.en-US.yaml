@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: HzPederPan.Charles
+PackageVersion: 1.3.0
+PackageLocale: en-US
+Publisher: HzPederPan
+PublisherUrl: https://github.com/ardadgnyt
+PublisherSupportUrl: https://github.com/ardadgnyt/ProjectCharles/issues
+Author: HzPederPan
+PackageName: Charles
+PackageUrl: https://github.com/ardadgnyt/ProjectCharles
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/ardadgnyt/ProjectCharles/blob/main/LICENSE
+ShortDescription: Windows desktop AI companion with a dynamic island, Slime assistant, multi-provider AI workspace, voice and local tools.
+Description: >-
+  Charles is a Windows 10/11 desktop AI companion built around a dynamic island, an interactive
+  Slime companion and a multi-provider AI workspace supporting Codex, Claude, Antigravity, Cursor,
+  Abacus AI, EVREN, GitHub Copilot and local llama.cpp models, alongside offline voice, file
+  conversion, nearby sharing and smart desktop utilities without requiring administrator rights.
+Moniker: charles
+Tags:
+  - ai
+  - assistant
+  - companion
+  - desktop
+  - electron
+  - productivity
+  - voice
+  - workspace
+ReleaseNotesUrl: https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.0-stable
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

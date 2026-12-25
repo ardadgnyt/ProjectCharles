@@ -2,6 +2,7 @@
 // a reset with an "are you sure?" step. (AI accounts moved to the "AI Modelleri" tab.)
 import { t } from './i18n';
 import { icon } from '../workspace/icons';
+import { profileSyncCard } from './profile-sync-card';
 
 const PROVIDERS: [string, string][] = [
   ['gpt', 'ChatGPT'],
@@ -122,5 +123,5 @@ export function accountTab(api: any, notice: (s: string) => void) {
     confirmBox.append(h, p, row);
     no.focus();
   }
-  page.append(data, reset);
+  page.append(data, profileSyncCard(api, notice), reset);
 }

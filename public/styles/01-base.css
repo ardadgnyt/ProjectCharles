@@ -300,11 +300,26 @@ body.hidden-island .island {
   flex-shrink: 0;
 }
 #settings-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: 0;
   font-size: 24px;
+  line-height: 1;
   padding: 0 7px;
   color: var(--muted);
+}
+#settings-close svg,
+#sessions-close svg,
+#setup-close svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
 }
 /* (a settings rule, kept in this file for the cascade) */
 .settings-body {
@@ -334,10 +349,16 @@ body.hidden-island .island {
   top: -5px;
 }
 #sessions-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
   background: transparent;
   border: 0;
   font-size: 24px;
-  padding: 0 7px;
+  line-height: 1;
+  padding: 0;
   color: var(--muted);
 }
 #voice-mic[aria-pressed="true"] {
@@ -1726,6 +1747,9 @@ body[data-mic-off='true'] #voice-call {
 
 /* ── from 8-v071.css ── */
 #setup-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 30px;
   padding: 0;
@@ -1734,6 +1758,7 @@ body[data-mic-off='true'] #voice-call {
   background: transparent;
   color: var(--sb-muted);
   font-size: var(--fs-i6);
+  line-height: 1;
 }
 #setup-close:hover {
   background: var(--sb-surface-hover);

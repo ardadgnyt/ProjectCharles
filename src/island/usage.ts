@@ -2,6 +2,7 @@ import { t } from '../settings/i18n';
 import { shortMinutes, percent } from '../settings/time-units';
 import { verifiedBlocked, limitErrorLasts } from './quota-state';
 import { onUsage, publishUsage, sameReset } from './usage-feed';
+import { providerOf as modelProvider } from '../chat/capabilities';
 // Remaining-quota gauges on the compact island.
 //
 // The gauges always describe the provider behind the model currently selected in the
@@ -34,9 +35,13 @@ export const PERIODIC: Partial<Record<Provider, number>> = {
 // app made 633 slow Codex reads a day, one a minute, mostly with nothing showing them). A low-quota
 // notice can then come up to this much later; it still comes from that read.
 export const HIDDEN_READ_MS = 600000;
+// v1.3.0: one long answer with subagents can use up the last tenth of an allowance within minutes:
+// while the AI works, its quota is read at least this often, on screen or not.
+export const WORKING_READ_MS = 120000;
 /** v1.0.0 (perffix P6): the wait before the next periodic quota read; undefined: none. */
-export function quotaReadDelay(base: number | undefined, shown: boolean): number | undefined {
+export function quotaReadDelay(base: number | undefined, shown: boolean, working = false): number | undefined {
   if (!base) return undefined;
+  if (working) return Math.min(base, WORKING_READ_MS);
   return shown ? base : Math.max(base, HIDDEN_READ_MS);
 }
 /** v1.0.0 (perffix P6): a gauge has just come on screen: read now (0) when the last read is older
@@ -98,6 +103,10 @@ export type LowQuota = {
   windows: LowWindow[];
 };
 export const LOW_QUOTA = 10;
+/** v1.3.0: nearly used up: said once more, even where the first notice was already shown. */
+export const CRITICAL_QUOTA = 3;
+/** v1.3.0: the open chat; working: the AI whose quota was read is answering in it now. */
+export type QuotaChat = { id: string; working: boolean };
 
 const WARNED_KEY = 'charles-low-quota-warned';
 const WARNED_NO_RESET_MS = 12 * 3600 * 1000;
@@ -148,18 +157,29 @@ export function lowQuotaText(q: LowQuota, alternatives: number, now = Date.now()
 
 // Keys of low windows not warned yet; the key includes the reset time, so the next
 // window warns again after a reset.
-export function lowWindows(v: any, warned: Set<string>, provider: string, now = Date.now()) {
+// v1.3.0: provider|window|reset|level|chat. A window used to warn once and in one chat only: a new
+// chat started on an AI that was already low heard nothing until the allowance ran out in the middle
+// of its work (user report 2026-12-25). Now each chat the AI works in is told once, and once more
+// when CRITICAL_QUOTA is reached. Merely opening another chat still repeats nothing.
+export function lowWindows(v: any, warned: Set<string>, provider: string, now = Date.now(), chat: QuotaChat = { id: '', working: false }) {
   const out: { window: 'fiveHour' | 'weekly'; remaining: number; resetsAt: number | null }[] = [];
   if (v?.paid) return out;
   for (const key of ['fiveHour', 'weekly'] as const) {
     const w = v?.[key];
     if (typeof w?.remaining !== 'number' || w.remaining >= LOW_QUOTA) continue;
     if (w.resetsAt && w.resetsAt * 1000 <= now) continue;
-    const id = provider + '|' + key + '|' + (w.resetsAt || '');
+    const level = w.remaining <= CRITICAL_QUOTA ? 'critical' : '';
+    const id = [provider, key, w.resetsAt || '', level, chat.id].join('|');
     // v1.2.3: one warning per window, also when its reset time moved by some seconds since
     const seen = [...warned].some((k) => {
-      const [p, win, reset] = k.split('|');
-      return p === provider && win === key && sameReset(Number(reset) || null, w.resetsAt);
+      const [p, win, reset, was = '', where = ''] = k.split('|');
+      return (
+        p === provider &&
+        win === key &&
+        sameReset(Number(reset) || null, w.resetsAt) &&
+        (!level || was === level) &&
+        (!chat.working || where === chat.id)
+      );
     });
     if (seen) continue;
     warned.add(id);
@@ -171,7 +191,9 @@ export function lowWindows(v: any, warned: Set<string>, provider: string, now = 
 export function usageUI(
   api: any,
   onLimit: (v: boolean, celebrate?: boolean) => void,
-  onLow: (v: LowQuota) => void = () => {},
+  /** false: a second reading did not confirm it, so this notice was not given */
+  onLow: (v: LowQuota) => void | Promise<boolean> = () => {},
+  chatNow: (provider: string) => QuotaChat = () => ({ id: '', working: false }),
 ) {
   const weather = document.getElementById('weather-idle')!;
   const panel = document.createElement('section');
@@ -222,8 +244,8 @@ export function usageUI(
   // v0.9.16: "limit" errors from an AI's own answers, per AI, with the time they stop counting
   const limitErrors = new Map<Provider, number>();
   const warned = loadWarned();
-  const providerOf = (value: string): Provider =>
-    /^(gemini|claude|cursor|abacus|evren|copilot|local):/.test(value) ? (value.split(':')[0] as Provider) : 'gpt';
+  // v1.3.0: a team ("charles:…") shows the quota of its lead agent's provider
+  const providerOf = (value: string) => modelProvider(value) as Provider;
   let provider: Provider = providerOf(selected.value);
   let sequence = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -277,10 +299,16 @@ export function usageUI(
       );
     }
     if (v && !v.unavailable && !v.stale) {
-      const low = lowWindows(v, warned, provider);
+      const before = new Set(warned);
+      const low = lowWindows(v, warned, provider, Date.now(), chatNow(provider));
       if (low.length) {
         saveWarned(warned);
-        onLow({ provider, name, windows: low });
+        const added = [...warned].filter((id) => !before.has(id));
+        void Promise.resolve(onLow({ provider, name, windows: low })).then((given) => {
+          if (given !== false) return;
+          for (const id of added) warned.delete(id);
+          saveWarned(warned);
+        });
       }
     }
     gauges.hidden = !!v?.unavailable;
@@ -345,7 +373,7 @@ export function usageUI(
     lastRead = Date.now();
     renew.disabled = true;
     panel.classList.add('loading');
-    let delay = quotaReadDelay(PERIODIC[target], gaugeShown());
+    let delay = quotaReadDelay(PERIODIC[target], gaugeShown(), chatNow(target).working);
     try {
       let v = await api.usageRead(force, target);
       publishUsage(target, v);
@@ -407,6 +435,9 @@ export function usageUI(
     } else if (e.type === 'connected' || e.type === 'usage-changed') {
       if (!e.provider || provider === 'gpt' || provider === e.provider)
         void refresh(e.type === 'usage-changed', true);
+    } else if (e.type === 'agent' && e.data?.method === 'turn/started') {
+      // v1.3.0: this chat's work starts: is the allowance already low? Then it is said here and now.
+      if (chatNow(provider).working) void refresh(false, true);
     } else if (e.type === 'agent' && e.data?.method === 'turn/completed') {
       // A finished answer used quota: re-read the provider that answered.
       if (provider === 'gpt') void refresh(true);

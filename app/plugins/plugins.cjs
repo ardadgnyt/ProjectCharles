@@ -45,6 +45,9 @@ function important(item, rules) {
     .filter(Boolean)
     .some((s) => text.includes(s));
 }
+// v1.3.0: hidden app folder of Drive for the encrypted profile backup. Asked only when the
+// user turns Drive backup on (incremental consent), never part of the default Google scope.
+const DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const PLUGIN_IDS = ['google', 'gcal', 'microsoft', 'home', 'school'];
 const NETWORK_CODES = new Set([
   'ENOTFOUND',
@@ -500,8 +503,12 @@ class Plugins {
   oauthConfig(id) {
     return this.data.configs[id] || (id === 'gcal' ? this.data.configs.google : undefined);
   }
-  async login(id) {
+  // v1.3.0: options.driveBackup adds the drive.appdata scope to the Google sign-in
+  // (include_granted_scopes keeps the permissions already given).
+  async login(id, options = {}) {
     if (!OAUTH[id]) throw Error('Invalid OAuth provider');
+    // a reconnect keeps the Drive backup permission that was already granted
+    const extra = id === 'google' && (options?.driveBackup === true || this.hasDriveBackupScope());
     if (this.pending.has(id)) throw Error('Login already open');
     const c = this.oauthConfig(id);
     if (!c?.clientId)
@@ -559,10 +566,18 @@ class Plugins {
             throw Error('No access token returned');
           this.health = this.health || {};
           this.epoch[id] = (this.epoch[id] || 0) + 1;
+          const before = this.data.tokens[id];
           this.data.tokens[id] = {
             ...token,
+            ...(extra
+              ? {
+                  refresh_token: token.refresh_token || before?.refresh_token,
+                  scope: token.scope || [config.scope, DRIVE_APPDATA_SCOPE].join(' '),
+                }
+              : {}),
             expires: Date.now() + (token.expires_in || 3600) * 1000,
           };
+          if (!this.data.tokens[id].refresh_token) delete this.data.tokens[id].refresh_token;
           delete this.health[id];
           delete this.errors[id];
           this.save();
@@ -581,7 +596,8 @@ class Plugins {
           client_id: c.clientId,
           redirect_uri: redirect,
           response_type: 'code',
-          scope: config.scope,
+          scope: extra ? config.scope + ' ' + DRIVE_APPDATA_SCOPE : config.scope,
+          ...(extra ? { include_granted_scopes: 'true' } : {}),
           state,
           code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'),
           code_challenge_method: 'S256',
@@ -594,7 +610,7 @@ class Plugins {
   }
   async token(id, { forceRefresh = false } = {}) {
     let t = this.data.tokens[id];
-    if (!t) throw Error('Hesap bağlı değil. Ayarlar’daki Eklentiler sayfasında ilgili hesabı bağla.');
+    if (!t) throw Error('Hesap bağlı değil. Ayarlar’daki Servisler sayfasında ilgili hesabı bağla.');
     if (!forceRefresh && t.expires > Date.now() + 60000) return t.access_token;
     const c = this.oauthConfig(id),
       epoch = this.epoch[id] || 0;
@@ -636,6 +652,41 @@ class Plugins {
     this.save();
     return t.access_token;
   }
+  /** v1.3.0: true when the Google sign-in includes the Drive app folder permission. */
+  hasDriveBackupScope() {
+    const scopes = parseScopes(this.data.tokens.google?.scope);
+    return !!scopes && scopes.has(DRIVE_APPDATA_SCOPE);
+  }
+  /**
+   * v1.3.0: what app/personal/drive-backup.cjs needs. fetch(url, options) adds the access token,
+   * refreshes it once after a 401 and returns the raw Response; the token never leaves this file.
+   */
+  driveAccess() {
+    return {
+      connected: () => !!this.data.tokens.google,
+      hasScope: () => this.hasDriveBackupScope(),
+      // incremental consent: the Google sign-in again, with drive.appdata added
+      connect: () => this.login('google', { driveBackup: true }),
+      fetch: async (url, options = {}) => {
+        const u = new URL(url);
+        if (u.protocol !== 'https:' || u.hostname !== 'www.googleapis.com') throw Error('Geçersiz Drive adresi.');
+        let refreshed = false;
+        for (;;) {
+          const token = await this.token('google', { forceRefresh: refreshed });
+          const r = await this.fetch(u.href, {
+            ...options,
+            headers: { ...(options.headers || {}), Authorization: 'Bearer ' + token },
+            redirect: 'error',
+          });
+          if (r.status === 401 && !refreshed && this.data.tokens.google?.refresh_token) {
+            refreshed = true;
+            continue;
+          }
+          return r;
+        }
+      },
+    };
+  }
   /**
    * v0.9.9: what a failed token request means for the user. A Google project left in "Testing"
    * gives sign-ins that end after 7 days ("invalid_grant"); Google also no longer shows a client
@@ -649,7 +700,7 @@ class Plugins {
     const isClientError = ['invalid_client', 'unauthorized_client'].includes(e?.reason);
     const message = !isClientError
       ? name +
-        ' oturumunun süresi doldu ya da izin geri alındı. Ayarlar’daki Eklentiler sayfasında Yeniden yetkilendir’e bas. (Google projesi “Testing / Test” durumundaysa oturum 7 günde bir sona erer; Charles ile kur’un son adımı bunu kalıcı yapmayı anlatıyor.)'
+        ' oturumunun süresi doldu ya da izin geri alındı. Ayarlar’daki Servisler sayfasında Yeniden yetkilendir’e bas. (Google projesi “Testing / Test” durumundaysa oturum 7 günde bir sona erer; Charles ile kur’un son adımı bunu kalıcı yapmayı anlatıyor.)'
       : name +
         ' istemci kimliği veya gizli anahtarı artık geçerli değil. Charles ile kur’dan yeni bir gizli anahtar (Add secret) oluşturup kimlikle birlikte yapıştır.';
     if (epoch === (this.epoch[id] || 0)) {
@@ -926,7 +977,7 @@ class Plugins {
       ];
       if (!kinds.length)
         throw Error(
-          'Henüz mail hesabı bağlı değil. Ayarlar’daki Eklentiler sayfasından bir hesap bağla.',
+          'Henüz mail hesabı bağlı değil. Ayarlar’daki Servisler sayfasından bir hesap bağla.',
         );
       for (const source of kinds) {
         try {
@@ -1058,7 +1109,7 @@ class Plugins {
       const c = this.data.configs.home;
       if (!c?.token)
         throw Error(
-          'Home Assistant bağlı değil. Ayarlar’daki Eklentiler sayfasında Home Assistant kartına sunucu adresini ve uzun ömürlü erişim token’ını kaydet, sonra Bağlantıyı kontrol et’e bas.',
+          'Home Assistant bağlı değil. Ayarlar’daki Servisler sayfasında Home Assistant kartına sunucu adresini ve uzun ömürlü erişim token’ını kaydet, sonra Bağlantıyı kontrol et’e bas.',
         );
       const data = await this.json(c.url + '/api/states', {
         headers: { Authorization: 'Bearer ' + c.token },
@@ -1101,7 +1152,7 @@ class Plugins {
         ...(this.data.configs.school?.password ? ['school'] : []),
       ];
       if (!kinds.length)
-        throw Error('Henüz mail hesabı bağlı değil. Ayarlar’daki Eklentiler sayfasından bir hesap bağla.');
+        throw Error('Henüz mail hesabı bağlı değil. Ayarlar’daki Servisler sayfasından bir hesap bağla.');
       for (const source of kinds) {
         try {
           const items = await this.search(source, s);
@@ -1156,7 +1207,7 @@ class Plugins {
     const c = this.data.configs.school;
     if (!c?.password)
       throw Error(
-        'Okul e-postası bağlı değil. Ayarlar’daki Eklentiler sayfasında Okul e-postası kartına POP3/IMAP sunucusunu, e-posta adresini ve şifreni kaydet.',
+        'Okul e-postası bağlı değil. Ayarlar’daki Servisler sayfasında Okul e-postası kartına POP3/IMAP sunucusunu, e-posta adresini ve şifreni kaydet.',
       );
     // v0.9.25: the answer says how far a POP3 search looked (CH-426: an older mail got only
     // "bulamadım", with no word about the limit)
@@ -1218,7 +1269,7 @@ class Plugins {
     const c = this.data.configs.school;
     if (!c?.password)
       throw Error(
-        'Okul e-postası bağlı değil. Ayarlar’daki Eklentiler sayfasında Okul e-postası kartına POP3/IMAP sunucusunu, e-posta adresini ve şifreni kaydet.',
+        'Okul e-postası bağlı değil. Ayarlar’daki Servisler sayfasında Okul e-postası kartına POP3/IMAP sunucusunu, e-posta adresini ve şifreni kaydet.',
       );
     if (c.protocol === 'pop3') {
       this.schoolQueue = (this.schoolQueue || Promise.resolve())
@@ -1407,7 +1458,7 @@ class Plugins {
     return body;
   }
   async calendarUpdate(id, ev) {
-    if (!this.data.tokens.gcal) throw Error('Etkinlik düzenlemek için Ayarlar’daki Eklentiler sayfasında Google Takvim’i bağla.');
+    if (!this.data.tokens.gcal) throw Error('Etkinlik düzenlemek için Ayarlar’daki Servisler sayfasında Google Takvim’i bağla.');
     if (typeof id !== 'string' || !/^[\w-]{1,200}$/.test(id)) throw Error('Geçersiz etkinlik.');
     const r = await this.json('https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(id), {
       method: 'PATCH',
@@ -1418,7 +1469,7 @@ class Plugins {
     return { id: r.id, title: r.summary };
   }
   async calendarDelete(id) {
-    if (!this.data.tokens.gcal) throw Error('Etkinlik silmek için Ayarlar’daki Eklentiler sayfasında Google Takvim’i bağla.');
+    if (!this.data.tokens.gcal) throw Error('Etkinlik silmek için Ayarlar’daki Servisler sayfasında Google Takvim’i bağla.');
     if (typeof id !== 'string' || !/^[\w-]{1,200}$/.test(id)) throw Error('Geçersiz etkinlik.');
     const r = await this.fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(id), {
       method: 'DELETE',
@@ -1436,7 +1487,7 @@ class Plugins {
   }
   async calendarAdd(ev) {
     if (!this.data.tokens.gcal)
-      throw Error('Etkinlik eklemek için Ayarlar’daki Eklentiler sayfasında Google Takvim’i bağla.');
+      throw Error('Etkinlik eklemek için Ayarlar’daki Servisler sayfasında Google Takvim’i bağla.');
     const body = this.eventBody(ev);
     if (typeof ev.uid === 'string' && /^[a-v0-9]{5,1024}$/.test(ev.uid)) body.id = ev.uid;
     const r = await this.json('https://www.googleapis.com/calendar/v3/calendars/primary/events', {

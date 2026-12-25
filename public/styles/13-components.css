@@ -1,0 +1,145 @@
+/* 13-components · v1.3.0 Ayarlar → "İsteğe bağlı bileşenler" (src/settings/components-card.ts).
+   Tokens only (00-tokens.css, the --sb-* surface set), 4/8 px rhythm, flat fills. The card itself is a
+   .settings-card and the confirmation a .reset-confirm, so both look like the other settings cards. */
+
+.components-card .components-total {
+  margin: 8px 0 0;
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+}
+.components-card .components-total-size {
+  color: var(--sb-text);
+  font-weight: var(--fw-strong);
+}
+
+.components-card .components-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.components-card .components-empty {
+  padding: 8px 0;
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+}
+
+.components-card .component-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--sb-line);
+  border-radius: var(--r-md);
+  background: var(--sb-surface);
+}
+.components-card .component-row.busy {
+  border-color: var(--sb-line-strong);
+}
+
+.components-card .component-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.components-card .component-name {
+  color: var(--sb-text);
+  font-size: var(--fs-i3);
+  font-weight: var(--fw-strong);
+  overflow-wrap: anywhere;
+}
+.components-card .component-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  min-height: 20px;
+  border-radius: var(--r-pill);
+  background: var(--cream-08);
+  color: var(--sb-muted);
+  font-size: var(--fs-i1);
+  line-height: 1;
+  white-space: nowrap;
+}
+.components-card .component-state .state-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.components-card .component-state.state-installed {
+  background: var(--ok-soft);
+  color: var(--ok-strong);
+}
+.components-card .component-state.state-partial,
+.components-card .component-state.state-busy {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.components-card .component-purpose {
+  margin: 0;
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+}
+.components-card .component-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--sb-muted);
+  font-size: var(--fs-i2);
+  font-variant-numeric: tabular-nums;
+}
+.components-card .component-size {
+  color: var(--sb-text);
+}
+
+.components-card .component-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.components-card .component-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--cream-12);
+  overflow: hidden;
+}
+.components-card .component-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sb-accent);
+  transition: width 0.2s ease;
+}
+.components-card .component-progress-text {
+  flex: none;
+  color: var(--sb-muted);
+  font-size: var(--fs-i1);
+  font-variant-numeric: tabular-nums;
+}
+
+.components-card .component-actions {
+  margin-top: 4px;
+}
+.components-card .component-note {
+  margin: 0;
+}
+.components-card .component-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-i2);
+}
+.components-card .reset-confirm {
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .components-card .component-bar-fill {
+    transition: none;
+  }
+}

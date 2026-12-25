@@ -497,6 +497,52 @@ contextBridge.exposeInMainWorld('charles', {
   subagentsRun: (opts) => invoke('subagents-run', opts),
   subagentsCancel: (id) => invoke('subagents-cancel', id),
   subagentsClear: (parentId) => invoke('subagents-clear', parentId),
+  // v1.3.0: Ayarlar → Alt Ajanlar (default pool, encouragement, teams)
+  subagentTeamsRead: () => invoke('subagent-teams-read'),
+  subagentTeamsGlobalSave: (patch) => invoke('subagent-teams-global-save', patch),
+  subagentTeamSave: (team) => invoke('subagent-team-save', team),
+  subagentTeamDuplicate: (id) => invoke('subagent-team-duplicate', id),
+  subagentTeamDelete: (id) => invoke('subagent-team-delete', id),
+  subagentTeamPickFolder: () => invoke('subagent-team-pick-folder'),
+  subagentTeamPickFiles: () => invoke('subagent-team-pick-files'),
+  // v1.3.0: Shadow Checkpoints ("Geri Al" on a step, Ayarlar → Erişim)
+  checkpointsList: (chatId) => invoke('checkpoints-list', chatId),
+  checkpointPreview: (id) => invoke('checkpoint-preview', id),
+  checkpointRestore: (id, opts) => invoke('checkpoint-restore', id, opts),
+  checkpointsUsage: () => invoke('checkpoints-usage'),
+  checkpointsSettings: (value) => invoke('checkpoints-settings', value),
+  checkpointsClear: () => invoke('checkpoints-clear'),
+  onCheckpoint: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('checkpoint', fn);
+    return () => ipcRenderer.removeListener('checkpoint', fn);
+  },
+  // v1.3.0: Ayarlar → Hesap → encrypted profile backup
+  profileSyncStatus: () => invoke('profile-sync-status'),
+  profileSyncConfigure: (value) => invoke('profile-sync-configure', value),
+  profileSyncPassword: (value) => invoke('profile-sync-password', value),
+  profileSyncRecoveryKey: () => invoke('profile-sync-recovery-key'),
+  profileSyncConnect: () => invoke('profile-sync-connect'),
+  profileSyncBackup: (value) => invoke('profile-sync-backup', value),
+  profileSyncCheck: () => invoke('profile-sync-check'),
+  profileSyncRestore: (value) => invoke('profile-sync-restore', value),
+  profileSyncExport: (value) => invoke('profile-sync-export', value),
+  profileSyncImport: (value) => invoke('profile-sync-import', value),
+  profileSyncMissingPaths: () => invoke('profile-sync-missing-paths'),
+  onProfileSync: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('profile-sync-status', fn);
+    return () => ipcRenderer.removeListener('profile-sync-status', fn);
+  },
+  // v1.3.0: Ayarlar → Modüller → optional components
+  componentsList: () => invoke('components-list'),
+  componentsInstall: (id) => invoke('components-install', id),
+  componentsRemove: (id, opts) => invoke('components-remove', id, opts),
+  onComponentProgress: (callback) => {
+    const fn = (_e, value) => callback(value);
+    ipcRenderer.on('component-progress', fn);
+    return () => ipcRenderer.removeListener('component-progress', fn);
+  },
   onSubagentPreview: (cb) => ipcRenderer.on('subagent-preview', (_e, v) => cb(v)),
   onSubagents: (callback) => {
     const fn = (_e, value) => callback(value);

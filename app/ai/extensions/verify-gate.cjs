@@ -49,7 +49,7 @@ function runCheck(check, dir, signal) {
       ? process.platform === 'win32' ? POWERSHELL : 'sh'
       : check.exe;
     const args = check.command
-      ? process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-Command', UTF8 + check.command] : ['-c', check.command]
+      ? process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', UTF8 + check.command] : ['-c', check.command]
       : check.args;
     const out = new OutputTail(300000);
     // The only .cmd launchers here are fixed npm, tsc and biome checks.

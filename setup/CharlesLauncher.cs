@@ -16,11 +16,11 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 [assembly: AssemblyTitle("Charles")]
-[assembly: AssemblyProduct("ProjectCharles")]
+[assembly: AssemblyProduct("Charles")]
 [assembly: AssemblyDescription("Charles desktop assistant")]
 [assembly: AssemblyCompany("HzPederPan")]
-[assembly: AssemblyVersion("1.2.6.0")]
-[assembly: AssemblyFileVersion("1.2.6.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 static class CharlesLauncher {
   static string Quote(string value) {
     var b = new StringBuilder("\""); int slashes = 0;

@@ -50,7 +50,7 @@ function buildInstructions({
   if (usage.length) {
     const lazy = lazyRouter && searchableNames.length ? ' Aramayla erişilenleri `charles_call_tool` ile çağır.' : '';
     parts.push(
-      'Etkin AI eklentileri: kullanıcı adlarını anmasa da görev uygun olduğunda bunları kendiliğinden kullan.' + lazy + '\n- ' + usage.join('\n- '),
+      'Etkin AI eklentileri (ZORUNLU PROAKTİF KULLANIM): Kullanıcı bu eklentileri bilinçli olarak etkinleştirdi; kullanıcı adlarını anmasa veya ayrıca istemese bile uygun her adımda yerleşik ham dosya/arama/kabuk araçlarından ÖNCE bunları aktif biçimde kendiliğinden kullan.' + lazy + '\n- ' + usage.join('\n- '),
     );
   }
 

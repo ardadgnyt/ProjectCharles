@@ -32,7 +32,8 @@ export const PROVIDERS: [string, string][] = [
   ['copilot', 'GitHub Copilot'],
   ['local', 'Local'],
 ];
-const PREFIX = /^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|Local|Qwen|OpenAI)\s*·\s*/;
+const TEAM_PROVIDER: [string, string] = ['charles', 'Charles'];
+const PREFIX = /^(?:Charles|Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN|Evren|GitHub Copilot|Local|Qwen|OpenAI)\s*·\s*/;
 
 /**
  * The provider an option belongs to ('' = no provider, e.g. "Önce hesap bağla").
@@ -42,7 +43,7 @@ const PREFIX = /^(?:Cursor|Antigravity|AntiGravity|Gemini|Claude|Abacus AI|EVREN
  */
 export function optionProvider(option: HTMLOptionElement) {
   if (option.dataset.provider !== undefined) return option.dataset.provider;
-  const m = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(option.value);
+  const m = /^(charles|gemini|claude|cursor|abacus|evren|copilot|local):/.exec(option.value);
   if (m) return m[1];
   return option.value ? 'gpt' : '';
 }
@@ -60,7 +61,8 @@ export function markOption(option: HTMLOptionElement, provider: string, auto = f
   else delete option.dataset.auto;
   return option;
 }
-const providerName = (id: string) => PROVIDERS.find(([key]) => key === id)?.[1] || '';
+const providerName = (id: string) =>
+  id === TEAM_PROVIDER[0] ? TEAM_PROVIDER[1] : PROVIDERS.find(([key]) => key === id)?.[1] || '';
 
 export function modelPicker(select: HTMLSelectElement) {
   const button = document.getElementById('model-button') as HTMLButtonElement;
@@ -224,7 +226,7 @@ export function modelPicker(select: HTMLSelectElement) {
     const all = groups();
     const current = select.selectedOptions[0];
     const currentProvider = current ? optionProvider(current) : '';
-    for (const [id, name] of PROVIDERS) {
+    for (const [id, name] of [TEAM_PROVIDER, ...PROVIDERS] as [string, string][]) {
       if (!all.get(id)?.length) continue;
       const row = document.createElement('button');
       row.type = 'button';

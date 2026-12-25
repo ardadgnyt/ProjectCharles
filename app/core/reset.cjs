@@ -24,9 +24,13 @@ const DATA_FILES = [
   'weekly.json',
   'computer-time.json',
   'shortcuts.json',
+  // v1.3.0: the teams, the profile backup settings and the paths of a restored profile
+  'subagent-teams.json',
+  'profile-sync.json',
+  'profile-local-restore.json',
 ];
 // v1.2.4: the pictures and videos of the chats go with them
-const DATA_DIRS = ['chat-workspace', 'inbox', 'voice-temp', 'history-images', 'history-videos'];
+const DATA_DIRS = ['chat-workspace', 'inbox', 'voice-temp', 'history-images', 'history-videos', 'checkpoints', 'restore-pending'];
 
 function request(dir, scope) {
   if (!['all', 'accounts'].includes(scope)) throw Error('Geçersiz sıfırlama seçimi.');

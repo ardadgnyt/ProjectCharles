@@ -1,0 +1,215 @@
+/* v1.3.0: Ayarlar → Hesap → Profil yedeği (src/settings/profile-sync-card.ts).
+   Tokens only, so a light or dark palette in 00-tokens.css carries over; 4/8 px rhythm. */
+.profile-sync-card {
+  display: grid;
+  gap: 12px;
+}
+.profile-sync-card h4 {
+  margin: 0;
+  font-size: var(--fs-a3);
+  font-weight: var(--fw-strong);
+  color: var(--cream);
+}
+.profile-sync-block {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--cream-12);
+  border-radius: var(--r-md);
+  background: var(--cream-02);
+}
+.profile-sync-info,
+.profile-sync-card .profile-sync-line {
+  margin: 0;
+  font-size: var(--fs-a2);
+  color: var(--cream-70);
+}
+.profile-sync-line:empty {
+  display: none;
+}
+.profile-sync-line[data-kind='ok'] {
+  color: var(--ok);
+}
+.profile-sync-line[data-kind='error'] {
+  color: var(--danger);
+}
+.profile-sync-warn {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--warn);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--cream-85);
+  font-size: var(--fs-a2);
+}
+.profile-sync-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+.profile-sync-fields[hidden],
+.profile-sync-warn[hidden],
+.profile-sync-card [hidden] {
+  display: none;
+}
+.profile-sync-password {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--cream-18);
+  border-radius: var(--r-sm);
+  background: var(--cream-04);
+  color: var(--cream);
+  font: inherit;
+  font-size: var(--fs-a2);
+}
+.profile-sync-password:focus-visible {
+  outline: 2px solid var(--cream-55);
+  outline-offset: 1px;
+}
+.profile-sync-password:disabled {
+  opacity: var(--switch-disabled-opacity);
+}
+.profile-sync-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.profile-sync-toggle input {
+  margin: 4px 0 0;
+  flex: none;
+}
+.profile-sync-toggle span {
+  display: grid;
+  gap: 4px;
+}
+.profile-sync-toggle strong {
+  font-size: var(--fs-a2);
+  font-weight: var(--fw-strong);
+  color: var(--cream);
+}
+.profile-sync-toggle small {
+  font-size: var(--fs-a1);
+  color: var(--cream-55);
+}
+.profile-sync-toggle:has(input:disabled) {
+  cursor: default;
+  opacity: var(--switch-disabled-opacity);
+}
+.profile-sync-include {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+.profile-sync-keys {
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--r-sm);
+}
+.profile-sync-key,
+.profile-sync-ask,
+.profile-sync-conflict,
+.profile-sync-pending,
+.profile-sync-missing {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--cream-18);
+  background: var(--cream-04);
+}
+.profile-sync-key p,
+.profile-sync-ask p,
+.profile-sync-conflict p,
+.profile-sync-pending p,
+.profile-sync-missing p {
+  margin: 0;
+  font-size: var(--fs-a2);
+}
+.profile-sync-key-text {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--cream-08);
+  color: var(--cream-strong);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--fs-a3);
+  letter-spacing: 0.04em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.profile-sync-conflict {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+.profile-sync-pending {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
+}
+.profile-sync-missing ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  overflow: auto;
+}
+.profile-sync-missing li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: var(--fs-a2);
+}
+.profile-sync-missing small {
+  color: var(--cream-55);
+}
+.profile-sync-missing code {
+  color: var(--cream-70);
+  font-size: var(--fs-a1);
+  overflow-wrap: anywhere;
+}
+.profile-sync-progress {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--cream-12);
+  border-radius: var(--r-sm);
+  background: var(--cream-04);
+}
+.profile-sync-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-a1);
+}
+.profile-sync-progress-label {
+  color: var(--cream-85);
+}
+.profile-sync-progress-pct {
+  flex: none;
+  color: var(--cream);
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+}
+.profile-sync-bar {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--cream-12);
+  overflow: hidden;
+}
+.profile-sync-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cream);
+  transition: width 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-sync-bar-fill {
+    transition: none;
+  }
+}

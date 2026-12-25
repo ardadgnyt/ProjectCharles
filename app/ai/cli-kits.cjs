@@ -228,28 +228,30 @@ const copilot = {
     delete out.COPILOT_ALLOW_ALL; // never the mode that approves everything
     return out;
   },
-  plan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, effort = '', folders = [], subagentMcpFile = null, mcpServerNames = [], internet = false }) {
+  plan({ model, prompt, mode, access, projectDir, workspace, subagent = false, allowCommands = undefined, fullRead = false, imageDir = null, effort = '', folders = [], subagentMcpFile = null, mcpServerNames = [], internet = false }) {
     const tools = mode === 'project' && !!projectDir;
     checkPrompt(prompt, 'GitHub Copilot');
     // v1.2.4: "İnternet erişimi": its own page reading; a headless run cannot ask for each address
     const url = internet === true ? '--allow-all-urls' : '--deny-tool=url';
     // v1.0.7: the same reach as every connection (provider-tools.cjs fileAccess)
     const { fileAccess } = require('./provider-tools.cjs');
+    const commandsFlag = allowCommands !== undefined ? allowCommands === true : !subagent;
     const reach = fileAccess({
       mode,
       access,
       projectDir: tools ? projectDir : null,
       folders,
-      allowCommands: !subagent,
+      allowCommands: commandsFlag,
       chatWrite: false,
       readEverywhere: subagent && fullRead === true && access === 'ask',
+      projectCommands: subagent && commandsFlag && access === 'auto' && tools,
     });
     const cwd = tools ? projectDir : imageDir || workspace;
     const same = (a, b) => path.win32.resolve(a).toLowerCase() === path.win32.resolve(b).toLowerCase();
     // -s: only the answer. --no-ask-user: never waits for a person. Deny wins over allow.
     // --no-custom-instructions: a chat does not pick up AGENTS.md files of whatever folder it is in.
     // v1.0.7: "Tam erişim": every path (--allow-all-paths), reading, writing and the shell, like Codex.
-    // v1.2.3: subagents never gain shell tools even under full access (deny wins over allow in Copilot CLI).
+    // v1.3.0: write-capable subagents inherit shell access only when Full Access granted allowCommands.
     const cli =
       reach.everywhere && reach.commands
         ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-tools', '--allow-all-paths', url]
@@ -257,7 +259,9 @@ const copilot = {
           ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-tools', '--allow-all-paths', '--deny-tool=shell', url]
           : reach.everywhere
             ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-all-paths', '--allow-tool=read', '--deny-tool=write', '--deny-tool=shell', url]
-            : ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--deny-tool=shell', url];
+            : reach.write && reach.commands
+              ? ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--allow-tool=shell', url]
+              : ['-p', prompt, '-s', '--no-ask-user', '--no-custom-instructions', '--deny-tool=shell', url];
     if (subagentMcpFile) {
       const active = Array.isArray(mcpServerNames) && mcpServerNames.length ? mcpServerNames : ['charles_subagents'];
       const ids = Object.values(require('./mcp/contracts.cjs').INTERNAL_SERVERS);

@@ -18,7 +18,7 @@ export function releaseNotes({ api, notice, explain }: Deps) {
   title.id = 'release-notes-title';
   const close = document.createElement('button');
   close.type = 'button';
-  close.textContent = '×';
+  close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
   close.setAttribute('aria-label', 'Kapat');
   close.onclick = () => sheet.close();
   const head = document.createElement('div');

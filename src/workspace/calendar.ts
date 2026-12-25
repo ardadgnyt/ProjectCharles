@@ -229,7 +229,7 @@ export function calendarCard(d: CalendarDeps) {
     }
     if (!dayItems.length)
       list.append(
-        el('p', 'ws-empty', connected ? 'Bu gün için etkinlik yok.' : 'Google Takvim’i Eklentiler’den bağlayınca etkinliklerin burada görünür.'),
+        el('p', 'ws-empty', connected ? 'Bu gün için etkinlik yok.' : 'Google Takvim’i Servisler’den bağlayınca etkinliklerin burada görünür.'),
       );
   }
 
@@ -376,7 +376,7 @@ export function calendarCard(d: CalendarDeps) {
         : x?.kind === 'outlook-calendar'
           ? 'Outlook etkinlikleri şimdilik yalnızca görüntülenir.'
           : !writable
-            ? 'Google Takvim’e eklemek için Ayarlar’daki Eklentiler sayfasında Google Takvim’i bağla. Şimdilik Charles hatırlatıcısı olarak kaydedilir.'
+            ? 'Google Takvim’e eklemek için Ayarlar’daki Servisler sayfasında Google Takvim’i bağla. Şimdilik Charles hatırlatıcısı olarak kaydedilir.'
             : '';
     delB.hidden = !x || readOnly;
     saveB.disabled = readOnly;

@@ -40,10 +40,10 @@ export const english103: Record<string, string> = {
     'Home Assistant token was rejected. Save a new long-lived access token.',
   'E-posta kullanıcı adı veya şifresi reddedildi. Bilgileri kontrol edip tekrar kaydet.':
     'Email username or password was rejected. Check your credentials and save again.',
-  'Google oturumunun süresi doldu ya da izin geri alındı. Ayarlar’daki Eklentiler sayfasında Yeniden yetkilendir’e bas. (Google projesi “Testing / Test” durumundaysa oturum 7 günde bir sona erer; Charles ile kur’un son adımı bunu kalıcı yapmayı anlatıyor.)':
-    'Your Google session expired or permission was revoked. Click Re-authorise on the Plugins page in Settings. (If your Google project is in “Testing” mode, sessions expire every 7 days; the final step of Set up with Charles explains how to make it permanent.)',
-  'Microsoft oturumunun süresi doldu ya da izin geri alındı. Ayarlar’daki Eklentiler sayfasında Yeniden yetkilendir’e bas.':
-    'Your Microsoft session expired or permission was revoked. Click Re-authorise on the Plugins page in Settings.',
+  'Google oturumunun süresi doldu ya da izin geri alındı. Ayarlar’daki Servisler sayfasında Yeniden yetkilendir’e bas. (Google projesi “Testing / Test” durumundaysa oturum 7 günde bir sona erer; Charles ile kur’un son adımı bunu kalıcı yapmayı anlatıyor.)':
+    'Your Google session expired or permission was revoked. Click Re-authorise on the Services page in Settings. (If your Google project is in “Testing” mode, sessions expire every 7 days; the final step of Set up with Charles explains how to make it permanent.)',
+  'Microsoft oturumunun süresi doldu ya da izin geri alındı. Ayarlar’daki Servisler sayfasında Yeniden yetkilendir’e bas.':
+    'Your Microsoft session expired or permission was revoked. Click Re-authorise on the Services page in Settings.',
   // Subagent tracker tooltips & custom select fallback (subagents-view.ts, custom-select.ts)
   'Alt ajan ayrıntılarını göster': 'Show subagent details',
   'Alt ajan ayrıntılarını gizle': 'Hide subagent details',

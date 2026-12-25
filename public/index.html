@@ -15,6 +15,10 @@
     <link rel="stylesheet" href="styles/08-tour.css" />
     <link rel="stylesheet" href="styles/09-notify.css" />
     <link rel="stylesheet" href="styles/10-panel.css" />
+    <link rel="stylesheet" href="styles/11-checkpoints.css" />
+    <link rel="stylesheet" href="styles/12-profile-sync.css" />
+    <link rel="stylesheet" href="styles/13-components.css" />
+    <link rel="stylesheet" href="styles/14-subagents.css" />
   </head>
   <body>
     <button id="skip-to-prompt" class="skip-link" type="button">Mesaj kutusuna geç</button>
@@ -51,7 +55,7 @@
         </button>
         <button id="toggle" class="identity" >
           <strong>Charles</strong
-          ><small class="version-label">v1.2.6 Stable</small><small id="status">Senin küçük kod arkadaşın.</small>
+          ><small class="version-label">v1.3.0 Stable</small><small id="status">Senin küçük kod arkadaşın.</small>
         </button>
         <aside id="mini-music" aria-label="Spotify">
           <strong id="music-title">Spotify</strong
@@ -96,7 +100,7 @@
       <dialog id="sessions-panel" aria-labelledby="sessions-title">
         <div class="settings-heading">
           <h2 id="sessions-title">Sohbet geçmişi</h2>
-          <button id="sessions-close" aria-label="Oturumları kapat">×</button>
+          <button id="sessions-close" aria-label="Oturumları kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
         </div>
         <div class="settings-body">
           <div class="row history-head">
@@ -121,9 +125,7 @@
       <dialog id="settings-panel" aria-labelledby="settings-title">
         <div class="settings-heading">
           <h2 id="settings-title">Ayarlar</h2>
-          <button id="settings-close" aria-label="Ayarları kapat" autofocus>
-            ×
-          </button>
+          <button id="settings-close" aria-label="Ayarları kapat" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
         </div>
         <div class="settings-body">
           <section class="setting-section">
@@ -458,7 +460,7 @@
           <h2 id="city-title">Hava durumu konumu</h2>
           <p>Adacıkta havası gösterilecek şehri veya ilçeyi seç.</p>
         </div>
-        <button id="setup-close" type="button" aria-label="Kapat">×</button>
+        <button id="setup-close" type="button" aria-label="Kapat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
       <div class="city-search-box">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg

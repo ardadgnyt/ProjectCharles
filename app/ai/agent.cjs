@@ -207,6 +207,7 @@ class Agent extends EventEmitter {
     task = '',
     effort = '',
     subagent = false,
+    allowCommands = false,
     fullRead = false,
     folders = [],
     subagentTools = null,
@@ -268,15 +269,18 @@ class Agent extends EventEmitter {
         this.task !== task ||
         this.hasSubagentTools !== wantsSubagentTools ||
         (this.toolSignature || '') !== nextToolSig ||
+        !!this.allowCommands !== (allowCommands === true) ||
         !!this.internet !== live
       ) {
         const base = threadParams(cwd, model, mode, access, {
           subagent: subagent === true,
+          allowCommands: allowCommands === true,
           fullRead: fullRead === true,
           folders: Array.isArray(folders) ? folders : [],
           subagentTools: wantsHasSubagents,
           review: !!subagentTools?.review,
           extraInstructions: subagentTools?.extraInstructions || '',
+          teamInstruction: subagentTools?.teamInstruction || '',
         });
         // the task's settings are added to the thread's, never put in their place (the project sandbox's
         // own network switch was lost with "Web'de ara")
@@ -300,6 +304,7 @@ class Agent extends EventEmitter {
         this.task = task;
         this.hasSubagentTools = wantsSubagentTools;
         this.toolSignature = nextToolSig;
+        this.allowCommands = allowCommands === true;
         this.internet = live;
         this.items.clear();
         this.publish('thread', { id: this.threadId, cwd });
@@ -429,9 +434,15 @@ class Agent extends EventEmitter {
       this.turnId = p.turn.id;
     }
     // v1.2.4: a summarised conversation may have lost the memory list: the next message carries it again
-    if (msg.method === 'thread/compacted' || p.item?.type === 'contextCompaction') this.memoryText = null;
+    if (msg.method === 'thread/compacted' || p.item?.type === 'contextCompaction') {
+      this.memoryText = null;
+      this.teamText = null;
+    }
     // a stopped or failed answer may not have kept the message that carried it
-    if (msg.method === 'error' || (msg.method === 'turn/completed' && p.turn?.status !== 'completed')) this.memoryText = null;
+    if (msg.method === 'error' || (msg.method === 'turn/completed' && p.turn?.status !== 'completed')) {
+      this.memoryText = null;
+      this.teamText = null;
+    }
     if (msg.method === 'item/started' || msg.method === 'item/completed') {
       // The approval lookup only needs an in-progress request, never its binary output.
       if (msg.method === 'item/completed' && ['mcpToolCall','dynamicToolCall','functionCallOutput'].includes(p.item.type))

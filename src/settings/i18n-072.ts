@@ -35,8 +35,8 @@ export const english072: Record<string, string> = {
   'Özel gün': 'Special day',
   Hatırlatıcı: 'Reminder',
   'Bu gün için etkinlik yok.': 'No events on this day.',
-  'Google Takvim’i Eklentiler’den bağlayınca etkinliklerin burada görünür.':
-    'Connect Google Calendar in Plugins to see your events here.',
+  'Google Takvim’i Servisler’den bağlayınca etkinliklerin burada görünür.':
+    'Connect Google Calendar in Services to see your events here.',
   'Takvimi düzenle': 'Edit calendar',
   'Etkinliklerini ve hatırlatmalarını yönet': 'Manage your events and reminders',
   Bugün: 'Today',

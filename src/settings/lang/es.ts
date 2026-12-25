@@ -1,6 +1,17 @@
 // v0.7.2: spanish UI texts, keyed by the English text (src/settings/i18n*.ts). A missing
 // entry falls back to English. {n} stands for a number.
+import { es as teams130 } from './130-teams';
+import { es as checkpoints130 } from './130-checkpoints';
+import { es as components130 } from './130-components';
+import { es as steps130 } from './130-steps';
+import { es as sync130 } from './130-sync';
+
 export const spanish: Record<string, string> = {
+  ...teams130,
+  ...checkpoints130,
+  ...components130,
+  ...steps130,
+  ...sync130,
   "Source": "Código fuente",
   "Interactive preview": "Vista previa interactiva",
   "Preview unavailable.": "Vista previa no disponible.",
@@ -827,7 +838,7 @@ export const spanish: Record<string, string> = {
   "Smart home": "Casa inteligente",
   "Home Assistant · Connected": "Home Assistant · Conectado",
   "Home Assistant · error": "Home Assistant · error",
-  "Connect in Plugins": "Conectar en Plugins",
+  "Connect in Services": "Conectar en Servicios",
   "Connect Home Assistant to control your lights and scenes from here.": "Conecta Home Assistant para controlar tus luces y escenas desde aquí.",
   "No lights, plugs or scenes found.": "No se encontraron luces, enchufes ni escenas.",
   "On": "Encendido",
@@ -851,7 +862,7 @@ export const spanish: Record<string, string> = {
   "Connect Google Calendar": "Conectar Google Calendar",
   "Connect Google Calendar to add events.": "Conecta Google Calendar para añadir eventos.",
   "No events on this day. Add one with +.": "No hay eventos este día. Añade uno con +.",
-  "You can connect Google Calendar in Plugins.": "Puedes conectar Google Calendar en Plugins.",
+  "You can connect Google Calendar in Services.": "Puedes conectar Google Calendar en Servicios.",
   "Latest emails": "Últimos correos",
   "Back to important": "Volver a importantes",
   "Reading emails…": "Leyendo correos…",
@@ -898,7 +909,7 @@ export const spanish: Record<string, string> = {
   "Special day": "Día especial",
   "Reminder": "Recordatorio",
   "No events on this day.": "No hay eventos este día.",
-  "Connect Google Calendar in Plugins to see your events here.": "Conecta Google Calendar en Plugins para ver aquí tus eventos.",
+  "Connect Google Calendar in Services to see your events here.": "Conecta Google Calendar en Servicios para ver aquí tus eventos.",
   "Edit calendar": "Editar calendario",
   "Manage your events and reminders": "Gestiona tus eventos y recordatorios",
   "Today": "Hoy",
@@ -2077,11 +2088,11 @@ export const spanish: Record<string, string> = {
   "Finish signing in in the window that opened, then press Continue. For help, press Set up with Charles on the AI models page in Settings.": "Termina de iniciar sesión en la ventana abierta y pulsa Continuar. Si necesitas ayuda, pulsa Configurar con Charles en la página Modelos de IA de Ajustes.",
   "While this is on, saying “Hey Charles” starts a voice conversation. The wake phrase is detected on your computer; the microphone keeps listening while it is on. You can turn it off any time on the General page in Settings.": "Mientras esté activado, decir «Hey Charles» inicia una conversación de voz. La frase de activación se detecta en tu ordenador; el micrófono sigue escuchando mientras esté activado. Puedes desactivarlo cuando quieras en la página General de Ajustes.",
   "No other AI is connected; you can add one on the AI models page in Settings.": "No hay otra IA conectada; puedes añadir una en la página Modelos de IA de Ajustes.",
-  "To add it to Google Calendar, connect Google Calendar on the Plugins page in Settings. For now it is saved as a Charles reminder.": "Para añadirlo a Google Calendar, conecta Google Calendar en la página Plugins de Ajustes. Por ahora se guarda como recordatorio de Charles.",
+  "To add it to Google Calendar, connect Google Calendar on the Services page in Settings. For now it is saved as a Charles reminder.": "Para añadirlo a Google Calendar, conecta Google Calendar en la página Servicios de Ajustes. Por ahora se guarda como recordatorio de Charles.",
   "No modules yet. You can install a .zip module on the Modules page in Settings.": "Aún no hay módulos. Puedes instalar un módulo .zip en la página Módulos de Ajustes.",
   "The new key is not saved yet. Press Save key first, then Check connection.": "La nueva clave aún no está guardada. Pulsa primero Guardar clave y luego Comprobar conexión.",
   "This module is off. Turn it on from the Modules page in Settings.": "Este módulo está desactivado. Actívalo en la página Módulos de Ajustes.",
-  "To add events, connect Google Calendar on the Plugins page in Settings.": "Para añadir eventos, conecta Google Calendar en la página Plugins de Ajustes.",
+  "To add events, connect Google Calendar on the Services page in Settings.": "Para añadir eventos, conecta Google Calendar en la página Servicios de Ajustes.",
   "The EVREN API key is invalid or missing. Check your key on the EVREN card of the AI models page in Settings.": "La clave API de EVREN no es válida o falta. Revisa tu clave en la tarjeta EVREN de la página Modelos de IA de Ajustes.",
   "The Abacus AI command line tool was not found. Install it, then press Check connection on the AI models page in Settings.": "No se encontró la herramienta de línea de comandos de Abacus AI. Instálala y pulsa Comprobar conexión en la página Modelos de IA de Ajustes.",
   "Effort": "Esfuerzo",
@@ -2372,8 +2383,8 @@ export const spanish: Record<string, string> = {
   "Outlook and Calendar verified.": "Outlook y Calendario verificados.",
   "Home Assistant token was rejected. Save a new long-lived access token.": "Se rechazó el token de Home Assistant. Guarda un nuevo token de acceso de larga duración.",
   "Email username or password was rejected. Check your credentials and save again.": "Se rechazó el usuario o la contraseña del correo. Comprueba tus credenciales y guarda de nuevo.",
-  "Your Google session expired or permission was revoked. Click Re-authorise on the Plugins page in Settings. (If your Google project is in “Testing” mode, sessions expire every 7 days; the final step of Set up with Charles explains how to make it permanent.)": "Tu sesión de Google caducó o se revocó el permiso. Haz clic en Volver a autorizar en la página Complementos de Ajustes. (Si tu proyecto de Google está en modo “Testing”, las sesiones caducan cada 7 días; el último paso de Configurar con Charles explica cómo hacerlo permanente.)",
-  "Your Microsoft session expired or permission was revoked. Click Re-authorise on the Plugins page in Settings.": "Tu sesión de Microsoft caducó o se revocó el permiso. Haz clic en Volver a autorizar en la página Complementos de Ajustes.",
+  "Your Google session expired or permission was revoked. Click Re-authorise on the Services page in Settings. (If your Google project is in “Testing” mode, sessions expire every 7 days; the final step of Set up with Charles explains how to make it permanent.)": "Tu sesión de Google caducó o se revocó el permiso. Haz clic en Volver a autorizar en la página Servicios de Ajustes. (Si tu proyecto de Google está en modo “Testing”, las sesiones caducan cada 7 días; el último paso de Configurar con Charles explica cómo hacerlo permanente.)",
+  "Your Microsoft session expired or permission was revoked. Click Re-authorise on the Services page in Settings.": "Tu sesión de Microsoft caducó o se revocó el permiso. Haz clic en Volver a autorizar en la página Servicios de Ajustes.",
   "Show subagent details": "Mostrar detalles de subagentes",
   "Hide subagent details": "Ocultar detalles de subagentes",
   "Selection": "Selección",

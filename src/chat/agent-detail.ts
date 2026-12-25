@@ -1,8 +1,14 @@
 import { el, iconButton } from '../workspace/icons';
 import { renderMarkdown, renderUserMarkdown } from './markdown';
-import { isActiveStatus, formatProviderModel, statusLabel, type SubagentTask } from './subagents-view';
+import { isActiveStatus, formatProviderModel, statusLabel, taskStepItems, NATIVE_LABEL, type SubagentTask } from './subagents-view';
 import { stepGallery } from './step-gallery';
+import { taskSteps, type TaskState } from './steps';
+import { liveText } from './follow';
 import { taskColor } from './agent-pets';
+
+/** v1.3.0: the list's state of a task (chat/steps.ts taskSteps) */
+const taskState = (status: string): TaskState =>
+  isActiveStatus(status) ? 'active' : status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : 'cancelled';
 
 // Read-only task transcript in the workspace. The main chat keeps its own scroll and focus.
 export function agentDetail(api: any) {
@@ -18,17 +24,34 @@ export function agentDetail(api: any) {
 
   const prompt = el('div','sa-request markdown');
   const model = el('span','sa-detail-model');
-  const steps = el('details','sa-activity');
-  const summary = el('summary');
-  const events = el('div','sa-events');
-  steps.append(summary,events);
+  // v1.3.0: a provider's own built-in subagent says so beside the provider's name
+  const nativeChip = el('span','sa-native-chip',NATIVE_LABEL);
+  nativeChip.hidden = true;
+  // v1.3.0: the task's steps are drawn like the main agent's (chat/steps.ts), rows updated in place
+  const steps = el('div','sa-steps');
+  const stepRing = el('span','step-icon');
+  stepRing.setAttribute('aria-hidden','true');
+  const stepWord = el('span','sa-step-status-text');
+  // nothing reported yet: one quiet line says where the task stands (queued, starting)
+  const stepStatus = el('div','sa-step-status',stepRing,stepWord);
+  stepStatus.setAttribute('role','status');
+  const list = taskSteps({
+    host: steps,
+    images: (files, label) => stepGallery(api,files,label),
+    liveText,
+    note: (node, text) => {
+      node.translate = false;
+      node.innerHTML = renderMarkdown(text);
+    },
+  });
+  let fresh = false;
   let gallery: HTMLElement | undefined;
   const reply = el('div','sa-reply markdown');
   const error = el('div','sa-detail-error');
   const busy = el('div','sa-typing',el('i'),el('i'),el('i'));
   busy.setAttribute('aria-label','Çalışıyor');
   const draft = new Map<string,string>();
-  let requestText = '', replyText = '', lastSteps = '', activeId = '';
+  let requestText = '', replyText = '', activeId = '';
   function copy(read: () => string) {
     const b = iconButton('copy','Kopyala',async () => {
       try {
@@ -40,9 +63,9 @@ export function agentDetail(api: any) {
     return b;
   }
   const copyReply = copy(()=>replyText);
-  const transcript = el('div','sa-transcript',prompt,el('div','sa-credit',copy(()=>requestText),model),steps,busy,reply,copyReply,error);
-  transcript.translate = false;
-  title.translate = false;
+  const transcript = el('div','sa-transcript',prompt,el('div','sa-credit',copy(()=>requestText),model,nativeChip),stepStatus,steps,busy,reply,copyReply,error);
+  // v1.3.0: what the task and the AI wrote is not interface text; the steps' titles and states are, as in the main chat
+  for (const own of [prompt,model,reply,error,title]) own.translate = false;
   body.append(transcript);
   transcript.onclick = e => {
     const link = (e.target as Element).closest('a');
@@ -52,21 +75,28 @@ export function agentDetail(api: any) {
   };
   function close() {
     if (!selected) return;
-    selected = activeId = requestText = replyText = lastSteps = '';
+    selected = activeId = requestText = replyText = '';
     stop = undefined;
     pane.classList.remove('sa-reading');
     prompt.replaceChildren();
     reply.replaceChildren();
-    events.replaceChildren();
+    list.reset();
     gallery?.remove();
     gallery = undefined;
     body.scrollTop = returnTop;
   }
   function open(id: string, cancelTask: () => void) {
-    returnTop = body.scrollTop;
+    if (!selected) returnTop = body.scrollTop;
+    if (selected !== id) {
+      // another task: its own list, drawn from the start
+      list.reset();
+      gallery?.remove();
+      gallery = undefined;
+      requestText = replyText = '';
+      fresh = true;
+    }
     selected = id;
     stop = cancelTask;
-    steps.open = false;
     pane.classList.add('sa-reading');
     body.scrollTop = 0;
     back.focus({preventScroll:true});
@@ -101,7 +131,7 @@ export function agentDetail(api: any) {
     const active = isActiveStatus(task.status);
     activeId = active ? selected : '';
     title.textContent = task.title;
-    cancel.hidden = !active;
+    cancel.hidden = !active || task.native === true;
     cancel.disabled = cancelling.has(selected);
     const raw = task.prompt || task.title;
     if (raw !== requestText) {
@@ -110,18 +140,21 @@ export function agentDetail(api: any) {
     }
     transcript.style.setProperty('--agent-tint',taskColor(task));
     model.textContent = formatProviderModel(task.provider,task.model,task.effort) || task.role || 'Alt ajan';
-    const lines = task.logs.filter(l => l.kind === 'step' && !/çalışıyor…$|^Yanıt yazılıyor/.test(l.text)).map(l=>l.text);
-    const key = JSON.stringify(lines);
-    if (key !== lastSteps) {
-      events.replaceChildren(...lines.map(line=>el('div','',line)));
-      lastSteps = key;
+    nativeChip.hidden = task.native !== true;
+    // v1.3.0: the same rows as the main agent's steps; only what changed is drawn again
+    const items = taskStepItems(task);
+    const drawn = list.sync(items,taskState(task.status),fresh);
+    fresh = false;
+    const word = task.lastAction && !/çalışıyor…$/.test(task.lastAction) && task.status === 'running' ? task.lastAction : statusLabel(task.status);
+    if (stepWord.textContent !== word) {
+      stepWord.translate = word === statusLabel(task.status);
+      stepWord.textContent = word;
     }
-    const label = active ? task.lastAction || statusLabel(task.status) : statusLabel(task.status);
-    summary.textContent = label + (lines.length ? ' · ' + lines.length + ' işlem' : '');
-    summary.dataset.tip = label;
-    steps.classList.toggle('has-events',!!lines.length);
-    summary.onclick = lines.length ? null : e=>e.preventDefault();
-    const files = task.stepImages || [];
+    stepStatus.dataset.status = task.status;
+    stepStatus.hidden = drawn || !active;
+    // pictures a step row already shows are not shown twice; the rest stay under the list
+    const shown = new Set(items.flatMap(i => Array.isArray(i?.stepImages) ? i.stepImages : []));
+    const files = (task.stepImages || []).filter(f => !shown.has(f));
     const keyImages = JSON.stringify(files);
     if (gallery?.dataset.files !== keyImages && (gallery || files.length)) {
       gallery?.remove();

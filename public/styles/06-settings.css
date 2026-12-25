@@ -510,6 +510,9 @@
 }
 #settings-panel .settings-heading button,
 #release-notes .settings-heading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 30px;
   min-height: 0;
@@ -519,6 +522,17 @@
   background: transparent;
   color: var(--sb-muted);
   font-size: var(--fs-i6);
+  line-height: 1;
+}
+#settings-panel .settings-heading button svg,
+#release-notes .settings-heading button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
 }
 #settings-panel .settings-heading button:hover,
 #release-notes .settings-heading button:hover {

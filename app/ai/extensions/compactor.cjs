@@ -135,7 +135,7 @@ async function execute(name, args, ctx) {
     const ps = process.platform === 'win32' ? POWERSHELL : 'sh';
     const psArgs =
       process.platform === 'win32'
-        ? ['-NoProfile', '-NonInteractive', '-Command', UTF8 + command]
+        ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', UTF8 + command]
         : ['-c', command];
     const out = new OutputTail(400000);
     const child = spawn(ps, psArgs, {

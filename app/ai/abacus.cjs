@@ -139,19 +139,21 @@ function parseAbacusModels(text) {
 // folders (abacus.ai/help/abacusai-desktop/permissions: edits outside its folder need an approval nobody
 // can give here). "Tam erişim" allows its file tools and Bash everywhere (allow rules), like Codex.
 // (Not tried live either.)
-function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subagent = false, fullRead = false, imageDir = null, folders = [], internet = false }) {
+function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subagent = false, allowCommands = undefined, fullRead = false, imageDir = null, folders = [], internet = false }) {
   const tools = mode === 'project' && !!projectDir;
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
   if (typeof prompt !== 'string' || !prompt.trim()) throw Error('Mesaj boş.');
   if (prompt.length > MAX_PROMPT) throw Error('Bu mesaj Abacus AI komut satırı için çok uzun (en fazla 28.000 karakter). Belgeyi kısalt ya da başka bir model seç.');
+  const commandsFlag = allowCommands !== undefined ? allowCommands === true : !subagent;
   const reach = require('./provider-tools.cjs').fileAccess({
     mode,
     access: level,
     projectDir: tools ? projectDir : null,
     folders,
-    allowCommands: !subagent,
+    allowCommands: commandsFlag,
     chatWrite: false,
     readEverywhere: subagent && fullRead === true && level === 'ask',
+    projectCommands: subagent && commandsFlag && level === 'auto' && tools,
   });
   const cli = ['-p', prompt, '--no-agents-md'];
   if (model && model !== 'auto') {
@@ -175,12 +177,15 @@ function abacusPlan({ model, prompt, mode, access, projectDir, workspace, subage
     if (!reach.commands) cli.push('--disallowed-tools', 'Bash', '--disallowed-tools', 'Bash(*)');
     return { cli, cwd, tools, reach, timeoutMs: 20 * 60 * 1000 };
   }
-  const deny = ['Bash', 'Bash(*)', 'mcp__*'];
+  const deny = [...(reach.write && reach.commands ? [] : ['Bash', 'Bash(*)']), 'mcp__*'];
   if (!reach.write) {
     cli.push('--permission-mode', 'plan');
     if (!tools)
       deny.push('Edit', 'Write', ...(internet ? [] : ['WebFetch', ...(reach.dirs.length || imageDir ? ['WebSearch'] : [])]), ...(reach.dirs.length ? [] : imageDir ? ['Glob', 'Grep'] : ['Read']));
-  } else cli.push('--permission-mode', 'accept-edits');
+  } else {
+    cli.push('--permission-mode', 'accept-edits');
+    if (reach.commands) cli.push('--allowed-tools', 'Bash');
+  }
   if (internet) cli.push('--allowed-tools', 'WebSearch', '--allowed-tools', 'WebFetch');
   for (const d of deny) cli.push('--disallowed-tools', d);
   return { cli, cwd, tools, reach, timeoutMs: working ? 20 * 60 * 1000 : 180000 };

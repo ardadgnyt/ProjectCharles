@@ -27,8 +27,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Charles")]
 [assembly: AssemblyCompany("HzPederPan")]
 [assembly: AssemblyDescription("Charles Setup")]
-[assembly: AssemblyVersion("1.2.6.0")]
-[assembly: AssemblyFileVersion("1.2.6.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace CharlesSetup {
 
@@ -144,14 +144,70 @@ class Package {
   public string File; public long Stub, Length; public byte[] Sha;
   public static Package Find(string file) {
     using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) {
-      if (f.Length < 56) return null;
-      f.Position = f.Length - 56;
-      var b = new byte[56];
-      if (f.Read(b, 0, 56) != 56 || Encoding.ASCII.GetString(b, 48, 8) != "CHARLES1") return null;
-      var sha = new byte[32];
-      Array.Copy(b, sha, 32);
-      return new Package { File = file, Sha = sha, Stub = BitConverter.ToInt64(b, 32), Length = BitConverter.ToInt64(b, 40) };
+      long end = DataEnd(f);
+      // signing pads the file to a multiple of 8 before the certificates
+      for (int pad = 0; pad < 8; pad++) {
+        if (end - pad < 56) return null;
+        f.Position = end - pad - 56;
+        var b = new byte[56];
+        if (f.Read(b, 0, 56) != 56) return null;
+        if (Encoding.ASCII.GetString(b, 48, 8) != "CHARLES1") {
+          if (end == f.Length) return null; // not signed: the footer is the very end
+          continue;
+        }
+        long stub = BitConverter.ToInt64(b, 32), len = BitConverter.ToInt64(b, 40);
+        if (stub < 0 || len < 0 || stub + len + 56 != end - pad) continue;
+        var sha = new byte[32];
+        Array.Copy(b, sha, 32);
+        return new Package { File = file, Sha = sha, Stub = stub, Length = len };
+      }
+      return null;
     }
+  }
+  /// <summary>v1.3.0 (SIGNED-FOOTER-V1): where the program's own bytes end. An Authenticode signature is appended behind the package; the PE header says where it starts.</summary>
+  static long DataEnd(FileStream f) {
+    var r = new BinaryReader(f); // not disposed: the caller still reads the file
+    if (f.Length < 0x40) return f.Length;
+    f.Position = 0x3C;
+    long pe = r.ReadUInt32();
+    if (pe < 0x40 || pe + 24 + 2 > f.Length) return f.Length;
+    f.Position = pe;
+    if (r.ReadUInt32() != 0x4550) return f.Length;
+    f.Position = pe + 24;
+    int magic = r.ReadUInt16();
+    if (magic != 0x20B && magic != 0x10B) return f.Length;
+    int ddOff = magic == 0x20B ? 112 : 96;
+    if (pe + 24 + ddOff + 5 * 8 > f.Length) return f.Length;
+    f.Position = pe + 24 + ddOff - 4;
+    if (r.ReadUInt32() <= 4) return f.Length;
+    f.Position = pe + 24 + ddOff + 4 * 8;
+    long at = r.ReadUInt32(), size = r.ReadUInt32();
+    return at > 0 && size > 0 && at + size == f.Length ? at : f.Length;
+  }
+  /// <summary>Zeroes the PE CheckSum and Security Directory on the copied uninstaller stub, which no longer carries the installer's Authenticode certificate table.</summary>
+  public static void StripSignature(FileStream f) {
+    if (f.Length < 0x40) return;
+    var r = new BinaryReader(f);
+    f.Position = 0x3C;
+    long pe = r.ReadUInt32();
+    if (pe < 0x40 || pe + 24 + 2 > f.Length) return;
+    f.Position = pe;
+    if (r.ReadUInt32() != 0x4550) return;
+    f.Position = pe + 24;
+    int magic = r.ReadUInt16();
+    if (magic != 0x20B && magic != 0x10B) return;
+    int ddOff = magic == 0x20B ? 112 : 96;
+    if (pe + 24 + ddOff + 5 * 8 > f.Length) return;
+    f.Position = pe + 24 + ddOff - 4;
+    if (r.ReadUInt32() <= 4) return;
+    f.Position = pe + 24 + ddOff + 4 * 8;
+    uint at = r.ReadUInt32(), size = r.ReadUInt32();
+    if (at == 0 && size == 0) return;
+    var zero = new byte[8];
+    f.Position = pe + 24 + 64; // OptionalHeader.CheckSum
+    f.Write(zero, 0, 4);
+    f.Position = pe + 24 + ddOff + 4 * 8; // DataDirectory[4] (Security)
+    f.Write(zero, 0, 8);
   }
   public Stream Open() {
     return new Part(new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20), Stub, Length);
@@ -981,11 +1037,12 @@ class Wizard : Base {
         BeginInvoke((Action)(() => { Enable(Third, false); workNote.Text = Tx.T("stepFinish"); bar.Value = 96; }));
         string uninstaller = Path.Combine(target, "Uninstall Charles.exe");
         using (var from = new FileStream(package.File, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var to = new FileStream(uninstaller, FileMode.Create, FileAccess.Write)) {
+        using (var to = new FileStream(uninstaller, FileMode.Create, FileAccess.ReadWrite)) {
           var b = new byte[1 << 16];
           long left = package.Stub;
           int n;
           while (left > 0 && (n = from.Read(b, 0, (int)Math.Min(b.Length, left))) > 0) { to.Write(b, 0, n); left -= n; }
+          Package.StripSignature(to);
         }
         shortcuts = Shell.Finish(target, version, uninstaller, wantDesktop, language, Log);
       } catch (Exception e) { failure = e; Log("failed: " + e); }

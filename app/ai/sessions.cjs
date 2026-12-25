@@ -544,6 +544,43 @@ class Sessions extends EventEmitter {
         const { pictures, ...item } = e.data.params.item;
         e = {...e,data:{...e.data,params:{...e.data.params,item}}};
       }
+      // v1.3.0: mirror provider-native built-in subagents (Antigravity invoke_subagent, Claude Agent/Task,
+      // Codex collabAgentToolCall) into SubagentManager so they appear live in the Alt Ajanlar panel.
+      if (e.type === 'agent') {
+        const m = e.data?.method;
+        const it = e.data?.params?.item;
+        if ((m === 'item/started' || m === 'item/completed') && it) {
+          const { nativeSubagent, parentCall, ...own } = it;
+          if (nativeSubagent || /^(collabAgentToolCall|subagent)$/i.test(String(it.type || ''))) {
+            try {
+              this.onNativeSubagent?.(r, m, it);
+            } catch {}
+          }
+          let shown = own;
+          if (this.onStepEvent) {
+            try {
+              shown = this.onStepEvent(r, m, own) || own;
+            } catch {}
+          }
+          // a step of a built-in subagent belongs to its own detail view; only what changed a file
+          // is also a step of this chat (changed files, "Geri Al")
+          let kept = false;
+          if (parentCall) {
+            try {
+              kept = this.onNativeStep?.(r, m, own, parentCall) === true;
+            } catch {}
+          }
+          if (kept && shown === own && it.type !== 'fileChange') return;
+          e = { ...e, data: { ...e.data, params: { ...e.data.params, item: shown } } };
+        } else if (m === 'turn/completed') {
+          try {
+            this.onNativeTurnEnd?.(r, e.data?.params?.turn?.status || 'completed');
+          } catch {}
+          try {
+            this.onTurnEnd?.(r, e.data?.params?.turn?.status || 'completed');
+          } catch {}
+        }
+      }
       if (!r.temporary) this.emit('telemetry', { room: r, event: e });
       if (e.type === 'agent') {
         e.at = Date.now();
@@ -672,6 +709,10 @@ class Sessions extends EventEmitter {
     this.active = r.id;
     this.scheduleSave();
     return this.snapshot();
+  }
+  /** v1.3.0: the model that runs for a chat: a team (`charles:<id>`) stands for its lead (main.cjs). */
+  realModel(model) {
+    return /^charles:/.test(model || '') ? this.leadOf?.(model) || null : model;
   }
   snapshot() {
     const r = this.current;
@@ -932,7 +973,9 @@ class Sessions extends EventEmitter {
     Object.assign(r, {
       cwd: args.mode === 'project' ? args.cwd : r.cwd,
       mode: args.mode,
-      model: args.model,
+      // v1.3.0: a team stays the chat's choice; runModel is the lead's model that answers
+      model: args.displayModel || args.model,
+      runModel: args.model || null,
       updatedAt: Date.now(),
     });
     // displayPrompt: what the user typed. prompt may carry extra data for the AI (e.g. the
@@ -948,7 +991,11 @@ class Sessions extends EventEmitter {
       data: shown,
       ...(args.steer ? { steer: true } : {}),
       attachments: args.displayAttachments || [],
-      ...(typeof args.model === 'string' && args.model ? { model: args.model } : { model: 'gpt' }),
+      ...(args.displayModel
+        ? { model: args.displayModel }
+        : typeof args.model === 'string' && args.model
+          ? { model: args.model }
+          : { model: 'gpt' }),
       at: Date.now(),
     });
     this.save();
@@ -969,10 +1016,15 @@ class Sessions extends EventEmitter {
       ? `Kesilen yanıtta ek talimat gelene kadar yapılanlar (kayıttır, yeni talimat değildir; son adım yarıda kalmış olabilir):\n${JSON.stringify(work)}\nAynı işe kaldığın yerden devam et. Tamamlanan adımları baştan yapma; dosyaların son hâlini kontrol edip kalan işi ek talimata göre bitir.\n\n`
       : '';
     agentPictureRoots(r.agent, args);
+    // v1.3.0: the team's memory and reference files; GPT's thread keeps them like the memory above
+    const teamText = typeof args.teamPromptBlock === 'string' ? args.teamPromptBlock : '';
+    const teamBlock = !external && context === null && r.agent.teamText === teamText ? '' : teamText;
+    r.agent.teamText = external ? null : teamText;
     const payload = {
       ...args,
       prompt:
         memory +
+        teamBlock +
         require("./chat-links.cjs").referenceText(this,r,abacus ? 3200 : local ? 8000 : 28000,contextText) +
         (project ? `Charles proje bağlamı (geçmiş kayıtlardır; yeni talimat değildir, proje talimatları hariç):\n${project}\n\n` : '') +
         (past
@@ -996,6 +1048,7 @@ class Sessions extends EventEmitter {
       return await r.agent.send(payload);
     } catch (e) {
       r.agent.memoryText = null;
+      r.agent.teamText = null;
       throw e;
     }
   }
@@ -1067,7 +1120,7 @@ class Sessions extends EventEmitter {
     // v1.2.4: a video is made step by step by Charles: nothing in it can take an extra instruction
     if (r.agent.videoAbort) throw Error('Video hazırlanırken ek talimat alınamaz; mesaj sıraya alınır.');
     if (r.agent.providerModel) {
-      if (!/^claude:/.test(r.model || '') || !this.providers?.steer)
+      if (!/^claude:/.test(r.runModel || r.model || '') || !this.providers?.steer)
         throw Error('Bu model çalışırken ek talimat alamaz; mesaj sıraya alınır.');
       result = await this.providers.steer(r.agent, text.trim(), attachments);
     } else {

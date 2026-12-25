@@ -4,7 +4,7 @@
 #   0. Asks for the setup language (English by default; every language Charles supports).
 #      Charles starts in the same language (charles-install.json in the app folder).
 #   1. Checks Windows (64-bit, Windows 10 or 11).
-#   2. Copies Charles to a short folder (default: C:\ProjectCharles v1.2.6 Stable).
+#   2. Copies Charles to a short folder (default: C:\ProjectCharles v1.3.0 Stable).
 #      Source: Charles.zip next to this file, or the Charles folder that holds this setup folder.
 #   3. Removes the "blocked" mark of files that came from the internet / a USB stick.
 #   4. Creates desktop and Start menu shortcuts.
@@ -13,7 +13,7 @@
 param([string]$Root = $PSScriptRoot)
 
 $ErrorActionPreference = 'Stop'
-$Version = 'v1.2.6 Stable'
+$Version = 'v1.3.0 Stable'
 $Name = "ProjectCharles $Version"
 $DefaultTarget = "C:\$Name"
 $Log = Join-Path $env:TEMP 'Charles-setup.log'
@@ -66,7 +66,7 @@ $S = @{
   done = @("Setup complete: {0}", "Kurulum tamamlandı: {0}", "Installation abgeschlossen: {0}", "Installation terminée : {0}", "Instalación completada: {0}", "安装完成：{0}")
   first = @("On first start:", "İlk açılışta:", "Beim ersten Start:", "Au premier démarrage :", "En el primer inicio:", "首次启动时：")
   tip1 = @("  • Sign in with ChatGPT to chat (Claude / Gemini / Cursor / Abacus AI: Settings → Account).", "  • Sohbet için ChatGPT ile giriş yap (Claude / Gemini / Cursor / Abacus AI: Ayarlar → Hesap).", "  • Melde dich zum Chatten mit ChatGPT an (Claude / Gemini / Cursor / Abacus AI: Einstellungen → Konto).", "  • Connectez-vous avec ChatGPT pour discuter (Claude / Gemini / Cursor / Abacus AI : Réglages → Compte).", "  • Inicia sesión con ChatGPT para chatear (Claude / Gemini / Cursor / Abacus AI: Ajustes → Cuenta).", "  • 使用 ChatGPT 登录即可聊天（Claude / Gemini / Cursor / Abacus AI：设置 → 账户）。")
-  tip2 = @("  • Connect your e-mail and calendar accounts again in Settings → Extensions", "  • E-posta ve takvim hesaplarını Ayarlar → Eklentiler bölümünden yeniden bağla", "  • Verbinde E-Mail- und Kalenderkonten erneut unter Einstellungen → Erweiterungen", "  • Reconnectez vos comptes e-mail et agenda dans Réglages → Extensions", "  • Vuelve a conectar tus cuentas de correo y calendario en Ajustes → Extensiones", "  • 请在 设置 → 扩展 中重新连接邮箱和日历账户")
+  tip2 = @("  • Connect your e-mail and calendar accounts again in Settings → Services", "  • E-posta ve takvim hesaplarını Ayarlar → Servisler bölümünden yeniden bağla", "  • Verbinde E-Mail- und Kalenderkonten erneut unter Einstellungen → Dienste", "  • Reconnectez vos comptes e-mail et agenda dans Réglages → Services", "  • Vuelve a conectar tus cuentas de correo y calendario en Ajustes → Servicios", "  • 请在 设置 → 服务 中重新连接邮箱和日历账户")
   tip2b = @("    (account keys are encrypted by Windows separately on each computer).", "    (hesap anahtarları her bilgisayarda Windows ile ayrı şifrelenir).", "    (Kontoschlüssel werden auf jedem Computer separat von Windows verschlüsselt).", "    (les clés de compte sont chiffrées par Windows sur chaque ordinateur).", "    (Windows cifra las claves de cuenta por separado en cada equipo).", "    （账户密钥在每台电脑上由 Windows 单独加密）。")
   tip3 = @("  • Chats and memory start fresh on this computer (%APPDATA%\Charles).", "  • Sohbetler ve hafıza bu bilgisayarda sıfırdan başlar (%APPDATA%\Charles).", "  • Chats und Gedächtnis beginnen auf diesem Computer neu (%APPDATA%\Charles).", "  • Les discussions et la mémoire repartent de zéro sur cet ordinateur (%APPDATA%\Charles).", "  • Los chats y la memoria empiezan de cero en este equipo (%APPDATA%\Charles).", "  • 聊天和记忆在此电脑上从头开始（%APPDATA%\Charles）。")
   tip4 = @("  • To start with Windows: Settings → General → Start with Windows.", "  • Windows açılınca başlaması için: Ayarlar → Genel → Windows açılınca başlat.", "  • Mit Windows starten: Einstellungen → Allgemein → Mit Windows starten.", "  • Démarrer avec Windows : Réglages → Général → Démarrer avec Windows.", "  • Para iniciar con Windows: Ajustes → General → Iniciar con Windows.", "  • 随 Windows 启动：设置 → 通用 → 随 Windows 启动。")

@@ -1,6 +1,17 @@
 // v0.7.2: chinese UI texts, keyed by the English text (src/settings/i18n*.ts). A missing
 // entry falls back to English. {n} stands for a number.
+import { zh as teams130 } from './130-teams';
+import { zh as checkpoints130 } from './130-checkpoints';
+import { zh as components130 } from './130-components';
+import { zh as steps130 } from './130-steps';
+import { zh as sync130 } from './130-sync';
+
 export const chinese: Record<string, string> = {
+  ...teams130,
+  ...checkpoints130,
+  ...components130,
+  ...steps130,
+  ...sync130,
   "Source": "源代码",
   "Interactive preview": "交互式预览",
   "Preview unavailable.": "预览不可用。",
@@ -827,7 +838,7 @@ export const chinese: Record<string, string> = {
   "Smart home": "智能家居",
   "Home Assistant · Connected": "Home Assistant · 已连接",
   "Home Assistant · error": "Home Assistant · 错误",
-  "Connect in Plugins": "在插件中连接",
+  "Connect in Services": "在服务中连接",
   "Connect Home Assistant to control your lights and scenes from here.": "连接 Home Assistant，在这里控制灯光和场景。",
   "No lights, plugs or scenes found.": "没有找到灯、插座或场景。",
   "On": "开",
@@ -851,7 +862,7 @@ export const chinese: Record<string, string> = {
   "Connect Google Calendar": "连接 Google 日历",
   "Connect Google Calendar to add events.": "连接 Google 日历以添加活动。",
   "No events on this day. Add one with +.": "这一天没有活动。用 + 添加。",
-  "You can connect Google Calendar in Plugins.": "可以在插件中连接 Google 日历。",
+  "You can connect Google Calendar in Services.": "可以在服务中连接 Google 日历。",
   "Latest emails": "最新邮件",
   "Back to important": "返回重要邮件",
   "Reading emails…": "正在读取邮件…",
@@ -898,7 +909,7 @@ export const chinese: Record<string, string> = {
   "Special day": "特殊日子",
   "Reminder": "提醒",
   "No events on this day.": "这一天没有活动。",
-  "Connect Google Calendar in Plugins to see your events here.": "在插件中连接 Google 日历，即可在这里看到你的活动。",
+  "Connect Google Calendar in Services to see your events here.": "在服务中连接 Google 日历，即可在这里看到你的活动。",
   "Edit calendar": "编辑日历",
   "Manage your events and reminders": "管理你的活动和提醒",
   "Today": "今天",
@@ -2077,11 +2088,11 @@ export const chinese: Record<string, string> = {
   "Finish signing in in the window that opened, then press Continue. For help, press Set up with Charles on the AI models page in Settings.": "在打开的窗口中完成登录，然后按“继续”。如需帮助，请在设置的“AI 模型”页面中按“让 Charles 帮你设置”。",
   "While this is on, saying “Hey Charles” starts a voice conversation. The wake phrase is detected on your computer; the microphone keeps listening while it is on. You can turn it off any time on the General page in Settings.": "开启后，说“Hey Charles”即可开始语音对话。唤醒词在你的电脑上识别；开启期间麦克风会保持监听。你可以随时在设置的“通用”页面中关闭它。",
   "No other AI is connected; you can add one on the AI models page in Settings.": "没有连接其他 AI；你可以在设置的“AI 模型”页面中添加。",
-  "To add it to Google Calendar, connect Google Calendar on the Plugins page in Settings. For now it is saved as a Charles reminder.": "要添加到 Google 日历，请在设置的“插件”页面中连接 Google 日历。目前它会保存为 Charles 提醒。",
+  "To add it to Google Calendar, connect Google Calendar on the Services page in Settings. For now it is saved as a Charles reminder.": "要添加到 Google 日历，请在设置的“服务”页面中连接 Google 日历。目前它会保存为 Charles 提醒。",
   "No modules yet. You can install a .zip module on the Modules page in Settings.": "还没有模块。你可以在设置的“模块”页面中安装 .zip 模块。",
   "The new key is not saved yet. Press Save key first, then Check connection.": "新密钥尚未保存。请先按“保存密钥”，再按“检查连接”。",
   "This module is off. Turn it on from the Modules page in Settings.": "此模块已关闭。请在设置的“模块”页面中开启。",
-  "To add events, connect Google Calendar on the Plugins page in Settings.": "要添加日程，请在设置的“插件”页面中连接 Google 日历。",
+  "To add events, connect Google Calendar on the Services page in Settings.": "要添加日程，请在设置的“服务”页面中连接 Google 日历。",
   "The EVREN API key is invalid or missing. Check your key on the EVREN card of the AI models page in Settings.": "EVREN API 密钥无效或缺失。请在设置“AI 模型”页面的 EVREN 卡片中检查你的密钥。",
   "The Abacus AI command line tool was not found. Install it, then press Check connection on the AI models page in Settings.": "未找到 Abacus AI 命令行工具。请安装后在设置的“AI 模型”页面中按“检查连接”。",
   "Effort": "思考力度",
@@ -2372,8 +2383,8 @@ export const chinese: Record<string, string> = {
   "Outlook and Calendar verified.": "Outlook 和日历已验证。",
   "Home Assistant token was rejected. Save a new long-lived access token.": "Home Assistant 令牌被拒绝。请保存新的长期访问令牌。",
   "Email username or password was rejected. Check your credentials and save again.": "邮箱用户名或密码被拒绝。请检查凭据并重新保存。",
-  "Your Google session expired or permission was revoked. Click Re-authorise on the Plugins page in Settings. (If your Google project is in “Testing” mode, sessions expire every 7 days; the final step of Set up with Charles explains how to make it permanent.)": "你的 Google 会话已过期或权限已被撤销。请在“设置 → 插件”页面点击“重新授权”。（如果你的 Google 项目处于“Testing”模式，会话每 7 天过期一次；“与 Charles 一起设置”的最后一步说明了如何将其设为永久。）",
-  "Your Microsoft session expired or permission was revoked. Click Re-authorise on the Plugins page in Settings.": "你的 Microsoft 会话已过期或权限已被撤销。请在“设置 → 插件”页面点击“重新授权”。",
+  "Your Google session expired or permission was revoked. Click Re-authorise on the Services page in Settings. (If your Google project is in “Testing” mode, sessions expire every 7 days; the final step of Set up with Charles explains how to make it permanent.)": "你的 Google 会话已过期或权限已被撤销。请在“设置 → 服务”页面点击“重新授权”。（如果你的 Google 项目处于“Testing”模式，会话每 7 天过期一次；“与 Charles 一起设置”的最后一步说明了如何将其设为永久。）",
+  "Your Microsoft session expired or permission was revoked. Click Re-authorise on the Services page in Settings.": "你的 Microsoft 会话已过期或权限已被撤销。请在“设置 → 服务”页面点击“重新授权”。",
   "Show subagent details": "显示子代理详情",
   "Hide subagent details": "隐藏子代理详情",
   "Selection": "选择",

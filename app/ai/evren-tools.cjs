@@ -59,7 +59,7 @@ function toolSpecs(reach, { subagents = false, extraTools = [], web = false } = 
   if (reach && (reach.everywhere || (reach.dirs || []).length)) {
     list.push(TOOLS.list_dir, TOOLS.read_file, TOOLS.find_files);
     if (reach.write) list.push(TOOLS.write_file);
-    if (reach.everywhere && reach.commands) list.push(TOOLS.run_command);
+    if (reach.commands && (reach.everywhere || reach.write)) list.push(TOOLS.run_command);
   }
   if (web) list.push(...WEB_TOOLS.filter(w => !extraTools.some(t => t.function.name === w.function.name)));
   if (subagents) {

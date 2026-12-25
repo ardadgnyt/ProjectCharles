@@ -1,8 +1,17 @@
 # Charles — User Guide
 
-This guide covers Charles **v1.2.6 Stable** on Windows 10/11. For installation, see the
+This guide covers Charles **v1.3.0 Stable** on Windows 10/11. For installation, see the
 [README](../README.md#download). For the full history of changes, see
 [CHANGELOG.md](../CHANGELOG.md) (in English from v0.9.18; older entries are in Turkish).
+
+## New in 1.3.0
+
+- **Settings → Subagents & Teams (`Charles` provider)**: configure a default subagent pool, enable proactive delegation encouragement, and create custom multi-model teams with lead agents, subagent roles, team memory, fixed folders, and reference files — selectable under the **Charles** group in the model picker.
+- **Provider-native subagents & unified step timeline**: built-in subagents launched by providers appear in the Subagents panel alongside `charles_subagents`, and subagent detail views use the same operation timeline as the main chat.
+- **Subagent command execution under Full Access**: write-capable subagents running under **Full Access** (including Git worktree copies) can execute code/test/build commands across providers while read-only reviews and `Ask`/`Auto` modes stay command-free.
+- **Shadow Checkpoints**: automatically snapshots files modified outside Git repositories so any step can be previewed and restored from the operation timeline, with auto-prune and manual clear under **Settings → Access**.
+- **Encrypted profile backup & Google Drive sync**: client-side `scrypt` + `AES-256-GCM` encrypted backup/restore via Google Drive or local files under **Settings → Account**, with conflict detection and missing-path warnings across PCs.
+- **Optional components, per-chat quota alerts & packaging**: view/manage optional downloads under **Settings → General**, get per-chat low-quota alerts with a 3 % follow-up, and use CI signing (`SIGNED-FOOTER-V1`) + Winget/Scoop manifest automation.
 
 ## New in 1.2.6
 

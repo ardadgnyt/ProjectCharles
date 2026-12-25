@@ -119,7 +119,8 @@ let startup,
   weeklyTimer,
   computerTime,
   computerTimer,
-  usageForeground;
+  usageForeground,
+  profileSync = null;
 const { Preferences } = require('./core/preferences.cjs');
 const { Companion } = require('./personal/companion.cjs');
 // v1.0.0: one builder for every notification card, one text table for cards and toasts
@@ -2069,6 +2070,15 @@ else {
         // v0.7.1: Ayarlar → Hesap → reset (or setup\Reset-Charles.cmd); files go to a backup
         require('./core/reset.cjs').apply(app.getPath('userData'));
       }
+      // v1.3.0: a restored profile backup is put in place before any store opens its files
+      let restoreError = '';
+      if (!demo) {
+        try {
+          restoreError = require('./personal/profile-backup.cjs').applyPendingRestore({ userData: app.getPath('userData') }).error || '';
+        } catch (e) {
+          restoreError = String(e?.message || e);
+        }
+      }
       voice = new Voice(root, app.getPath('userData'), false, {
         language: () => v2?.data?.language || 'tr',
       });
@@ -2116,6 +2126,47 @@ else {
       // v1.0.2 / v1.0.3 / v1.1.2: In-Charles Subagent Execution Engine
       const { SubagentManager } = require('./ai/subagents.cjs');
       const { codexDynamicTools, executeSubagentTool } = require('./ai/subagent-tool.cjs');
+      // v1.3.0: Ayarlar → Alt Ajanlar: the default pool, the encouragement and the teams ("Charles" models)
+      const { SubagentTeamsStore, isTeamModel } = require('./ai/subagent-teams.cjs');
+      const { resolveTeamTurn, registerTeamsIpc } = require('./ai/subagent-teams-ipc.cjs');
+      const teams = new SubagentTeamsStore(app.getPath('userData'), { appRoot: root });
+      agent.leadOf = (model) => teams.leadOf(model);
+      registerTeamsIpc({
+        safeHandler,
+        store: teams,
+        demo,
+        pick: async (options) => {
+          const seq = beginDialog();
+          try {
+            const r = await dialog.showOpenDialog(win.native, options);
+            return r.canceled ? [] : r.filePaths;
+          } finally {
+            endDialog(seq, true);
+          }
+        },
+      });
+      // v1.3.0: Shadow Checkpoints: what an answer changed in a folder without Git can be taken back
+      const sendUi = (channel, value) => {
+        if (win && !win.isDestroyed()) win.webContents.send(channel, value);
+      };
+      const checkpoints = new (require('./core/checkpoints.cjs').CheckpointStore)({
+        userData: app.getPath('userData'),
+        onChange: (v) => sendUi('checkpoint', v),
+      });
+      const checkpointTurns = require('./core/checkpoint-turns.cjs').checkpointTurns({ agent, store: checkpoints });
+      require('./core/checkpoint-ipc.cjs').registerCheckpointIpc({
+        safeHandler,
+        store: checkpoints,
+        demo,
+        isBusy: (id) => {
+          const running = agent.rooms.get(String(id))?._agent;
+          return (
+            !!running?.busy ||
+            !!running?.requests?.size ||
+            [...(subagents?.tasks?.values?.() || [])].some((t) => t.parentId === String(id) && ['queued', 'running'].includes(t.status))
+          );
+        },
+      });
       // v1.1.8: Built-in AI Extensions (default OFF, optional on-demand downloads)
       const { AiExtensionInstaller } = require('./ai/extensions/installer.cjs');
       const { AiExtensionsRegistry } = require('./ai/extensions/registry.cjs');
@@ -2124,6 +2175,24 @@ else {
       const aiExtRegistry = new AiExtensionsRegistry(app.getPath('userData'), { installer: aiExtInstaller });
       aiExtInstaller.on('progress', (ev) => {
         if (win && !win.isDestroyed()) win.webContents.send('ai-ext-progress', ev);
+      });
+      // v1.3.0: Ayarlar → Genel → "İsteğe bağlı bileşenler"
+      // agent.providers is created below; localModels is wired right after it (like subagents.providers)
+      const componentManager = new (require('./core/component-manager.cjs').ComponentManager)({
+        root,
+        userData: app.getPath('userData'),
+        aiExtInstaller,
+        localModels: null,
+      });
+      require('./core/component-ipc.cjs').registerComponentIpc({ safeHandler, manager: componentManager, demo, send: sendUi });
+      componentManager.on('changed', (ev) => {
+        try {
+          const spec = ev?.id ? componentManager.spec(ev.id) : null;
+          if (spec?.kind === 'ai-extension' && spec.extId && !componentManager.status(spec.id).installed && aiExtRegistry.data.items[spec.extId]?.enabled) {
+            aiExtRegistry.setEnabled(spec.extId, false);
+          }
+        } catch {}
+        emitAiExtChanged();
       });
       const emitAiExtChanged = (roomId = null) => {
         if (!win || win.isDestroyed()) return;
@@ -2145,6 +2214,7 @@ else {
       subagents.cliAnythingEnabled = id => aiExtRegistry.resolveActive({roomOverrides:agent.rooms.get(String(id))?.aiExtensions}).includes('cli_anything');
       subagents.defaultClaudeEffort = () => v2.data.claudeSubagentEffort || 'auto';
       subagents.temporary = id => !!agent.rooms.get(String(id))?.temporary;
+      require('./ai/native-subagents.cjs').watchNativeSubagents(agent, subagents);
       subagents.on('preview', (v) => {
         if (win && !win.isDestroyed()) win.webContents.send('subagent-preview', v);
       });
@@ -2315,6 +2385,48 @@ else {
         (url) => shell.openExternal(url),
         () => {},
       );
+      // v1.3.0: Ayarlar → Hesap → encrypted profile backup (Google Drive or a local file)
+      if (!demo) {
+        const { DriveBackup } = require('./personal/drive-backup.cjs');
+        profileSync = new (require('./personal/profile-sync.cjs').ProfileSync)({
+          userData: app.getPath('userData'),
+          safeStorage,
+          drive: new DriveBackup({ access: plugins.driveAccess() }),
+          appVersion: app.getVersion(),
+          onStatus: (s) => sendUi('profile-sync-status', s),
+        });
+        if (restoreError) {
+          profileSync.state.lastError = { at: Date.now(), message: restoreError.slice(0, 300) };
+          profileSync.save();
+        }
+        agent.on('telemetry', ({ event }) => {
+          if (event?.type === 'agent' && event.data?.method === 'turn/completed') profileSync.notifyChange();
+        });
+        profileSync.start();
+      }
+      const syncDialog = (kind) => async (_window, options) => {
+        const seq = beginDialog();
+        try {
+          return await dialog[kind](win.native, options);
+        } finally {
+          endDialog(seq, true);
+        }
+      };
+      require('./personal/profile-sync-ipc.cjs').registerProfileSyncIpc({
+        safeHandler,
+        sync: profileSync,
+        demo,
+        dialog: { showSaveDialog: syncDialog('showSaveDialog'), showOpenDialog: syncDialog('showOpenDialog') },
+        restart: () => {
+          if (agent.list().some((r) => r.busy || r.pending)) throw Error('Önce çalışan işleri durdur.');
+          delete process.env.CHARLES_HOST; // back through Charles.exe (see 'app-restart')
+          app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--reset-local' && a !== '--autostart') });
+          setTimeout(() => {
+            app.quit();
+            setTimeout(() => app.exit(0), 5000).unref();
+          }, 400);
+        },
+      });
       // v1.2.3: local Whisper + command router + multi-engine TTS voice assistant (replaces Gemini Live).
       const sendVoiceEvent = (event) => {
         if (win && !win.isDestroyed()) win.webContents.send('voice-assistant-event', event);
@@ -2508,7 +2620,7 @@ else {
           .handoff({
             sessions: agent,
             room,
-            model: typeof model === 'string' && model.length < 200 ? model : null,
+            model: typeof model === 'string' && model.length < 200 ? teams.leadOf(model) || null : null,
             root,
             cwd,
             language: v2?.data?.language || 'tr',
@@ -3175,7 +3287,13 @@ else {
           fs.rmSync(dir, { recursive: true, force: true });
         }
       });
-      safeHandler('history-manage', (args) => agent.manage(args));
+      safeHandler('history-manage', async (args) => {
+        const result = await agent.manage(args);
+        // v1.3.0: the kept file copies of a deleted chat go with it
+        if (args?.action === 'delete' && args.id && !agent.rooms.has(String(args.id))) void checkpoints.forgetChat(String(args.id)).catch(() => {});
+        profileSync?.notifyChange();
+        return result;
+      });
       // v0.8.9: searching chats happens here (the list no longer carries every chat's text)
       safeHandler('history-page', (id,before) => agent.page(id,before));
       safeHandler('history-search', (q) => agent.search(q));
@@ -3337,9 +3455,10 @@ else {
         const result = extras.setDefaultModel(value);
         // v1.2.4: a model on this computer never becomes the main AI: background jobs (mail triage) would
         // load gigabytes into the graphics card on their own. They stay with the account they were on.
-        if (/^local:/.test(value || '')) return result;
-        const provider = /^(gemini|claude|cursor|abacus|evren|copilot):/.test(value || '')
-          ? String(value).split(':')[0]
+        const main = teams.leadOf(value) || ''; // a team: the account its lead runs on
+        if (/^local:/.test(main) || (value && !main)) return result;
+        const provider = /^(gemini|claude|cursor|abacus|evren|copilot):/.test(main)
+          ? main.split(':')[0]
           : 'gpt';
         if (agent.providers && agent.providers.enabled.primary !== provider) {
           agent.providers.enabled.primary = provider;
@@ -4499,8 +4618,9 @@ else {
         root,
         app.getPath('userData'),
       );
-      // v1.1.2: SubagentManager is created before Providers, so wire the live providers instance now.
+      // v1.1.2 / v1.3.0: SubagentManager and ComponentManager are created before Providers, so wire live instances now.
       if (subagents) subagents.providers = agent.providers;
+      componentManager.localModels = agent.providers.local;
       // v0.9.27: the models of a GitHub Copilot plan are read again every hour (and when the tool
       // refuses a model); when they are not what they were, the model list is rebuilt
       agent.providers.watchKitModels((id, change) => {
@@ -4731,7 +4851,9 @@ else {
         try {
           extra = agent.providers.models();
         } catch {}
-        return [...(await agent.models().catch(() => [])), ...extra];
+        const list = [...(await agent.models().catch(() => [])), ...extra];
+        // a team needs a connected AI to run on
+        return list.length ? [...list, ...teams.modelRows()] : list;
       });
       // v1.0.4: a message's turn belongs to the chat it was sent in, from its first moment: that chat
       // is held (never dropped as empty while the turn prepares, e.g. while attachments are read) and
@@ -5043,13 +5165,33 @@ else {
         // This replaces v0.8.5's Antigravity-only question that turned one named folder into the project,
         // which refused a message naming two folders ("Bir seferde tek çalışma klasörü belirt"). Never in a turn
         // with outside content (a mail could name a folder); drive roots and system / Charles folders never.
-        const folders = untrusted
+        const named = untrusted
           ? []
           : require('./core/explicit-workspace.cjs').namedFolders(
               [String(args.displayPrompt ?? args.prompt), ...(agent.typedTexts?.(turnRoom) || [])],
               { appRoot: root, userData: app.getPath('userData') },
             );
         if (!['chat', 'project'].includes(mode)) throw new Error('Geçersiz çalışma modu.');
+        const hasSignedGpt = () =>
+          !!agent.rooms.get(turnRoom)?.agent.signedIn ||
+          !!agent.readyAgent()?.signedIn ||
+          [...(agent.rooms?.values?.() || [])].some((r) => r._agent?.signedIn);
+        const ensureGptConnected = () => {
+          const idle = [...(agent.rooms?.values?.() || [])].find((r) => !r._agent?.busy);
+          return idle ? idle.agent.connect() : Promise.resolve();
+        };
+        // v1.3.0: a chosen team becomes its lead agent's model here; below this line no step sees `charles:`
+        const teamTurn = await resolveTeamTurn({
+          store: teams,
+          model: args.model,
+          effort: typeof args.effort === 'string' ? args.effort.slice(0, 24) : '',
+          providers: agent.providers,
+          isGptSignedIn: () => hasSignedGpt(),
+          ensureGptConnected,
+          gptModels: () => (agent.modelCache?.list || []).map((m) => m.id),
+          untrusted: Boolean(untrusted),
+        });
+        const folders = [...new Set([...named, ...teamTurn.folders])];
         // v1.1.0: Project mode no longer needs a chosen folder: a folder named in the chat, or one of
         // Charles' own under Documents\Charles\Projeler (app/core/project-folder.cjs)
         // A turn may outlive the active tab, including while attachments and the plan are prepared.
@@ -5066,7 +5208,7 @@ else {
                 { appRoot: root, userData: app.getPath('userData'), filesGiveFolder: false },
               );
           const picked = require('./core/project-folder.cjs').projectFolderFor({
-            named: namedDirs,
+            named: namedDirs.length ? namedDirs : teamTurn.folders,
             projectName: project?.name || '',
             chatName: room?.renamed || room?._log?.n || room?._log?.tail.length ? room?.name || '' : '',
             typed: typedText(),
@@ -5091,10 +5233,6 @@ else {
         // HTTP MCP for Claude, Antigravity, Cursor, and GitHub Copilot; Abacus AI is intentionally
         // excluded). No pre-turn regex/message scanner runs before the model decides.
         const recentContext = require('./ai/sessions.cjs').contextText(agent.textEvents(room), { budget: 6000 });
-        const hasSignedGpt = () =>
-          !!room.agent.signedIn ||
-          !!agent.readyAgent()?.signedIn ||
-          [...(agent.rooms?.values?.() || [])].some((r) => r._agent?.signedIn);
         const reviewCopy=({
           en:['Second Opinion Agent','I’m getting a second opinion.'],
           de:['Zweitmeinungsagent','Ich hole eine zweite Meinung ein.'],
@@ -5121,14 +5259,12 @@ else {
                 folders,
                 attachments: inputs,
                 context: recentContext,
-                mainModel: args.model || null,
+                mainModel: teamTurn.model,
+                teamSubagents: teamTurn.subagents,
                 untrusted: false,
                 depth: 0,
                 isGptSignedIn: hasSignedGpt,
-                ensureGptConnected: () => {
-                  const idle = [...(agent.rooms?.values?.() || [])].find((r) => !r._agent?.busy);
-                  return idle ? idle.agent.connect() : Promise.resolve();
-                },
+                ensureGptConnected,
                 gptModels: (agent.modelCache?.list || []).map((m) => m.id),
               }
             : null;
@@ -5138,7 +5274,7 @@ else {
           projectDir: mode === 'project' ? projectDir : null,
           folders,
         });
-        const modelStr = String(args.model || '');
+        const modelStr = String(teamTurn.model || '');
         const resolvedProvider = /^(claude|gemini|cursor|copilot|evren|local|abacus):/i.test(modelStr)
           ? modelStr.split(':')[0].toLowerCase()
           : 'gpt';
@@ -5188,10 +5324,12 @@ else {
             ? {
                 review: personal.data.secondOpinion === true,
                 includeSubagents: Boolean(subagentCtx),
+                teamInstruction: subagentCtx ? teamTurn.subagentInstruction : '',
                 specs: combinedSpecs,
                 extraInstructions: aiExt?.instructions || '',
                 activityLabel: aiExt?.activityLabel,
                 signature:
+                  (subagentCtx ? teamTurn.subagentInstruction : '') +
                   combinedSpecs.map((s) => s.name).join(',') +
                   '|' +
                   (aiExt?.activeIds || []).join(',') +
@@ -5213,15 +5351,24 @@ else {
             : null;
         if (!args.steer) subagents?.closeBatches(turnRoom);
         else if (!subagentCtx) subagents?.cancelParent(turnRoom); // nobody could fetch their results
+        // v1.3.0: the state of the folders before the AI touches them (folders without Git only)
+        if (!demo && !untrusted && !room.temporary)
+          await checkpointTurns.begin({
+            chatId: turnRoom,
+            dirs: [mode === 'project' ? projectDir : null, ...folders],
+            steer: Boolean(args.steer),
+          });
         const turn = await agent.send({
           roomId: turnRoom,
           prompt: args.prompt + (args.steer && subagentCtx ? subagents.openNote(turnRoom) : ''),
           displayPrompt: typeof args.displayPrompt === 'string' ? args.displayPrompt : args.prompt,
           task: turnTask.task,
           videoJob: ['video','video-native'].includes(turnTask.task) ? videoJob : null,
-          model: args.model,
-          // v0.9.6: the effort panel's level ('' = Otomatik); each provider checks it again
-          effort: typeof args.effort === 'string' ? args.effort.slice(0, 24) : '',
+          model: teamTurn.model,
+          displayModel: teamTurn.isTeam ? args.model : null,
+          teamPromptBlock: teamTurn.promptBlock,
+          // v0.9.6: the effort panel's level ('' = Otomatik); each provider checks it again. A team has its own.
+          effort: teamTurn.effort,
           cwd: mode === 'chat' ? chatDir : projectDir,
           mode,
           attachments: inputs,
@@ -5242,10 +5389,16 @@ else {
           aiExt,
         }).catch((e) => {
           if (args.steer) subagents?.closeBatches(turnRoom); // the restart failed: nobody takes them over
+          checkpointTurns.failed(turnRoom, !!agent.rooms.get(turnRoom)?._agent?.busy);
           throw e;
         });
+        checkpointTurns.sent(turnRoom);
         // v0.9.24: what did not fit in one message is said, not left out in silence
-        const shown = turnTask.dropped ? { ...turn, webOff: true } : turn;
+        const shown = {
+          ...turn,
+          ...(turnTask.dropped ? { webOff: true } : {}),
+          ...(teamTurn.warnings.length ? { teamWarnings: teamTurn.warnings } : {}),
+        };
         return inputs.cut?.length ? { ...shown, cut: inputs.cut } : shown;
       }));
       // v1.1.8: Built-in AI Extensions IPC
@@ -5453,7 +5606,12 @@ else {
         p.catch(() => {});
         return p.tasks;
       });
-      safeHandler('subagents-cancel', (id) => subagents?.cancel(String(id || '')) || false);
+      safeHandler('subagents-cancel', (id) => {
+        // v1.3.0: a provider's own subagent runs inside that provider: marking it as stopped would be untrue
+        if (subagents?.tasks.get(String(id || ''))?.native)
+          throw Error('Yerleşik alt ajan tek başına durdurulamaz: kendi yapay zekâsının içinde çalışır. Ana yanıtı durdurursan o da durur.');
+        return subagents?.cancel(String(id || '')) || false;
+      });
       safeHandler('subagents-clear', (parentId = null) => {
         const id = parentId ? String(parentId) : null;
         // v1.0.4: in a chat made in this run only what the tracker showed is cleared (src/chat/subagents-view.ts)
@@ -6292,6 +6450,7 @@ else {
     });
   app.on('before-quit', () => {
     quitting = true;
+    profileSync?.stop();
     // v0.8.9: history is written asynchronously; write what is pending now
     try {
       agent?.flush?.();

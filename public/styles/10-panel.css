@@ -1865,12 +1865,145 @@ body.workspace #workspace .sa-transcript :is(h1,h2,h3,h4) {font-size:var(--fs-a3
 body.workspace #workspace .sa-transcript :is(ul,ol) {padding-left:20px}
 body.workspace #workspace .sa-credit {display:flex;align-items:center;gap:7px;margin:4px 0 14px 6%;font-size:var(--fs-a1);color:var(--ws-muted)}
 body.workspace #workspace .sa-credit .ws-icon {width:24px;height:24px}
-body.workspace #workspace .sa-activity {color:var(--ws-muted);font-size:var(--fs-a1);margin-bottom:12px}
-body.workspace #workspace .sa-activity summary {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;list-style:none}
-body.workspace #workspace .sa-activity.has-events summary {cursor:pointer}
-body.workspace #workspace .sa-activity.has-events summary::before {content:'›';display:inline-block;margin-right:7px}
-body.workspace #workspace .sa-activity[open] summary::before {transform:rotate(90deg)}
-body.workspace #workspace .sa-events {display:grid;gap:6px;margin:8px 0 0 3px;padding-left:10px;border-left:1px solid var(--ws-line-2)}
+/* v1.3.0: a task's steps (chat/steps.ts taskSteps) look like the main agent's "İşlem adımları"
+   (#feed .steps in 03-chat.css and the app window rules above): same rows, marks, terminal and pictures. */
+body.workspace #workspace .sa-native-chip {
+  flex:none; padding:1px 7px; border-radius:var(--r-pill); background:rgba(255,255,255,.068);
+  color:var(--ws-muted); font-size:var(--fs-a1); font-weight:var(--fw-regular); line-height:1.5; white-space:nowrap;
+}
+body.workspace #workspace .sa-card-panel .sa-panel-meta:has(.sa-native-chip:not([hidden])) {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+body.workspace #workspace .sa-card-panel .sa-panel-meta .sa-model-pill {flex:0 1 auto}
+body.workspace #workspace .sa-step-status {display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:5px 8px 5px 2px;color:var(--ws-muted);font-size:var(--fs-a2)}
+body.workspace #workspace .sa-step-status .step-icon {
+  flex:none; width:14px; height:14px; border-radius:50%; box-sizing:border-box;
+  border:1.5px solid rgba(255,255,255,.11); border-top-color:var(--sb-accent,var(--cream)); animation:step-turn .9s linear infinite;
+}
+body.workspace #workspace .sa-steps {
+  --step-ok:#5fd39a; --step-rail:rgba(255,255,255,.11); --step-hover:rgba(255,255,255,.048); --step-chip-bg:rgba(255,255,255,.068);
+  --step-term-bg:rgba(0,0,0,.22); --step-term-border:rgba(255,255,255,.1); --step-term-line:rgba(255,255,255,.08);
+  --step-bad:#ff6b5e; --step-mixed:#f6c945; --step-off:#8a8a8a;
+  margin:0 0 10px; min-width:0; color:var(--ws-text); font-size:var(--fs-a3); line-height:1.45; interpolate-size:allow-keywords;
+}
+body.workspace #workspace .sa-steps:empty {display:none}
+body.workspace #workspace .sa-steps :is(.steps,.step) {min-width:0;margin:0;border:0;border-radius:0;background:none;box-shadow:none}
+body.workspace #workspace .sa-steps .steps + .steps {margin-top:6px}
+body.workspace #workspace .sa-steps :is(.steps-head,.step > summary) {list-style:none;cursor:pointer}
+body.workspace #workspace .sa-steps :is(.steps-head,.step > summary)::-webkit-details-marker {display:none}
+body.workspace #workspace .sa-steps .steps-head {
+  display:inline-flex; align-items:center; gap:7px; max-width:100%; min-width:0; padding:5px 8px 5px 2px;
+  border-radius:var(--r-sm); color:var(--ws-text); font-size:var(--fs-a3); font-weight:var(--fw-regular);
+}
+body.workspace #workspace .sa-steps .step > summary:hover {background:var(--step-hover)}
+body.workspace #workspace .sa-steps :is(.steps-head,.step > summary,.step-detail,.step-term-out,.step-term-copy):focus-visible {
+  outline:2px solid var(--sb-accent,var(--cream)); outline-offset:1px;
+}
+body.workspace #workspace .sa-steps :is(.steps-title,.step-label) {
+  flex:0 0 auto; max-width:58%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-weight:var(--fw-strong); color:var(--ws-text);
+}
+body.workspace #workspace .sa-steps .steps-head .steps-title {flex-shrink:1;min-width:0}
+body.workspace #workspace .sa-steps .step-kind-icon {display:inline-grid;place-items:center;flex:none;width:16px;height:16px;color:var(--ws-muted);transition:color .12s ease}
+body.workspace #workspace .sa-steps .step-kind-icon svg {display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+body.workspace #workspace .sa-steps :is(.step > summary:hover :is(.step-kind-icon,.step-chevron),.steps-head:hover .steps-chevron) {color:var(--ws-body,#cfcfcf)}
+body.workspace #workspace .sa-steps .step-preview {
+  flex:0 1 auto; min-width:0; display:inline-flex; align-items:center; overflow:hidden;
+  color:var(--ws-muted); font-size:var(--fs-a2); line-height:1.45;
+}
+body.workspace #workspace .sa-steps :is(.step-preview-text,.step-preview-note) {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.workspace #workspace .sa-steps .step-preview-note {white-space:pre}
+body.workspace #workspace .sa-steps .step[data-type='commandExecution'] .step-preview.shell-code {font-family:var(--pn-code)}
+body.workspace #workspace .sa-steps code.step-code {
+  display:inline-block; flex:0 1 auto; min-width:0; max-width:100%; padding:1px 6px; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; border-radius:5px; background:var(--step-chip-bg); color:#d4d6dc; font-family:var(--pn-code); font-size:var(--fs-a2); line-height:1.4;
+}
+body.workspace #workspace .sa-steps :is(.steps-count,.steps-state,.steps-tally,.step-state) {
+  flex:none; color:var(--ws-muted); font-size:var(--fs-a2); white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+body.workspace #workspace .sa-steps .steps-count {padding:1px 7px;border-radius:var(--r-pill);background:var(--step-chip-bg);line-height:1.5}
+body.workspace #workspace .sa-steps :is(.steps-chevron,.step-chevron) {
+  display:inline-grid; place-items:center; flex:none; width:14px; height:14px; margin-left:1px; color:var(--ws-muted);
+  transition:transform .16s var(--sb-ease,ease),color .12s ease;
+}
+body.workspace #workspace .sa-steps :is(.steps-chevron,.step-chevron) svg {display:block;width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+body.workspace #workspace .sa-steps :is(.steps[open] > .steps-head .steps-chevron,.step[open] > summary .step-chevron) {transform:rotate(90deg)}
+body.workspace #workspace .sa-steps .step-icon {position:relative;flex:none;width:14px;height:14px;border-radius:50%;box-sizing:border-box}
+body.workspace #workspace .sa-steps :is([data-status='running'] > .steps-head, .step[data-status='running'] > .step-line) > .step-icon {
+  border:1.5px solid var(--step-rail); border-top-color:var(--sb-accent,var(--cream)); animation:step-turn .9s linear infinite;
+}
+body.workspace #workspace .sa-steps :is([data-status='done'] > .steps-head, .step[data-status='done'] > .step-line) > .step-icon {--dot:var(--step-ok)}
+body.workspace #workspace .sa-steps :is([data-status='failed'] > .steps-head, .step[data-status='failed'] > .step-line) > .step-icon {--dot:var(--step-bad)}
+body.workspace #workspace .sa-steps :is([data-status='cancelled'] > .steps-head, .step[data-status='cancelled'] > .step-line) > .step-icon {--dot:var(--step-off)}
+body.workspace #workspace .sa-steps :is(.steps[data-status='warning'] > .steps-head, .step[data-status='failed'][data-retried] > .step-line) > .step-icon {--dot:var(--step-mixed)}
+body.workspace #workspace .sa-steps .steps:not([data-status='running']) > .steps-head > .step-icon::after {content:'';position:absolute;inset:3.5px;border-radius:50%;background:var(--dot)}
+body.workspace #workspace .sa-steps .step:not([data-status='running']) > .step-line > .step-icon::after {content:'';position:absolute;inset:4px;border-radius:50%;background:var(--dot)}
+body.workspace #workspace .sa-steps .steps[data-status='done'] > .steps-head .steps-state {color:var(--step-ok)}
+body.workspace #workspace .sa-steps .steps[data-status='warning'] > .steps-head .steps-state {color:var(--step-mixed)}
+body.workspace #workspace .sa-steps :is(.steps[data-status='failed'] > .steps-head .steps-state,.step[data-status='failed'] > .step-line > .step-state) {color:var(--step-bad)}
+body.workspace #workspace .sa-steps .steps-head > .steps-state {flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.workspace #workspace .sa-steps .steps-tally > .tally-done {color:var(--step-ok)}
+body.workspace #workspace .sa-steps .steps-tally > .tally-failed {color:var(--step-bad)}
+body.workspace #workspace .sa-steps .steps-tally > span + span::before {content:'·';margin:0 5px;color:var(--ws-muted)}
+body.workspace #workspace .sa-steps .step[data-status='failed'][data-retried] > .step-line > .step-state {color:var(--ws-muted)}
+body.workspace #workspace .sa-steps .step[data-status='failed'] > .step-line > .step-preview {color:var(--ws-text)}
+body.workspace #workspace .sa-steps .step[data-status='done'] > .step-line > .step-state {display:none}
+body.workspace #workspace .sa-steps .steps-body {margin:4px 0 4px 9px;padding:2px 0 2px 16px;min-width:0;overflow:hidden auto;border-left:1px solid var(--step-rail);scrollbar-width:thin}
+body.workspace #workspace .sa-steps .step-line {
+  display:flex; align-items:center; gap:8px; min-width:0; margin:1px 0; padding:6px 8px 6px 6px; border-radius:var(--r-sm);
+  color:var(--ws-text); font-size:var(--fs-a3); font-weight:var(--fw-regular); transition:background-color .12s ease;
+}
+body.workspace #workspace .sa-steps .step.plain .step-preview:not(.has-code) {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+body.workspace #workspace .sa-steps .step.plain .step-preview:not(.has-code) .step-preview-text {white-space:normal}
+body.workspace #workspace .sa-steps pre.step-detail {
+  display:block; max-width:none; max-height:240px; margin:5px 0 10px 22px; padding:10px 14px; overflow:auto;
+  border:1px solid var(--step-term-border); border-radius:var(--r-md); background:var(--step-term-bg); color:#b9bbc2;
+  font:var(--fs-a2)/1.6 var(--pn-code); white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; scrollbar-width:thin;
+}
+body.workspace #workspace .sa-steps .step-detail.step-terminal {
+  max-height:none; margin:5px 0 10px 22px; padding:0; overflow:hidden; white-space:normal; container-type:inline-size;
+  border:1px solid var(--step-term-border); border-radius:var(--r-md); background:var(--step-term-bg);
+}
+body.workspace #workspace .sa-steps .step-term-head {display:flex;align-items:flex-start;gap:8px;padding:10px 10px 10px 14px;font:var(--fs-a2)/1.55 var(--pn-code)}
+body.workspace #workspace .sa-steps .step-term-cmd {flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:baseline;user-select:text}
+body.workspace #workspace .sa-steps .step-term-prefix {display:inline-flex;align-items:baseline;gap:6px;min-width:0;max-width:min(240px,39cqi);color:var(--ws-muted);white-space:nowrap}
+body.workspace #workspace .sa-steps .step-term-cwd {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.workspace #workspace .sa-steps .step-term-prompt {flex:none;color:var(--ws-muted);user-select:none}
+body.workspace #workspace .sa-steps code.step-term-code {min-width:0;padding:0;background:transparent;color:var(--ws-text);font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+body.workspace #workspace .sa-steps .step-term-code .tok-str {color:#eac285}
+body.workspace #workspace .sa-steps .step-term-code .tok-com {color:#99aaa5}
+body.workspace #workspace .sa-steps .step-term-copy {
+  flex:none; display:inline-grid; place-items:center; width:26px; height:26px; min-width:0; min-height:0; margin:-3px -2px 0 0; padding:0;
+  border:0; border-radius:var(--r-sm); background:transparent; color:var(--ws-muted); cursor:pointer; transition:background-color .12s ease,color .12s ease;
+}
+body.workspace #workspace .sa-steps .step-term-copy svg {display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+body.workspace #workspace .sa-steps .step-term-copy:is(:hover,:focus-visible) {background:rgba(255,255,255,.08);color:var(--ws-text)}
+body.workspace #workspace .sa-steps .step-term-copy.copied {color:var(--step-ok)}
+body.workspace #workspace .sa-steps pre.step-term-out {
+  display:block; max-width:none; max-height:240px; margin:0; padding:10px 14px 12px; overflow:auto; border:0; border-top:1px solid var(--step-term-line);
+  border-radius:0; background:transparent; color:#b9bbc2; font:var(--fs-a2)/1.55 var(--pn-code); white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; scrollbar-width:thin;
+}
+@container (max-width: 340px) {
+  body.workspace #workspace .sa-steps .step-term-cmd {grid-template-columns:minmax(0,1fr)}
+  body.workspace #workspace .sa-steps .step-term-prefix {max-width:100%}
+  body.workspace #workspace .sa-steps .step-term-head {padding:8px 8px 8px 10px}
+  body.workspace #workspace .sa-steps pre.step-term-out {padding:8px 10px 10px}
+}
+body.workspace #workspace .sa-steps .steps-body > .progress-message {
+  box-sizing:border-box; position:relative; width:auto; max-width:none; margin:12px 0 10px 6px; padding:2px 0 0;
+  border:0; background:none; box-shadow:none; color:var(--ws-text); font-size:var(--fs-a3);
+}
+body.workspace #workspace .sa-steps .steps-body .step-gallery:not(:empty) {margin:4px 0 10px 22px;padding-inline:0}
+body.workspace #workspace .sa-steps .steps.single > .steps-head {display:none}
+body.workspace #workspace .sa-steps .steps.single > .steps-body {margin:0;padding:0;border-left:0}
+body.workspace #workspace .sa-steps .steps.single .step-line {padding:5px 8px 5px 2px}
+body.workspace #workspace .sa-steps .steps.single .step-detail {margin-right:0}
+body.workspace #workspace .sa-steps :is(.steps,.step)::details-content {block-size:0;overflow:clip;transition:block-size .18s var(--sb-ease,ease),content-visibility .18s allow-discrete}
+body.workspace #workspace .sa-steps :is(.steps,.step)[open]::details-content {block-size:auto}
+@media (prefers-reduced-motion: reduce) {
+  body.workspace #workspace .sa-steps :is(.steps,.step)::details-content,
+  body.workspace #workspace .sa-steps :is(.steps-chevron,.step-chevron,.steps-head,.step-line) {transition:none}
+  body.workspace #workspace .sa-steps :is([data-status='running'] > .steps-head, .step[data-status='running'] > .step-line) > .step-icon,
+  body.workspace #workspace .sa-step-status .step-icon {animation:none}
+}
 body.workspace #workspace .sa-reply[data-live=true] {white-space:pre-wrap}
 body.workspace #workspace .sa-detail-error {color:var(--danger);margin-top:12px}
 body.workspace #workspace .sa-typing {display:flex;gap:5px;padding:5px 0 12px}

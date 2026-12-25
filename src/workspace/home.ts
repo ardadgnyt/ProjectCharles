@@ -185,7 +185,7 @@ export function homeCard(d: HomeDeps) {
     stateLine.lastChild!.textContent = connected ? (error ? 'Home Assistant · hata' : 'Home Assistant · Bağlı') : 'Bağlı değil';
     editB.hidden = !connected || !!error;
     if (!connected) {
-      const b = el('button', '', 'Eklentiler’den bağla');
+      const b = el('button', '', 'Servisler’den bağla');
       b.type = 'button';
       b.onclick = () => d.openSettings('connections');
       grid.replaceChildren(el('p', 'ws-empty', 'Home Assistant bağlı değil.'), b);

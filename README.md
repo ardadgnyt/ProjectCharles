@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.2.6-stable" aria-label="v1.2.6 Stable" title="v1.2.6 Stable"><img alt="v1.2.6 Stable" src="https://img.shields.io/badge/version-v1.2.6%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.0-stable" aria-label="v1.3.0 Stable" title="v1.3.0 Stable"><img alt="v1.3.0 Stable" src="https://img.shields.io/badge/version-v1.3.0%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -22,18 +22,47 @@
 
 ![The dynamic island with voice chat, Slime, Spotify, files and tools](docs/images/island.png)
 
+<!-- Demo GIF placeholder: add docs/images/demo.gif (under 10 MB) recorded as described in docs/DEMO-RECORDING.md, then replace this comment with:
+<p align="center"><img src="docs/images/demo.gif" width="100%" alt="Charles answering from the dynamic island, then expanding into the panel"></p>
+-->
+
+<sub>Recording a short demo? Follow the [demo recording guide](docs/DEMO-RECORDING.md).</sub>
+
 ## Download
 
-**Windows 10 or 11, 64-bit** · Allow 8 GB free for setup · No administrator rights required
+**Windows 10 or 11, 64-bit** · No administrator rights required
 
 | Windows x64 | Package | Checksum |
 | --- | --- | --- |
-| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-setup-1.2.6.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-setup-1.2.6.zip.sha256) |
-| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-update-1.2.6.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.2.6-stable/charles-update-1.2.6.zip.sha256) |
+| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-setup-1.3.0.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-setup-1.3.0.zip.sha256) |
+| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-update-1.3.0.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.0-stable/charles-update-1.3.0.zip.sha256) |
 
-For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is unsigned. The archive includes the executable’s own checksum.
+For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is currently unsigned; see [Code signing policy](#code-signing-policy) and [code signing details](docs/SIGNING.md). The archive includes the executable’s own checksum.
 
 Already using v0.8.2 or later? Choose **Settings → General → Updates**. Charles handles the ZIP for you.
+
+**Disk space** depends on what you add. Large parts are optional and downloaded only when you need them:
+
+| Part | Size |
+| --- | --- |
+| Speech recognition and built-in voices | about 720 MB |
+| Local model runtime (llama.cpp) | about 31 MB, with the first local model |
+| Each local model | 2.7–42.5 GB, plus up to 0.8 GB for image input where a model offers it; Charles keeps 2 GB of the drive free |
+| Each AI extension | up to 200 MB |
+
+The **Optional components** card in Settings shows what each part occupies on your disk and lets you remove the ones you no longer use.
+
+<details>
+<summary>Winget and Scoop (not yet published)</summary>
+
+These commands work only once the manifests are published. Both open the same setup wizard; see [package managers](docs/PACKAGE-MANAGERS.md).
+
+```cmd
+winget install --id HzPederPan.Charles -e
+scoop install <bucket>/charles
+```
+
+</details>
 
 [Installation in six languages](docs/INSTALL.md) · [All releases](https://github.com/ardadgnyt/ProjectCharles/releases) · [Changelog](CHANGELOG.md)
 
@@ -49,6 +78,8 @@ Select a feature for instructions and screenshots.
 - **[Panel home](docs/FEATURES.md#feature-home)** — Arrange 16 cards around a single message box.
 - **[Global shortcuts](docs/FEATURES.md#feature-keys)** — Open Charles or start dictation from another app.
 - **[Preferences](docs/FEATURES.md#feature-settings)** — Choose one of six interface languages, sounds and startup behavior.
+- **[Optional components](docs/FEATURES.md#feature-settings)** — See how much disk space each optional download uses, fetch it when needed and remove it again.
+- **[Encrypted backup and Drive sync](docs/FEATURES.md#feature-google)** — Keep an encrypted copy of your Charles data and sync it through Google Drive.
 
 ### AI and projects
 
@@ -56,15 +87,17 @@ Select a feature for instructions and screenshots.
 - **[Local models](docs/FEATURES.md#feature-local)** — Download a model and run it on your PC with llama.cpp.
 - **[Chats, branches and history](docs/FEATURES.md#feature-chats)** — Ask a side question, fork an answer or link an earlier chat with @.
 - **[Projects and access](docs/FEATURES.md#feature-projects)** — Group chats, instructions and working folders for a project.
-- **[Operation steps](docs/FEATURES.md#feature-steps)** — Expand commands, copy the code and see which image the model inspected.
+- **[Operation steps](docs/FEATURES.md#feature-steps)** — Expand commands, copy the code and see which image the model inspected. Subagent steps appear in the same view.
 - **[Image inspection](docs/FEATURES.md#feature-inspection)** — See the image under its inspection step as soon as Charles receives it.
 - **[Interactive previews](docs/FEATURES.md#feature-interactive)** — Try sliders, charts and small designs beside the terminal.
 - **[Cross-provider subagents](docs/FEATURES.md#feature-agents)** — Give up to six tasks to different models and follow their progress.
+- **[Subagent teams](docs/FEATURES.md#feature-agents)** — Build teams in the Subagents tab, choose the Charles provider in the model picker and watch provider-native subagents in the panel.
 - **[Git worktrees](docs/FEATURES.md#feature-worktrees)** — Separate concurrent edits in Git projects.
+- **[Shadow Checkpoints](docs/FEATURES.md#feature-worktrees)** — Restore earlier file states in folders that are not Git repositories.
 - **[Agent messages and images](docs/FEATURES.md#feature-sharing)** — Pass a screenshot or finding to the lead or another task.
 - **[Second opinions](docs/FEATURES.md#feature-review)** — Request an independent read-only check.
-- **[Model handover](docs/FEATURES.md#feature-handoff)** — Continue a job when the current provider runs low on quota.
-- **[AI extensions](docs/FEATURES.md#feature-extensions)** — Trace symbols, map code, build knowledge graphs, shorten logs and check builds or page layouts.
+- **[Model handover](docs/FEATURES.md#feature-handoff)** — Continue a job when the current provider runs low on quota. Each chat warns once when quota runs low and again at 3 %.
+- **[AI extensions](docs/FEATURES.md#feature-extensions)** — Trace symbols, map code, build knowledge graphs, shorten logs and check builds or page layouts. Enabled extensions can also be used on their own.
 - **[MCP servers](docs/FEATURES.md#feature-mcp)** — Connect external stdio or HTTP MCP servers with per-tool permissions, approval cards and local statistics.
 - **[CLI-Anything](docs/FEATURES.md#feature-cli)** — Find installed desktop automation tools and prepare command suggestions.
 - **[Web access and research](docs/FEATURES.md#feature-web)** — Let the selected AI search for current information.
@@ -124,7 +157,18 @@ Choose a [module ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/tag/M
 
 Charles stores chats, settings and Windows-encrypted (DPAPI) account keys in `%APPDATA%\Charles`. AI tasks go to the providers you use, including those you involve as subagents, and turns carrying external content (such as emails or dropped window text) run without file tools or web search. With synced lyrics enabled, opening the player sends the track title and artist to [LRCLIB](https://lrclib.net/docs). You can disable this in **Settings → General → Island Settings**.
 
-[User guide](docs/USER-GUIDE.md) · [Service connections](docs/PLUGINS-SETUP.md) · [Data and reset](docs/USER-GUIDE.md#data-updates-and-reset) · [Troubleshooting](docs/USER-GUIDE.md#troubleshooting)
+[Privacy policy](docs/PRIVACY.md) · [User guide](docs/USER-GUIDE.md) · [Service connections](docs/PLUGINS-SETUP.md) · [Data and reset](docs/USER-GUIDE.md#data-updates-and-reset) · [Troubleshooting](docs/USER-GUIDE.md#troubleshooting)
+
+## Code signing policy
+
+> **Current status (v1.3.0):** SignPath Foundation open-source application is pending. Release v1.3.0 is published unsigned. Signed Windows binaries built via GitHub Actions will begin once approved.
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers and reviewers:** [HzPederPan (`@ardadgnyt`)](https://github.com/ardadgnyt)
+- **Approvers:** [HzPederPan (`@ardadgnyt`)](https://github.com/ardadgnyt)
+- **Privacy policy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See [Privacy policy](docs/PRIVACY.md) for details on optional user-configured services and third-party providers.
+- **Technical signing and verification details:** [docs/SIGNING.md](docs/SIGNING.md)
 
 <details>
 <summary><strong>Developer resources and source setup</strong></summary>

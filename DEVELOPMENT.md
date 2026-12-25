@@ -178,7 +178,10 @@ compiler Windows ships).
 (shelf, cards, tools), `05-dialogs.css` (history, release notes, lightbox, tooltip), `06-settings.css`,
 `07-workspace.css` (the app window, `body.workspace`), `08-tour.css`, `09-notify.css` (also loaded alone
 by `bubble.html`), `10-panel.css` (v1.1.0: the app window in neutral greys, the queue above the message box,
-formulas in the message box, the change review column; its neutral token steps are in `00-tokens.css`). The small windows (capture, dictation, drop target, notification card) link
+formulas in the message box, the change review column; its neutral token steps are in `00-tokens.css`),
+`11-checkpoints.css` (v1.3.0: Shadow Checkpoints card and step restore popover), `12-profile-sync.css`
+(v1.3.0: encrypted profile backup and Google Drive sync card), `13-components.css` (v1.3.0: optional
+components card), and `14-subagents.css` (v1.3.0: Settings → Subagents tab and teams editor). The small windows (capture, dictation, drop target, notification card) link
 `00-tokens.css` before their own stylesheet in `public/`. A later file wins at equal specificity, so an
 override of another component goes in the later file. A few rules carry "kept in this file for the
 cascade": they belong to another component but must load after this file's rules. Each file marks where

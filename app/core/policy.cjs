@@ -67,10 +67,10 @@ function gptEffort(value, allowed = null) {
   return text;
 }
 function threadParams(cwd, model, mode = 'project', access = 'ask', opts = {}) {
-  const { subagentTools = false, review = false, extraInstructions = '', subagent = false, folders = [] } = opts || {};
+  const { subagentTools = false, review = false, extraInstructions = '', teamInstruction = '', subagent = false, allowCommands = false, folders = [] } = opts || {};
   if (!['ask', 'auto', 'full'].includes(access)) throw Error('Geçersiz erişim modu.');
   const subagentNote = subagentTools
-    ? ' ' + require('../ai/subagent-tool.cjs').instructions(review)
+    ? ' ' + require('../ai/subagent-tool.cjs').instructions(review, teamInstruction)
     : '';
   const extNote = extraInstructions ? ' ' + String(extraInstructions).trim() : '';
   const persona =
@@ -83,6 +83,7 @@ function threadParams(cwd, model, mode = 'project', access = 'ask', opts = {}) {
   if (subagent) {
     const clean = require('../ai/provider-tools.cjs').cleanFolders([cwd, ...(Array.isArray(folders) ? folders : [])]);
     const canWrite = access === 'full' || (access === 'auto' && mode === 'project');
+    const canExec = canWrite && allowCommands === true;
     if (!canWrite) return {
       ephemeral: true, cwd, ...(model ? { model } : {}), modelProvider: 'openai',
       approvalPolicy: 'never', approvalsReviewer: 'user', sandbox: 'read-only',
@@ -92,7 +93,21 @@ function threadParams(cwd, model, mode = 'project', access = 'ask', opts = {}) {
         : 'Salt okunur inceleme yap. Kabuk komutu çalıştırma veya dosya değiştirme.'),
     };
     if (access === 'full') {
-      // Full-access subagent: may read, create, and edit files anywhere without shell commands.
+      if (canExec) {
+        return {
+          ephemeral: true,
+          cwd,
+          ...(model ? { model } : {}),
+          modelProvider: 'openai',
+          approvalPolicy: 'never',
+          approvalsReviewer: 'user',
+          sandbox: 'danger-full-access',
+          developerInstructions:
+            persona +
+            'Alt ajan olarak çalışıyorsun (Tam erişim). Bu bilgisayardaki dosyaları doğrudan okuyabilir, oluşturabilir, düzenleyebilir ve gereken kod/test/kabuk komutlarını çalıştırabilirsin.',
+        };
+      }
+      // Full-access subagent without commands: may read, create, and edit files anywhere without shell commands.
       // subagents.cjs approves file changes and declines every command execution request.
       return {
         ephemeral: true,
@@ -119,7 +134,7 @@ function threadParams(cwd, model, mode = 'project', access = 'ask', opts = {}) {
       approvalsReviewer: 'user',
       sandbox: 'workspace-write',
       config: {
-        features: { shell_tool: false },
+        ...(canExec ? {} : { features: { shell_tool: false } }),
         sandbox_workspace_write: {
           network_access: false,
           ...(clean.length ? { writable_roots: clean } : {}),
@@ -127,7 +142,9 @@ function threadParams(cwd, model, mode = 'project', access = 'ask', opts = {}) {
       },
       developerInstructions:
         persona +
-        'Alt ajan olarak çalışıyorsun. İzin verilen klasörlerdeki dosyaları doğrudan okuyup düzenleyebilirsin; kabuk/terminal komutu çalıştırma ve kapsam dışına çıkma.',
+        (canExec
+          ? 'Alt ajan olarak çalışıyorsun. İzin verilen klasörlerdeki dosyaları doğrudan okuyup düzenleyebilir ve doğrulama/test/derleme komutlarını çalıştırabilirsin; kapsam dışına çıkma.'
+          : 'Alt ajan olarak çalışıyorsun. İzin verilen klasörlerdeki dosyaları doğrudan okuyup düzenleyebilirsin; kabuk/terminal komutu çalıştırma ve kapsam dışına çıkma.'),
     };
   }
   if (access === 'full')

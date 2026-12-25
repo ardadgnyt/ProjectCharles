@@ -1,0 +1,386 @@
+# Release build of Charles (Windows x64). See docs/SIGNING.md.
+#
+# Runs only on manual dispatch (Actions → Release → Run workflow) until SignPath signing and CI fetching of
+# tools/antigravity and tools/cursor are configured. Keeping automatic tag triggers off prevents a CI build
+# from racing with or overwriting locally built release files when a version tag is published by hand.
+# It never changes package.json. Signing happens only when the secrets of one method exist; without them the
+# packages are built unsigned, exactly as on a developer machine. Checksums are always made after signing.
+#
+# What this CI build cannot do yet (see docs/SIGNING.md, "Limits of the CI build"):
+# - tools/antigravity and tools/cursor are not in git and no script downloads them, so a CI package lacks the
+#   Antigravity and Cursor helpers. The job warns; ship the locally built package when they are needed.
+# - CharlesSetup.exe keeps its payload footer in the last 56 bytes; an Authenticode signature is appended after it.
+#   Starting in v1.3.0, setup/CharlesSetup.cs carries the marker SIGNED-FOOTER-V1 so the setup skips the PE
+#   certificate table, and this workflow verifies that layout before zipping and hashing CharlesSetup.exe.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_draft_release:
+        description: 'Create a draft GitHub Release after the build finishes (keep false when publishing local builds)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, sign and package (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read # SignPath reads the uploaded artifact through the job's token
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      title: ${{ steps.meta.outputs.title }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      signed: ${{ steps.sign_cfg.outputs.mode }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Read the version
+        id: meta
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "package.json has an unexpected version: $version" }
+          $tag = if ($version -match '-') { "v$version" } else { "v$version-stable" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) {
+            throw "The tag $($env:GITHUB_REF_NAME) does not match package.json ($version, expected tag $tag)."
+          }
+          $title = if ($version -match '^(\d+\.\d+\.\d+)-rc') { "Charles v$($Matches[1]) Release Candidate" } elseif ($version -match '-') { "Charles v$version" } else { "Charles v$version Stable" }
+          $prerelease = if ($version -match '-') { 'true' } else { 'false' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "title=$title" >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
+          "dir=release/v$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $version, tag $tag"
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Fetch the pinned runtimes (esbuild/Electron, voice, Quick Share Python)
+        run: |
+          npm run setup
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run setup:voice
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B scripts/setup-quickshare.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Warn about parts CI cannot fetch
+        run: |
+          foreach ($dir in 'tools/antigravity', 'tools/cursor') {
+            if (-not (Test-Path $dir)) { Write-Host "::warning::$dir is not in git and no script downloads it; this package will not contain it." }
+          }
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify signed-binary metadata (SignPath requirement)
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $expectedVersion = (($env:RELEASE_VERSION -split '-')[0]) + '.0'
+          foreach ($bin in 'Charles.exe', 'app/system/charles-helper.exe') {
+            $vi = (Get-Item $bin).VersionInfo
+            if ($vi.ProductName -ne 'Charles') { throw "$bin ProductName is '$($vi.ProductName)', expected 'Charles'." }
+            if ($vi.ProductVersion -ne $expectedVersion) { throw "$bin ProductVersion is '$($vi.ProductVersion)', expected '$expectedVersion'." }
+          }
+
+      - name: Run the tests (when the checkout has them)
+        run: |
+          if (Test-Path 'test/*.test.cjs') { npm test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          else { Write-Host '::notice::test/ is not tracked in git; the tests are run locally before tagging.' }
+
+      # ── which signing method (secrets go into env first, never into if:) ─────────────────────────────────
+      - name: Detect signing
+        id: sign_cfg
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $mode = 'none'
+          if ($env:PFX_BASE64 -and $env:PFX_PASSWORD) { $mode = 'pfx' }
+          elseif ($env:SIGNPATH_TOKEN -and $env:SIGNPATH_ORG -and $env:SIGNPATH_PROJECT -and $env:SIGNPATH_POLICY) { $mode = 'signpath' }
+          $setup = if ($mode -ne 'none' -and (Select-String -Path 'setup/CharlesSetup.cs' -Pattern 'SIGNED-FOOTER-V1' -SimpleMatch -Quiet)) { 'true' } else { 'false' }
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+          "setup=$setup" >> $env:GITHUB_OUTPUT
+          if ($mode -eq 'none') { Write-Host '::notice::No signing secrets: the packages are built unsigned.' }
+          else { Write-Host "Signing with: $mode" }
+          if ($mode -ne 'none' -and $setup -ne 'true') { Write-Host '::warning::CharlesSetup.exe stays unsigned: setup/CharlesSetup.cs cannot read a signed payload yet (no SIGNED-FOOTER-V1).' }
+
+      - name: Prepare signtool and the certificate
+        id: pfx
+        if: steps.sign_cfg.outputs.mode == 'pfx'
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGN_CERT_BASE64 }}
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object { [version]($_.Directory.Parent.Name) } -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw 'signtool.exe was not found in the Windows SDK.' }
+          $pfx = Join-Path $env:RUNNER_TEMP 'charles-sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64.Trim()))
+          "signtool=$signtool" >> $env:GITHUB_OUTPUT
+          "file=$pfx" >> $env:GITHUB_OUTPUT
+
+      # ── 1. the programs inside the packages ─────────────────────────────────────────────────────────────
+      - name: Sign Charles.exe and charles-helper.exe (certificate)
+        if: steps.sign_cfg.outputs.mode == 'pfx'
+        env:
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+          SIGNTOOL: ${{ steps.pfx.outputs.signtool }}
+          PFX_FILE: ${{ steps.pfx.outputs.file }}
+        run: |
+          foreach ($bin in 'Charles.exe', 'app/system/charles-helper.exe') {
+            if (-not (Test-Path $bin)) { throw "Missing before signing: $bin" }
+            $ok = $false
+            foreach ($ts in 'http://timestamp.digicert.com', 'http://timestamp.sectigo.com') {
+              & $env:SIGNTOOL sign /fd SHA256 /td SHA256 /tr $ts /d 'Charles' /du 'https://github.com/ardadgnyt/ProjectCharles' /f $env:PFX_FILE /p $env:PFX_PASSWORD $bin
+              if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            }
+            if (-not $ok) { throw "Signing failed: $bin" }
+            & $env:SIGNTOOL verify /pa $bin
+            if ($LASTEXITCODE -ne 0) { throw "Signature check failed: $bin" }
+          }
+
+      - name: Collect Charles.exe and charles-helper.exe for SignPath
+        if: steps.sign_cfg.outputs.mode == 'signpath'
+        run: |
+          $in = Join-Path $env:RUNNER_TEMP 'signpath-programs'
+          New-Item -ItemType Directory -Force (Join-Path $in 'app/system') | Out-Null
+          Copy-Item 'Charles.exe' (Join-Path $in 'Charles.exe')
+          Copy-Item 'app/system/charles-helper.exe' (Join-Path $in 'app/system/charles-helper.exe')
+
+      - name: Upload the unsigned programs
+        id: programs_unsigned
+        if: steps.sign_cfg.outputs.mode == 'signpath'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-programs
+          path: ${{ runner.temp }}/signpath-programs/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign the programs (SignPath)
+        if: steps.sign_cfg.outputs.mode == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_PROGRAMS_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.programs_unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/signpath-programs-signed
+
+      - name: Put the signed programs back
+        if: steps.sign_cfg.outputs.mode == 'signpath'
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'signpath-programs-signed'
+          foreach ($bin in 'Charles.exe', 'app/system/charles-helper.exe') {
+            $signed = Join-Path $out $bin
+            if (-not (Test-Path $signed)) { throw "SignPath returned no $bin" }
+            if ((Get-AuthenticodeSignature $signed).Status -ne 'Valid') { throw "SignPath signature is not valid: $bin" }
+            Copy-Item $signed $bin -Force
+          }
+
+      # ── 2. the update package (contains the signed Charles.exe; its checksum is made after signing) ─────
+      - name: Pack the update package
+        run: |
+          npm run release:pack -- ${{ steps.meta.outputs.dir }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # ── 3. the setup ────────────────────────────────────────────────────────────────────────────────────
+      - name: Pack the setup (CharlesSetup.exe unsigned)
+        if: steps.sign_cfg.outputs.setup != 'true'
+        run: |
+          python -B scripts/setup-zip.py ${{ steps.meta.outputs.dir }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build CharlesSetup.exe for signing
+        if: steps.sign_cfg.outputs.setup == 'true'
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'setup-sign'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          python -B scripts/setup-pack.py $work
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Sign CharlesSetup.exe (certificate)
+        if: steps.sign_cfg.outputs.setup == 'true' && steps.sign_cfg.outputs.mode == 'pfx'
+        env:
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_CERT_PASSWORD }}
+          SIGNTOOL: ${{ steps.pfx.outputs.signtool }}
+          PFX_FILE: ${{ steps.pfx.outputs.file }}
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'setup-sign/CharlesSetup.exe'
+          $ok = $false
+          foreach ($ts in 'http://timestamp.digicert.com', 'http://timestamp.sectigo.com') {
+            & $env:SIGNTOOL sign /fd SHA256 /td SHA256 /tr $ts /d 'Charles Setup' /du 'https://github.com/ardadgnyt/ProjectCharles' /f $env:PFX_FILE /p $env:PFX_PASSWORD $exe
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+          }
+          if (-not $ok) { throw 'Signing CharlesSetup.exe failed.' }
+          & $env:SIGNTOOL verify /pa $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Signature check of CharlesSetup.exe failed.' }
+
+      - name: Upload the unsigned setup
+        id: setup_unsigned
+        if: steps.sign_cfg.outputs.setup == 'true' && steps.sign_cfg.outputs.mode == 'signpath'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup
+          path: ${{ runner.temp }}/setup-sign/CharlesSetup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign CharlesSetup.exe (SignPath)
+        if: steps.sign_cfg.outputs.setup == 'true' && steps.sign_cfg.outputs.mode == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_SETUP_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.setup_unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/setup-signed
+
+      - name: Take the SignPath-signed setup
+        if: steps.sign_cfg.outputs.setup == 'true' && steps.sign_cfg.outputs.mode == 'signpath'
+        run: |
+          $signed = Join-Path $env:RUNNER_TEMP 'setup-signed/CharlesSetup.exe'
+          if (-not (Test-Path $signed)) { throw 'SignPath returned no CharlesSetup.exe' }
+          if ((Get-AuthenticodeSignature $signed).Status -ne 'Valid') { throw 'SignPath signature of CharlesSetup.exe is not valid.' }
+          Copy-Item $signed (Join-Path $env:RUNNER_TEMP 'setup-sign/CharlesSetup.exe') -Force
+
+      - name: Check the signed setup's payload, then checksum and zip it
+        if: steps.sign_cfg.outputs.setup == 'true'
+        env:
+          RELEASE_DIR: ${{ steps.meta.outputs.dir }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          @'
+          import hashlib, os, pathlib, struct, zipfile
+          exe = pathlib.Path(os.environ['RUNNER_TEMP']) / 'setup-sign' / 'CharlesSetup.exe'
+          data = exe.read_bytes()
+          # the PE certificate table (data directory 4) is appended after the footer; the footer ends where it starts,
+          # less up to 7 bytes of alignment padding
+          pe = struct.unpack_from('<I', data, 0x3C)[0]
+          magic = struct.unpack_from('<H', data, pe + 24)[0]
+          directories = pe + 24 + (96 if magic == 0x10B else 112)
+          cert_offset, cert_size = struct.unpack_from('<II', data, directories + 4 * 8)
+          if not cert_offset or cert_offset + cert_size != len(data):
+              raise SystemExit('CharlesSetup.exe has no certificate table at its end')
+          end = cert_offset
+          while end > 0 and data[end - 8:end] != b'CHARLES1' and cert_offset - end < 8:
+              end -= 1
+          digest, start, size, tag = struct.unpack_from('<32sqq8s', data, end - 56)
+          if tag != b'CHARLES1' or start + size + 56 != end:
+              raise SystemExit('The payload footer of the signed CharlesSetup.exe is not where the setup looks for it')
+          if hashlib.sha256(data[start:start + size]).digest() != digest:
+              raise SystemExit('The embedded payload checksum does not match')
+          out = pathlib.Path(os.environ['RELEASE_DIR']).resolve()
+          out.mkdir(parents=True, exist_ok=True)
+          version = os.environ['RELEASE_VERSION']
+          exe_sha = hashlib.sha256(data).hexdigest()
+          target = out / f'charles-setup-{version}.zip'
+          temp = out / (target.name + '.tmp')
+          with zipfile.ZipFile(temp, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as z:
+              z.writestr(zipfile.ZipInfo('CharlesSetup.exe'), data)
+              z.writestr(zipfile.ZipInfo('CharlesSetup.exe.sha256'), f'{exe_sha}  CharlesSetup.exe\n')
+          temp.replace(target)
+          zip_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+          pathlib.Path(str(target) + '.sha256').write_text(f'{zip_sha}  {target.name}\n', encoding='utf-8')
+          print(target.name, zip_sha)
+          '@ | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'zip-signed-setup.py')
+          python -B -I (Join-Path $env:RUNNER_TEMP 'zip-signed-setup.py')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Remove the certificate file
+        if: always()
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'charles-sign.pfx'
+          if (Test-Path $pfx) { Remove-Item $pfx -Force }
+
+      # ── 4. package manager manifests (from the final setup ZIP and its .sha256) ─────────────────────────
+      - name: Write the Winget and Scoop manifests
+        run: |
+          node scripts/update-manifests.cjs --version ${{ steps.meta.outputs.version }} --setup ${{ steps.meta.outputs.dir }}/charles-setup-${{ steps.meta.outputs.version }}.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/update-manifests.cjs --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: charles-${{ steps.meta.outputs.version }}-release
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ steps.meta.outputs.dir }}/charles-setup-${{ steps.meta.outputs.version }}.zip
+            ${{ steps.meta.outputs.dir }}/charles-setup-${{ steps.meta.outputs.version }}.zip.sha256
+            ${{ steps.meta.outputs.dir }}/charles-update-${{ steps.meta.outputs.version }}.zip
+            ${{ steps.meta.outputs.dir }}/charles-update-${{ steps.meta.outputs.version }}.zip.sha256
+            packaging/winget/*.yaml
+            packaging/scoop/charles.json
+
+  publish:
+    name: Draft the GitHub release
+    needs: build
+    if: inputs.create_draft_release == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@v4
+        with:
+          name: charles-${{ needs.build.outputs.version }}-release
+          path: out
+
+      - name: Create a draft release (published by hand after a check)
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          tag_name: ${{ needs.build.outputs.tag }}
+          name: ${{ needs.build.outputs.title }}
+          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            out/release/v${{ needs.build.outputs.version }}/charles-setup-${{ needs.build.outputs.version }}.zip
+            out/release/v${{ needs.build.outputs.version }}/charles-setup-${{ needs.build.outputs.version }}.zip.sha256
+            out/release/v${{ needs.build.outputs.version }}/charles-update-${{ needs.build.outputs.version }}.zip
+            out/release/v${{ needs.build.outputs.version }}/charles-update-${{ needs.build.outputs.version }}.zip.sha256

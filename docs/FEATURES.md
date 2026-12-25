@@ -1,4 +1,4 @@
-# Charles feature guide · v1.2.6 Stable
+# Charles feature guide · v1.3.0 Stable
 
 [Features](../README.md#features) · [Full user guide](USER-GUIDE.md) · [Service setup](PLUGINS-SETUP.md)
 

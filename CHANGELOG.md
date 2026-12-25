@@ -6,6 +6,21 @@ This changelog lists new features, changes and fixes since the first desktop rel
 
 Early builds used v1, v2 and v3. After v3.2.2, Charles switched to **v0.4 Beta** to reflect its beta status. The beta series continued through v0.x and ended with the stable v1.0 release.
 
+## v1.3.0 Stable — December 25, 2026
+
+- **Subagents tab and teams.** A new **Subagents** tab lets you put together teams of models. Choose the **Charles** provider in the model picker to give a request to a team instead of a single model.
+- **Provider-native subagents in the panel.** When a provider starts its own subagents, they now appear in the panel next to the ones Charles started.
+- **Subagent steps in the main view.** The steps of each subagent appear in the same operation timeline as the main answer.
+- **Shadow Checkpoints.** Charles can now restore earlier file states in working folders that are not Git repositories.
+- **Encrypted backup and Drive sync.** Back up your Charles data into an encrypted copy and sync it through Google Drive.
+- **Optional components.** A new settings card lists the optional downloads (AI extensions, their uv runtime, local models, voice engines, yt-dlp and FFmpeg, the updated Codex and Claude Code, and the WhatsApp gateway), shows how much space each one takes on your disk, and lets you download or remove those that can be managed there. Removal asks for confirmation, refuses a component while it is in use, and never follows links or junctions out of the Charles data folder. An interrupted removal is cleaned up at the next start.
+- **Subagent command execution under Full Access.** Write-capable subagents running under **Full Access** (including Git worktree copies) can now run shell/code/test commands across all providers without escalating parent permissions; read-only tasks (`write: false`), second-opinion reviews, `Ask`/`Auto` sessions, and untrusted turns remain command-free.
+- **AI extensions on their own.** Enabled AI extensions are now proactively used on their own without needing to be named in the prompt.
+- **Low-quota warnings per chat.** The low-quota warning is now shown once in each chat, with a second warning when the remaining quota reaches 3 %.
+- **Signing readiness.** The release workflow can sign `Charles.exe`, `charles-helper.exe`, and `CharlesSetup.exe` (via `SIGNED-FOOTER-V1` certificate-aware footer reading) with a PFX certificate or through SignPath once secrets are configured, generating SHA-256 checksums from the signed binaries. Local/CI builds without signing secrets skip signing safely. See [docs/SIGNING.md](docs/SIGNING.md).
+- **Winget and Scoop manifests.** The repository now contains Winget and Scoop manifests and a script that stamps the version and the SHA-256 of the setup ZIP into them. They are not published yet. See [docs/PACKAGE-MANAGERS.md](docs/PACKAGE-MANAGERS.md).
+- **README.** The flat 8 GB disk-space estimate is replaced by the sizes of the optional parts.
+
 ## v1.2.6 Stable — December 25, 2026
 
 - **External MCP servers (`Settings → MCP Servers`).** Add and manage your own local (`stdio`) and remote (`Streamable HTTP`) MCP servers using pure Node.js with zero extra runtime dependencies. Local stdio servers run directly without shell concatenation, preview the exact executable and working directory before launch, isolate environment variables, and encrypt secrets with Windows `safeStorage` (refusing plaintext fallback when unavailable). Remote HTTP servers require HTTPS (with an explicit opt-in for loopback development), reject cross-origin auth redirects, enforce response size limits, and never replay write/delete calls after a mid-flight drop.

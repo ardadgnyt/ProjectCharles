@@ -59,7 +59,7 @@ function cleanFolders(folders) {
  * A turn that carries outside content (a mail, a page) gets none of it: main.cjs sends it in chat mode
  * with "Onay iste" and no folders.
  */
-function fileAccess({ mode, access, projectDir = null, folders = [], allowCommands = true, chatWrite = false, readEverywhere = false }) {
+function fileAccess({ mode, access, projectDir = null, folders = [], allowCommands = true, chatWrite = false, readEverywhere = false, projectCommands = false }) {
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
   if (level === 'full') return { everywhere: true, dirs: [], write: true, commands: allowCommands !== false };
   const project = mode === 'project' && projectDir ? [projectDir] : [];
@@ -72,11 +72,12 @@ function fileAccess({ mode, access, projectDir = null, folders = [], allowComman
       commands: false,
     };
   }
+  const write = level === 'auto' && (project.length > 0 || (chatWrite === true && dirs.length > 0));
   return {
     everywhere: false,
     dirs,
-    write: level === 'auto' && (project.length > 0 || (chatWrite === true && dirs.length > 0)),
-    commands: false,
+    write,
+    commands: Boolean(write && project.length > 0 && projectCommands === true && allowCommands !== false),
   };
 }
 
@@ -112,7 +113,9 @@ function accessPrompt(reach, { project = null, access = 'ask', canOpen = true } 
       (list ? 'Kullanıcının bu sohbette yazdığı şu klasörler de sana açık: ' + list + '. ' : '') +
       (access === 'ask'
         ? 'Erişim ayarı “Onay iste”: dosyaları okuyup inceleyebilir ve plan önerebilirsin, değişiklik yapma. '
-        : 'Proje dosyalarını okuyup düzenleyebilirsin; komut çalıştırma iznin yok, gerekirse kullanıcıya hangi komutu çalıştırması gerektiğini söyle. ') +
+        : reach?.commands
+          ? 'Proje dosyalarını okuyup düzenleyebilir ve proje içinde doğrulama/test/derleme komutları çalıştırabilirsin. '
+          : 'Proje dosyalarını okuyup düzenleyebilirsin; komut çalıştırma iznin yok, gerekirse kullanıcıya hangi komutu çalıştırması gerektiğini söyle. ') +
       close
     );
   if (list)
@@ -191,6 +194,7 @@ function geminiSettings(access, tools, { imageDir = null, projectDir = null, web
   if (tools && projectDir) {
     allow.push(agyRule('read_file', projectDir), 'read_url(*)');
     if (write || access === 'auto' || access === 'full') allow.push(agyRule('write_file', projectDir));
+    if (commands && (write || access === 'auto' || access === 'full')) allow.push('command(*)');
   }
   // v1.0.7: the folders named in the chat, as many as there are (read; in a project or write-enabled subagent also written)
   for (const f of cleanFolders(folders)) {
@@ -229,7 +233,7 @@ const CLAUDE_SUBAGENT_MCP_TOOLS = [
   'mcp__charles_subagents__wait_subagents',
 ];
 
-function launchPlan({ provider, model, mode, access, projectDir, workspace, subagent = false, fullRead = false, voice = false, images = false, streamInput = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false, includeSubagentMcp = true, claudeExtraMcpTools = [], internet = false, claudeMcpToolsByServer, mcpServers, mcpServerNames, mcpTools = [], mcpToolsByServer, cursorMcpToolsByServer }) {
+function launchPlan({ provider, model, mode, access, projectDir, workspace, subagent = false, allowCommands = undefined, fullRead = false, voice = false, images = false, streamInput = false, imageDir = null, effort = '', task = '', folders = [], ownDir = null, claudeMcpFile = null, subagentMcp = false, includeSubagentMcp = true, claudeExtraMcpTools = [], internet = false, claudeMcpToolsByServer, mcpServers, mcpServerNames, mcpTools = [], mcpToolsByServer, cursorMcpToolsByServer }) {
   mcpToolsByServer ??= cursorMcpToolsByServer;
   mcpServers = internalNames(mcpServers ?? mcpServerNames ?? (mcpToolsByServer && Object.keys(mcpToolsByServer)), subagentMcp);
   subagentMcp = mcpServers.length > 0;
@@ -238,15 +242,17 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
   const level = ['ask', 'auto', 'full'].includes(access) ? access : 'ask';
   const cwd = tools ? projectDir : workspace;
   // v1.0.7: the files this message may reach (fileAccess); a chat with files gets the project's time
-  // v1.2.3: subagents never gain shell commands, while inheriting file write (or fullRead) access across all providers.
+  // v1.3.0: write-capable subagents under Full Access inherit command execution via explicit allowCommands.
+  const commandsFlag = allowCommands !== undefined ? allowCommands === true : !subagent;
   const reach = fileAccess({
     mode,
     access: level,
     projectDir: tools ? projectDir : null,
     folders,
-    allowCommands: !subagent,
+    allowCommands: commandsFlag,
     chatWrite: false,
     readEverywhere: subagent && fullRead === true && level === 'ask',
+    projectCommands: subagent && commandsFlag && level === 'auto' && tools,
   });
   const named = reach.dirs.filter((d) => !samePath(d, cwd));
   const working = tools || reach.everywhere || reach.dirs.length > 0;
@@ -273,7 +279,13 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
     } else if (reach.dirs.length) {
       // v1.0.7: only these folders (--restricted keeps the file tools in them and loads no project
       // settings); in a chat files only, read (or edit for write-enabled subagents); in a project read/edit
-      const builtinList = reach.write ? EDIT_TOOLS : tools ? READ_TOOLS : [...FILE_READ_TOOLS, ...(web ? ['WebSearch', 'WebFetch'] : [])];
+      const builtinList = reach.write
+        ? reach.commands
+          ? [...EDIT_TOOLS, ...SHELL_TOOLS]
+          : EDIT_TOOLS
+        : tools
+          ? READ_TOOLS
+          : [...FILE_READ_TOOLS, ...(web ? ['WebSearch', 'WebFetch'] : [])];
       cli.push('--tools', builtinList.join(','), '--allowedTools', [...builtinList, ...mcpAllow].join(','), '--permission-mode', reach.write ? 'acceptEdits' : 'dontAsk', '--restricted');
       for (const d of named) cli.push('--add-dir', d);
     } else if (web) {
@@ -333,7 +345,10 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
     };
   }
   // cursor
-  const ownFolder = tools ? null : imageDir || ownDir || null;
+  // v1.3.0: a read-only Full Access subagent (`write: false` / `second_opinion`) in project mode still
+  // needs its own isolated `.cursor` config + hook (`--deny-write`) so Cursor cannot write into the project.
+  const cursorReadOnlyEverywhere = reach.everywhere && !reach.write;
+  const ownFolder = tools && !cursorReadOnlyEverywhere ? null : imageDir || ownDir || null;
   const own = !!ownFolder && (reach.everywhere || reach.dirs.length > 0 || !!imageDir || subagentMcp || web);
   const where = own ? ownFolder : cwd;
   const cli = ['-p', '--output-format', 'json', '--trust', '--workspace', where];
@@ -342,13 +357,17 @@ function launchPlan({ provider, model, mode, access, projectDir, workspace, suba
   if (own && subagentMcp) cli.push('--approve-mcps');
   // v1.0.7: the folders named in the chat are workspace roots too (Cursor takes --add-dir again for each);
   // v1.0.8: also with "Tam erişim", so Cursor's own file tools write there too
-  const roots = reach.everywhere ? cleanFolders(folders).filter((d) => !samePath(d, where)) : named.filter((d) => !samePath(d, where));
+  const roots = reach.everywhere
+    ? cleanFolders([...(tools && projectDir ? [projectDir] : []), ...folders]).filter((d) => !samePath(d, where))
+    : named.filter((d) => !samePath(d, where));
   for (const d of roots) cli.push('--add-dir', d);
   // v1.0.7: "Tam erişim": agent mode, commands allowed (--force), no sandbox, like Codex
-  // v1.2.3: full-access subagents disable sandbox so they can read/create/edit any file, while
-  // cursorOpenConfig + cursor-hook.cjs strictly deny Shell (and Write for read-only fullRead).
+  // v1.2.3 / v1.3.0: full-access subagents disable sandbox for reads/edits; read-only fullRead keeps --mode plan
+  // plus cursorOpenConfig + cursor-hook.cjs denying Shell and Write even in project mode.
   if (reach.everywhere && reach.commands) cli.push('--force', '--sandbox', 'disabled');
-  else if (reach.everywhere) cli.push('--sandbox', 'disabled');
+  else if (reach.everywhere && reach.write) cli.push('--sandbox', 'disabled');
+  else if (reach.everywhere) cli.push('--mode', 'plan', '--sandbox', 'disabled');
+  else if (reach.write && reach.commands) cli.push('--force', '--sandbox', 'enabled');
   else if (reach.write) cli.push('--sandbox', 'enabled');
   else if (!tools) cli.push('--mode', 'ask');
   else if (level === 'ask') cli.push('--mode', 'plan');
@@ -536,6 +555,23 @@ function claudeItems(event) {
         item = { type: 'webSearch', query: String(input.query || input.url || '') };
       else if (name === 'Read' && IMAGE_FILE_RE.test(String(input.file_path || '')))
         item = { type: 'imageView', path: String(input.file_path) };
+      else if (/^(Agent|Task)$/i.test(name)) {
+        const subType = String(input.subagent_type || input.type || '').trim();
+        const desc = String(input.description || input.title || subType || 'Alt Ajan').trim();
+        const promptText = String(input.prompt || desc).slice(0, 4000);
+        item = {
+          type: 'mcpToolCall',
+          tool: 'subagents',
+          command: `Alt ajan: ${desc.slice(0, 120)}`,
+          nativeSubagent: {
+            provider: 'claude',
+            role: (subType || 'Claude Alt Ajanı').slice(0, 60),
+            title: desc.slice(0, 160),
+            prompt: promptText,
+            model: String(input.model || '').trim(),
+          },
+        };
+      }
       else if (/^mcp__charles_(?:subagents|code|memory|web|external)__/.test(name)) {
         const bare = name.replace(/^mcp__charles_(?:subagents|code|memory|web|external)__/, '');
         const isSub = bare === 'run_subagents' || bare === 'list_subagent_providers' || bare === 'wait_subagents';
@@ -677,6 +713,7 @@ function mergeAgyItem(prev, next) {
   if (prev.aggregatedOutput && !next.aggregatedOutput) merged.aggregatedOutput = prev.aggregatedOutput;
   if (prev.result && !next.result) merged.result = prev.result;
   if (prev.error && !next.error) merged.error = prev.error;
+  if (prev.nativeSubagent && !next.nativeSubagent) merged.nativeSubagent = prev.nativeSubagent;
   return merged;
 }
 
@@ -732,10 +769,33 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
     /^(invoke_subagent|run_subagents|list_subagent_providers|wait_subagents)$/i.test(toolName) ||
     /^mcp__charles_subagents__(run_subagents|list_subagent_providers|wait_subagents)$/i.test(toolName)
   ) {
-    const firstSub = Array.isArray(u.subagent_info?.subagents) ? u.subagent_info.subagents[0] : null;
+    const subList = Array.isArray(u.subagent_info?.subagents) ? u.subagent_info.subagents : [];
+    const firstSub = subList[0] || null;
     const role = firstSub?.role || params.Role || params.role || firstSub?.type_name || params.TypeName || params.Type || '';
     const isList = /list_subagent_providers/i.test(toolName);
     const isWait = /wait_subagents/i.test(toolName);
+    const isCharlesMcp = /^mcp__charles_subagents__/i.test(toolName) || /^(run_subagents|list_subagent_providers|wait_subagents)$/i.test(toolName);
+    const isImageGen = /image-generator/i.test(String(firstSub?.type_name || params.TypeName || params.Type || role || ''));
+    const nativeSubagent =
+      !isCharlesMcp && !isImageGen
+        ? {
+            provider: 'gemini',
+            role: String(role || 'Antigravity Alt Ajanı').slice(0, 60),
+            title: String(firstSub?.role || params.Role || params.Title || firstSub?.type_name || params.TypeName || 'Yerleşik alt ajan').slice(0, 160),
+            prompt: String(firstSub?.prompt || params.Prompt || params.prompt || '').slice(0, 4000),
+            model: String(firstSub?.model || params.Model || params.model || '').trim(),
+            entries: subList.length
+              ? subList.slice(0, 6).map((s, idx) => ({
+                  subId: String(s?.conversation_id || s?.id || idx),
+                  role: String(s?.role || s?.type_name || 'Antigravity Alt Ajanı').slice(0, 60),
+                  title: String(s?.role || s?.title || s?.type_name || 'Yerleşik alt ajan').slice(0, 160),
+                  prompt: String(s?.prompt || '').slice(0, 4000),
+                  model: String(s?.model || '').trim(),
+                  status: String(s?.status || s?.state || '').toUpperCase(),
+                }))
+              : null,
+          }
+        : null;
     item = {
       type: 'mcpToolCall',
       tool: 'subagents',
@@ -746,6 +806,7 @@ function agyItems(event, { turnId = 'agy', cwd = '' } = {}) {
           : role
             ? `Alt ajan: ${String(role).slice(0, 120)}`
             : 'Alt ajan çalıştırılıyor',
+      ...(nativeSubagent ? { nativeSubagent } : {}),
     };
   } else if (/^mcp__charles_(?:subagents|code|memory|web|external)__/i.test(toolName)) {
     const bare = toolName.replace(/^mcp__charles_(?:subagents|code|memory|web|external)__/i, '');

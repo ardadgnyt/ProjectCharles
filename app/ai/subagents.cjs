@@ -7,9 +7,10 @@
 // Security & resource invariants:
 //   - MAX_CONCURRENT = 24, MAX_DEPTH = 1 (no recursive spawning), MAX_RETRIES = 1, MAX_TASKS_PER_RUN = 6.
 //     v1.2.4: every task of a batch starts at once, on any connection; only an explicit dependsOn waits.
-//   - Inherits and never escalates parent workspace/access boundaries; shell/command execution is
-//     never granted to subagents; write-capable subagents that run together are told about each other;
-//     untrusted input and second-opinion reviews stay strictly read-only.
+//   - Inherits and never escalates parent workspace/access boundaries; under Full Access,
+//     write-capable subagents also inherit command execution (never for ask/auto, untrusted,
+//     write: false, or second_opinion); write-capable subagents that run together are told about
+//     each other; untrusted input and second-opinion reviews stay strictly read-only.
 //   - Strips credentials/tokens/personal secrets from subagent context and fences subagent outputs
 //     via app/core/untrusted.cjs so subagent output is never treated as user permission.
 //   - Persists snapshots to subagents.json via app/core/store.cjs; on startup, any non-terminal
@@ -78,6 +79,9 @@ function stripSensitiveContext(text) {
     .replace(/(?:api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*["']?[^\s"',;]{8,}["']?/gi, '[REDACTED_CREDENTIAL]');
 }
 
+/** A mirrored task's own id: the provider's step id is part of it, so its updates find it again. */
+const nativeTaskId = (id) => 'native-' + String(id).replace(/[^a-z0-9_.:-]/gi, '').slice(-80);
+
 function cloneTask(task) {
   return {
     id: task.id,
@@ -91,6 +95,7 @@ function cloneTask(task) {
     effort: task.effort || '',
     lastAction: task.lastAction,
     logs: Array.isArray(task.logs) ? task.logs.map((l) => ({ at: l.at, text: l.text, kind: l.kind })) : [],
+    stepItems: Array.isArray(task.stepItems) ? task.stepItems.slice(-60).map((s) => ({ ...s })) : [],
     stepImages: (task.stepImages || []).slice(-12),
     result: task.result ?? null,
     error: task.error ?? null,
@@ -98,6 +103,8 @@ function cloneTask(task) {
     startedAt: task.startedAt ?? null,
     finishedAt: task.finishedAt ?? null,
     canWrite: task.canWrite === true,
+    canRunCommands: task.canRunCommands === true,
+    ...(task.native === true ? { native: true } : {}),
     // v1.0.4: read back from subagents.json at start-up (made in an earlier run of Charles).
     // A chat created in this run can never own such a task (see src/chat/subagents-view.ts).
     restored: task.restored === true,
@@ -423,6 +430,62 @@ class SubagentManager extends EventEmitter {
     }
   }
 
+  recordStepItem(task, method, rawItem) {
+    if (!rawItem || typeof rawItem !== 'object') return;
+    const type = String(rawItem.type || '');
+    if (!type || type === 'userMessage' || type === 'reasoning') return;
+    if (type === 'agentMessage' && rawItem.phase !== 'commentary') return;
+    if (!Array.isArray(task.stepItems)) task.stepItems = [];
+    const id = String(rawItem.id || `st-${task.stepItems.length + 1}`);
+    const completed = method === 'item/completed';
+    const compact = {
+      id,
+      type,
+      status: rawItem.status || (completed ? 'completed' : 'inProgress'),
+      ...(rawItem.phase ? { phase: rawItem.phase } : {}),
+      ...(rawItem.tool ? { tool: String(rawItem.tool).slice(0, 80) } : {}),
+      ...(rawItem.command ? { command: stripSensitiveContext(String(rawItem.command)).slice(0, 1200) } : {}),
+      ...(rawItem.cwd ? { cwd: String(rawItem.cwd).slice(0, 300) } : {}),
+      ...(rawItem.query ? { query: stripSensitiveContext(String(rawItem.query)).slice(0, 300) } : {}),
+      ...(rawItem.path ? { path: String(rawItem.path).slice(0, 400) } : {}),
+      ...(Array.isArray(rawItem.changes)
+        ? { changes: rawItem.changes.slice(0, 20).map((c) => ({ path: String(c?.path || '').slice(0, 400) })) }
+        : {}),
+      ...(rawItem.phase === 'commentary' && rawItem.text
+        ? { text: stripSensitiveContext(String(rawItem.text)).slice(0, 2000) }
+        : {}),
+      ...(Array.isArray(rawItem.stepImages) && rawItem.stepImages.length
+        ? { stepImages: rawItem.stepImages.slice(0, 8) }
+        : {}),
+      ...(typeof rawItem.exitCode === 'number' ? { exitCode: rawItem.exitCode } : {}),
+      ...(rawItem.aggregatedOutput
+        ? { aggregatedOutput: stripSensitiveContext(String(rawItem.aggregatedOutput)).slice(0, 4000) }
+        : {}),
+      ...(rawItem.result && typeof rawItem.result === 'string'
+        ? { result: stripSensitiveContext(rawItem.result).slice(0, 2000) }
+        : {}),
+      ...(rawItem.error?.message
+        ? { error: { message: stripSensitiveContext(String(rawItem.error.message)).slice(0, 400) } }
+        : {}),
+      completed,
+    };
+    const idx = task.stepItems.findIndex((s) => s.id === id);
+    if (idx >= 0) {
+      const prev = task.stepItems[idx];
+      task.stepItems[idx] = {
+        ...prev,
+        ...compact,
+        command: compact.command || prev.command,
+        changes: compact.changes?.length ? compact.changes : prev.changes,
+        stepImages: compact.stepImages?.length ? compact.stepImages : prev.stepImages,
+        completed: completed || prev.completed === true,
+      };
+    } else {
+      task.stepItems.push(compact);
+      if (task.stepItems.length > 60) task.stepItems.splice(0, task.stepItems.length - 60);
+    }
+  }
+
   /**
    * v1.2.4: a subagent ended. Its batch keeps the outcome (a row cleared from the panel does not lose it), and
    * a failure or a stop reaches the waiting main AI at once instead of when the whole batch is over.
@@ -542,7 +605,7 @@ class SubagentManager extends EventEmitter {
     return this.list(parentId);
   }
 
-  buildSubagentPrompt(task, spec, { mode, access, folders = [], upstreamSummary = '', siblings = [] }) {
+  buildSubagentPrompt(task, spec, { mode, access, folders = [], allowCommands = false, upstreamSummary = '', siblings = [] }) {
     const cleanPrompt = stripSensitiveContext(spec.prompt || task.title);
     const contextText = spec.context ? `\nBağlam:\n${fence('baglam_verisi', stripSensitiveContext(spec.context), { max: 30000 })}\n` : '';
     const upstreamText = upstreamSummary
@@ -550,16 +613,17 @@ class SubagentManager extends EventEmitter {
       : '';
     const folderList = Array.isArray(folders) && folders.length ? folders.join('; ') : '';
     const canWrite = access === 'full' || (access === 'auto' && mode === 'project');
+    const canExec = canWrite && allowCommands === true && !task.readOnly;
     const workMode =
       task.fullRead
         ? 'Tam erişimli oturumda salt okunur dosya incelemesi (yazma ve komut çalıştırma yok)'
         : access === 'full'
-        ? `Tam erişim (doğrudan dosya okuma ve düzenleme; komut çalıştırma yok${folderList ? '; odak klasörler: ' + folderList : ''})`
-        : mode === 'project'
-          ? `Proje (${canWrite ? 'dosya okuma ve düzenleme; komut yok' : 'yalnızca okuma/planlama'}${folderList ? '; ek klasörler: ' + folderList : ''})`
-          : folderList
-            ? `Sohbet (${canWrite ? 'dosya okuma ve düzenleme; komut yok' : 'salt okunur klasör erişimi'}: ${folderList})`
-            : 'Sohbet (araçsız)';
+          ? `Tam erişim (doğrudan dosya okuma${canExec ? ', düzenleme ve komut/kod çalıştırma' : ' ve düzenleme; komut çalıştırma yok'}${folderList ? '; odak klasörler: ' + folderList : ''})`
+          : mode === 'project'
+            ? `Proje (${canExec ? 'dosya okuma, düzenleme ve komut/kod çalıştırma' : canWrite ? 'dosya okuma ve düzenleme; komut yok' : 'yalnızca okuma/planlama'}${folderList ? '; ek klasörler: ' + folderList : ''})`
+            : folderList
+              ? `Sohbet (${canWrite ? 'dosya okuma ve düzenleme; komut yok' : 'salt okunur klasör erişimi'}: ${folderList})`
+              : 'Sohbet (araçsız)';
     const boundary =
       `Sen Charles içinde çalışan odaklanmış bir alt ajansın.\n` +
       `Rolün: ${task.role}\n` +
@@ -567,14 +631,18 @@ class SubagentManager extends EventEmitter {
       `Çalışma modu: ${workMode}\n` +
       `Kurallar:\n` +
       `- Yalnızca sana verilen bu alt görevi tamamla ve bulgularını Türkçe, net ve öz olarak raporla.\n` +
-      (canWrite
-        ? `- İzin verilen dosyaları doğrudan okuyup düzenleyebilirsin; yaptığın değişiklikleri özetle.\n`
-        : `- Yalnızca okuma/inceleme yap; dosya değiştirme.\n`) +
+      (canExec
+        ? `- İzin verilen dosyaları doğrudan okuyup düzenleyebilir, gereken kod/test/derleme komutlarını çalıştırabilirsin; yaptığın değişiklikleri ve çalıştırdığın kontrolleri özetle.\n`
+        : canWrite
+          ? `- İzin verilen dosyaları doğrudan okuyup düzenleyebilirsin; yaptığın değişiklikleri özetle.\n`
+          : `- Yalnızca okuma/inceleme yap; dosya değiştirme.\n`) +
       (canWrite && siblings.length
         ? `- Şu alt ajanlar da aynı anda dosya düzenliyor: ${siblings.map((s) => `[${s.role}] ${s.title}`).join('; ')}. Yalnızca kendi görevinin dosyalarını değiştir; ortak bir dosyada her düzenlemeden hemen önce ilgili bölümü yeniden oku, yalnızca kendi satırlarını değiştir ve dosyayı baştan yazma.\n`
         : '') +
       `- Gereksiz dosya okuma ve tekrar yapma: önce ara, sonra yalnızca ilgili satır aralığını oku. Raporunda uzun dosya dökümü verme; dosya:satır ve sonucu yaz.\n` +
-      `- Yeni alt ajan başlatma, yetki yükseltme talep etme, kabuk/terminal komutu çalıştırma.\n` +
+      (canExec
+        ? `- Yeni alt ajan başlatma, yetki yükseltme talep etme.\n`
+        : `- Yeni alt ajan başlatma, yetki yükseltme talep etme, kabuk/terminal komutu çalıştırma.\n`) +
       `-${SECURITY_RULE}\n`;
     return `${boundary}${contextText}${upstreamText}\nAlt Görev Talimatı:\n${cleanPrompt}`;
   }
@@ -757,7 +825,11 @@ class SubagentManager extends EventEmitter {
         /^second_opinion$/i.test(rec.key) || /^(?:İkinci Görüş Ajanı|Second Opinion Agent)$/iu.test(role);
       const taskAccess = forceReadOnly || (parentAccess === 'auto' && safeMode !== 'project') ? 'ask' : parentAccess;
       const canWrite = taskAccess !== 'ask';
+      // v1.3.0: under Full Access, write-capable subagents also inherit command execution so they can run
+      // tests, builds, and scripts without escalating above the parent's access level.
+      const canRunCommands = !untrusted && parentAccess === 'full' && !forceReadOnly;
       task.canWrite = canWrite;
+      task.canRunCommands = canRunCommands;
       task.readOnly = !canWrite;
       // A read-only review restricts operations, not which files the parent can
       // already read. Never derive this authority from task text or tool arguments.
@@ -770,6 +842,7 @@ class SubagentManager extends EventEmitter {
         mode: safeMode,
         access: taskAccess,
         canWrite,
+        allowCommands: canRunCommands,
         cwd: safeCwd,
         folders: taskFolders,
         attachments: selections.get(id), imageBus,
@@ -780,12 +853,7 @@ class SubagentManager extends EventEmitter {
       this.notify(task);
     }
 
-    while (this.tasks.size > MAX_STORED_TASKS) {
-      const oldest = [...this.tasks.values()].find((t) => TERMINAL_STATUSES.has(t.status));
-      if (!oldest) break;
-      this.tasks.delete(oldest.id);
-    }
-
+    this.trimTasks();
     this.pump();
 
     const allDone = Promise.all(batchWaiters).then((settled) => {
@@ -1017,7 +1085,7 @@ class SubagentManager extends EventEmitter {
   }
 
   async executeJob(job) {
-    const { task, spec, depIds = [], mode, access: parentAccess, cwd: project, folders: grants = [], attachments = [], timeoutMs } = job;
+    const { task, spec, depIds = [], mode, access: parentAccess, allowCommands = false, cwd: project, folders: grants = [], attachments = [], timeoutMs } = job;
     if (task.status !== 'queued') {
       job.resolve(task);
       return;
@@ -1080,10 +1148,11 @@ class SubagentManager extends EventEmitter {
           controller.signal.throwIfAborted();
         }
         const cwd = tree?.cwd || project, folders = tree ? [] : grants, access = tree ? 'auto' : parentAccess;
+        const canRunCommands = allowCommands === true && !task.readOnly;
         const siblings = [...this.active.keys(), ...this.queue.filter((j) => !j.depIds?.length).map((j) => j.task.id)]
           .map((id) => this.tasks.get(id))
           .filter((t) => t && t.id !== task.id && t.canWrite && t.parentId === task.parentId);
-        let prompt = this.buildSubagentPrompt(task, spec, { mode, access, folders, upstreamSummary, siblings });
+        let prompt = this.buildSubagentPrompt(task, spec, { mode, access, folders, allowCommands: canRunCommands, upstreamSummary, siblings });
         if (tree) {
           const folder = path.resolve(project).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('\\\\','[\\\\/]');
           prompt = prompt.replace(new RegExp(folder, process.platform === 'win32' ? 'gi' : 'g'), () => cwd);
@@ -1113,6 +1182,7 @@ class SubagentManager extends EventEmitter {
             cwd,
             mode,
             access,
+            allowCommands: canRunCommands,
             folders,
             attachments,
             signal: controller.signal,
@@ -1125,6 +1195,7 @@ class SubagentManager extends EventEmitter {
             cwd,
             mode,
             access,
+            allowCommands: canRunCommands,
             folders,
             attachments,
             signal: controller.signal,
@@ -1213,7 +1284,7 @@ class SubagentManager extends EventEmitter {
     this.pump();
   }
 
-  async executeWithProvider({ imageTools, task, prompt, cwd, mode, access, folders = [], attachments = [], signal, setAgent, onAction, onActivity, onFiles }) {
+  async executeWithProvider({ imageTools, task, prompt, cwd, mode, access, allowCommands = false, folders = [], attachments = [], signal, setAgent, onAction, onActivity, onFiles }) {
     const agent = this.makeAgent(this.root);
     const providers = this.resolveProviders();
     setAgent(agent);
@@ -1247,13 +1318,20 @@ class SubagentManager extends EventEmitter {
           return fail(Error(typeof e.data === 'string' && e.data ? e.data : 'AI bağlantısı kurulamadı.'));
         }
         if (e.type === 'request') {
-          // Allow direct file edits inside authorized folders for write-capable subagents;
-          // always decline shell commands and privilege escalations.
+          // Allow direct file edits inside authorized folders for write-capable subagents,
+          // and command execution only when inherited from Full Access; decline escalations.
           let decision = 'decline';
           const canEditFiles =
             (access === 'full' && !task.readOnly) ||
             (access === 'auto' && !task.readOnly && mode === 'project');
-          if (canEditFiles && e.data?.method === 'item/fileChange/requestApproval') {
+          // Only accept escalated command approvals when running directly under Full Access;
+          // in a Git worktree (access='auto', workspace-write sandbox) sandboxed commands run
+          // inside the worktree without approval, while sandbox-escaping escalations stay declined.
+          const canExecCommands = allowCommands === true && access === 'full' && !task.readOnly;
+          if (canExecCommands && e.data?.method === 'item/commandExecution/requestApproval') {
+            const avail = e.data.params?.availableDecisions;
+            if (!Array.isArray(avail) || avail.includes('accept')) decision = 'accept';
+          } else if (canEditFiles && e.data?.method === 'item/fileChange/requestApproval') {
             const p = e.data.params || {};
             const changes = Array.isArray(p.changes) ? p.changes : e.data.item?.changes;
             const paths = [
@@ -1306,7 +1384,13 @@ class SubagentManager extends EventEmitter {
             onAction('Görsel incelendi','step');
           }
         }
-        if (method === 'item/started' || method === 'item/completed') onActivity?.();
+        if (method === 'item/started' || method === 'item/completed') {
+          onActivity?.();
+          if (params?.item) {
+            this.recordStepItem(task, method, params.item);
+            this.notify(task);
+          }
+        }
         if (method === 'item/completed') onFiles?.(changedFiles(params?.item, cwd));
         if (method === 'item/started' && params?.item) {
           const desc = describeAgentItem(params.item);
@@ -1351,6 +1435,7 @@ class SubagentManager extends EventEmitter {
       stream: false,
       background: true,
       subagent: task.voice !== true,
+      allowCommands: allowCommands === true && !task.readOnly,
       video: task.video === true, // v1.2.4: a storyboard: JSON alone, no drawing or question rules (providers.cjs)
       fullRead: task.fullRead === true && task.readOnly === true,
       voice: task.voice === true,
@@ -1387,6 +1472,15 @@ class SubagentManager extends EventEmitter {
     }
   }
 
+  /** The oldest finished tasks go once there are too many. */
+  trimTasks() {
+    while (this.tasks.size > MAX_STORED_TASKS) {
+      const oldest = [...this.tasks.values()].find((t) => TERMINAL_STATUSES.has(t.status));
+      if (!oldest) break;
+      this.tasks.delete(oldest.id);
+    }
+  }
+
   /** Cancels a single queued or running subagent task without affecting sibling tasks. */
   cancel(taskId, reason = USER_STOP_REASON) {
     const id = String(taskId || '');
@@ -1416,6 +1510,134 @@ class SubagentManager extends EventEmitter {
     this.notify(task);
     this.pump();
     return true;
+  }
+
+  /**
+   * v1.3.0: Mirrors a provider's native built-in subagent invocation (e.g. Antigravity invoke_subagent,
+   * Claude Agent/Task, Codex collabAgentToolCall) into the Subagents panel so users see live progress,
+   * Slime animations, logs, and results just like `charles_subagents`.
+   */
+  upsertNativeTask({
+    id,
+    parentId,
+    provider = 'gemini',
+    model = '',
+    role = 'Alt Ajan',
+    title = 'Yerleşik alt ajan',
+    prompt = '',
+    status = 'running',
+    lastAction = '',
+    result = null,
+    error = null,
+    logText = '',
+    privateTurn = false,
+  } = {}) {
+    const cleanId = nativeTaskId(id || randomUUID());
+    const pid = String(parentId || 'default');
+    const prov = VALID_PROVIDERS.includes(String(provider || '').toLowerCase())
+      ? String(provider).toLowerCase()
+      : providerFromModel(model, 'gemini');
+    const ts = this.now();
+    const normStatus = ['queued', 'running', 'completed', 'failed', 'cancelled'].includes(status)
+      ? status
+      : 'running';
+    let task = this.tasks.get(cleanId);
+    if (!task) {
+      task = {
+        id: cleanId,
+        parentId: pid,
+        role: String(role || 'Alt Ajan').trim().slice(0, 60) || 'Alt Ajan',
+        title: String(title || role || 'Yerleşik alt ajan').trim().slice(0, 160),
+        prompt: stripSensitiveContext(String(prompt || title || role || '')).slice(0, 4000),
+        status: normStatus,
+        provider: prov,
+        model: String(model || `${prov}:auto`).trim().slice(0, 140),
+        effort: '',
+        lastAction: String(lastAction || 'Çalışıyor…').slice(0, 220),
+        logs: [],
+        stepImages: [],
+        result: null,
+        error: null,
+        createdAt: ts,
+        startedAt: ts,
+        finishedAt: TERMINAL_STATUSES.has(normStatus) ? ts : null,
+        canWrite: false,
+        readOnly: true,
+        native: true,
+        privateTurn: Boolean(privateTurn || this.temporary?.(pid)),
+      };
+      this.tasks.set(cleanId, task);
+      this.traces.set(task, { batchId: 'native', started: false, ended: false, step: '' });
+      this.appendLog(task, `Yerleşik alt ajan başlatıldı (${task.role}).`, 'info');
+      this.trimTasks();
+    } else {
+      if (role && (!task.role || task.role === 'Alt Ajan')) task.role = String(role).trim().slice(0, 60);
+      if (title && (!task.title || task.title === 'Yerleşik alt ajan')) task.title = String(title).trim().slice(0, 160);
+      if (prompt && !task.prompt) task.prompt = stripSensitiveContext(String(prompt)).slice(0, 4000);
+      if (model) task.model = String(model).trim().slice(0, 140);
+      if (!TERMINAL_STATUSES.has(task.status)) task.status = normStatus;
+      if (lastAction) task.lastAction = String(lastAction).slice(0, 220);
+      if (TERMINAL_STATUSES.has(normStatus)) {
+        task.status = normStatus;
+        task.finishedAt = task.finishedAt || ts;
+      }
+    }
+    if (result !== null && result !== undefined && String(result).trim()) {
+      task.result = stripSensitiveContext(String(result)).slice(0, 24000);
+    }
+    if (error !== null && error !== undefined && String(error).trim()) {
+      task.error = stripSensitiveContext(String(error)).slice(0, 4000);
+    }
+    if (logText && String(logText).trim()) {
+      const kind = normStatus === 'failed' ? 'error' : normStatus === 'cancelled' ? 'warn' : 'info';
+      this.appendLog(task, stripSensitiveContext(String(logText)).slice(0, 400), kind);
+    } else if (normStatus === 'completed' && !task.logs.some((l) => l.text === 'Tamamlandı.')) {
+      this.appendLog(task, 'Tamamlandı.', 'info');
+    } else if (normStatus === 'failed' && task.error) {
+      this.appendLog(task, task.error.slice(0, 300), 'error');
+    }
+    this.notify(task);
+    return cloneTask(task);
+  }
+
+  /** v1.3.0: a step the built-in subagent itself took, for its detail view. False: that task is not here. */
+  recordNativeStep(id, method, item) {
+    const task = this.tasks.get(nativeTaskId(id));
+    if (!task) return false;
+    this.recordStepItem(task, method, item);
+    const desc = method === 'item/started' ? describeAgentItem(item) : '';
+    if (desc && !TERMINAL_STATUSES.has(task.status)) {
+      task.lastAction = String(desc).slice(0, 220);
+      this.appendLog(task, task.lastAction, 'step');
+    }
+    this.notify(task);
+    return true;
+  }
+
+  /** Completes or cancels any still-active mirrored native subagent tasks when their parent turn ends. */
+  finishNativeTurn(parentId, turnStatus = 'completed') {
+    const pid = String(parentId || '');
+    const finalStatus =
+      turnStatus === 'interrupted' || turnStatus === 'cancelled'
+        ? 'cancelled'
+        : turnStatus === 'failed'
+          ? 'failed'
+          : 'completed';
+    const ts = this.now();
+    let count = 0;
+    for (const task of this.tasks.values()) {
+      if (task.parentId === pid && task.native === true && !TERMINAL_STATUSES.has(task.status)) {
+        task.status = finalStatus;
+        task.finishedAt = ts;
+        if (finalStatus === 'cancelled' && !task.error) task.error = 'Ana görev durduruldu';
+        if (finalStatus === 'failed' && !task.error) task.error = 'Ana görev tamamlanamadı';
+        task.lastAction = finalStatus === 'completed' ? 'Tamamlandı' : task.error || 'Durduruldu';
+        this.appendLog(task, task.lastAction, finalStatus === 'completed' ? 'info' : 'warn');
+        this.notify(task);
+        count++;
+      }
+    }
+    return count;
   }
 
   /** Cancels all non-terminal subagent tasks belonging to `parentId`. */

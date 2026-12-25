@@ -1739,14 +1739,16 @@ class Providers {
     // It lives where picture folders do, so the same cleanup removes it.
     const folders = Array.isArray(args.folders) ? args.folders : [];
     const isSubagent = args.subagent === true;
+    const subagentCommands = isSubagent && !args.untrusted && args.allowCommands === true;
     const reachNow = require('./provider-tools.cjs').fileAccess({
       mode: args.mode,
       access: args.access,
       projectDir: args.mode === 'project' ? args.cwd : null,
       folders,
-      allowCommands: !isSubagent,
+      allowCommands: !isSubagent || subagentCommands,
       chatWrite: false,
       readEverywhere: isSubagent && !args.untrusted && args.fullRead === true && args.access === 'ask',
+      projectCommands: subagentCommands && args.access === 'auto' && args.mode === 'project',
     });
     // v1.1.2 / v1.1.8: real agent-controlled subagent tools + built-in AI extension tools
     // Child agents get a separate CLI-Anything planning interface only, never the parent tool set.
@@ -2004,8 +2006,9 @@ class Providers {
     let ownDir = null;
     // v1.2.4: Cursor goes on in the conversation it had begun (resumeOnNews), which belongs to its folder
     const cursorSession = (provider === 'cursor' && args.continued?.session) || null;
+    const cursorReadOnlyFull = provider === 'cursor' && reachNow.everywhere && !reachNow.write;
     if (cursorSession) ownDir = args.continued.dir;
-    else if (provider === 'cursor' && args.mode !== 'project' && !staged && (reachNow.everywhere || reachNow.dirs.length || mcpActive || internet)) {
+    else if (provider === 'cursor' && !staged && (cursorReadOnlyFull || (args.mode !== 'project' && (reachNow.everywhere || reachNow.dirs.length || mcpActive || internet)))) {
       ownDir = path.join(workspace, '.charles-images', id);
       fs.mkdirSync(ownDir, { recursive: true });
     }
@@ -2015,6 +2018,7 @@ class Providers {
     const claudeStreamInput = provider === 'claude' && !isSubagent && args.background !== true;
     const planArgs = {
       subagent: isSubagent,
+      allowCommands: !isSubagent || subagentCommands,
       fullRead: isSubagent && !args.untrusted && args.fullRead === true,
       voice: args.voice === true,
       provider,
@@ -2304,7 +2308,7 @@ class Providers {
           (noLocalTools
             ? 'Araç, dosya, internet, AI Eklentileri ve alt ajan erişimi yok. Bunlar istenirse kullanıcıya Ayarlar → AI Modelleri bölümünden Qwen3.5 4B’yi indirmesi gerektiğini söyle. İşlem yapmış gibi davranma.\n'
             : accessHeader) +
-          (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review) + '\n' : '') +
+          (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review, args.subagentTools?.teamInstruction) + '\n' : '') +
           aiExtHeader +
           // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
           (drawing.SVG_PROVIDERS.includes(provider) && args.video !== true ? drawing.drawInstruction(task) + '\n' : '') +
@@ -2436,7 +2440,7 @@ class Providers {
       const evrenExtraTools = aiExt && typeof aiExt.openaiFunctionTools === 'function' ? aiExt.openaiFunctionTools() : [];
       const evrenExtraExec = aiExt?.execute ? (name, rawArgs, { signal }) => aiExt.execute(name, rawArgs, signal) : null;
       const evrenPrompt = subagentTool
-        ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review)
+        ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review, args.subagentTools?.teamInstruction)
           + (isLocal ? ' Tüm alt ajan görevlerini tek bir run_subagents çağrısında ver. Sonucu alınca doğrudan yanıtla.' : '')
           + '\n' + prompt.slice(accessHeader.length)
         : prompt;
@@ -2816,6 +2820,18 @@ class Providers {
             started.delete(item.id);
             emit('item/completed', { item: finalItem });
           }
+        }
+        return;
+      }
+      // v1.3.0: Claude's own subagent (Agent / Task) reports its steps in the same stream and names the call
+      // they belong to: they go to its detail view, and its words are not the answer's
+      if (provider === 'claude' && event.parent_tool_use_id) {
+        for (const { method, item } of claudeItems(event)) {
+          if (method === 'item/started') started.set(item.id, item);
+          const known = method === 'item/completed' ? started.get(item.id) : null;
+          if (known) started.delete(item.id);
+          delete item.pictures;
+          emit(method, { item: { ...known, ...item, ...(known ? { type: known.type } : {}), parentCall: String(event.parent_tool_use_id) } });
         }
         return;
       }

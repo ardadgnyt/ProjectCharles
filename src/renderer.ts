@@ -41,6 +41,8 @@ import { stickToBottom, liveText, restore as restoreFeed, readerAtTop, keepPlace
 import { companionUI } from './island/companion';
 import { ActivityState } from './chat/activity';
 import { modelPicker, markOption } from './chat/model-picker';
+import { providerOf as modelProviderOf } from './chat/capabilities';
+import { subagentsSettingsUI } from './settings/subagents-tab';
 import { effortPicker, setModelEfforts, modelEfforts } from './chat/effort-picker';
 import { personalUI } from './settings/personal';
 import { voiceUI } from './voice/voice';
@@ -62,6 +64,9 @@ import { whatsappCard } from './settings/whatsapp-card';
 import { modulesPage } from './settings/modules-page';
 import { updatePage } from './settings/update-page';
 import { accountTab } from './settings/account-tab';
+import { checkpointsCard } from './settings/checkpoints-card';
+import { componentsCard } from './settings/components-card';
+import { stepRestoreUI } from './chat/step-restore';
 import { islandShelf } from './island/shelf';
 import { textReaction, answerReaction } from './chat/reactions';
 import { contextMenu, quoteFor } from './ui/context-menu';
@@ -102,6 +107,9 @@ pin.onclick = async () => {
 };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const feed = $('feed');
+// v1.3.0: "Geri Al" on the steps that changed files in a folder without Git
+const stepRestore = stepRestoreUI(api, notice);
+stepRestore.observe(feed);
 restoreFeed(feed); // v0.9.10: starts remembering its place (chat/follow.ts)
 const prompt = $<HTMLTextAreaElement>('prompt');
 const model = $<HTMLSelectElement>('model');
@@ -1085,15 +1093,17 @@ async function populateModels() {
   const old = model.value || defaultModel;
   model.replaceChildren();
   const gpt = list.filter(
-    (m: any) => !/^(gemini|claude|cursor|abacus|evren|copilot|local):/.test(m.id),
+    (m: any) => !/^(charles|gemini|claude|cursor|abacus|evren|copilot|local):/.test(m.id),
   );
   // v0.9.26: each row carries its provider and whether it is that provider's "Auto" as data, so
   // the picker never has to recognise them by a text the interface language may translate
   if (gpt.length)
     model.add(markOption(new Option('Otomatik · ' + (gpt.find((m: any) => m.isDefault)?.name || 'GPT'), ''), 'gpt', true));
   for (const m of list) {
-    const provider = /^(gemini|claude|cursor|abacus|evren|copilot|local):/.exec(m.id)?.[1] || 'gpt';
+    const provider = /^(charles|gemini|claude|cursor|abacus|evren|copilot|local):/.exec(m.id)?.[1] || 'gpt';
     const option = markOption(new Option(m.name, m.id), provider, /:auto$/.test(m.id));
+    // v1.3.0: a team answers with its lead's model: what that model can do counts (capabilities.ts)
+    if (m.leadModel) option.dataset.leadModel = m.leadModel;
     model.add(option);
     // v0.9.6: one row per model; its effort levels live in the panel beside the picker.
     setModelEfforts(option, m);
@@ -1130,10 +1140,12 @@ async function populateModels() {
       notice('Seçili model artık listede yok; aynı yapay zekânın Otomatik seçeneğine geçildi.');
     }
   }
+  if (list.length && /^charles:/.test(wanted || '') && !listed(wanted)) notice(t('Seçili takım artık yok; başka bir modele geçildi.'));
   model.value = listed(wanted) ? wanted : model.options[0].value;
   model.dispatchEvent(new Event('change'));
   if (list.length) modelsAt = Date.now();
 }
+document.addEventListener('charles-teams-changed', () => void attempt(populateModels));
 function account(a: any) {
   if (ready) void attempt(populateModels);
   document.dispatchEvent(new CustomEvent('charles-account', { detail: a }));
@@ -1162,6 +1174,7 @@ function event(e: any) {
     case 'room-reset':
       // Sync steer and subagents tracker when choose-folder opens a fresh room in main.cjs.
       if (e.data?.id) {
+        void stepRestore.refresh(String(e.data.id));
         linksUI.switchTo(e.data);
         aiExtPickerUI.switchTo(e.data);
         steer.switchTo(String(e.data.id));
@@ -1561,6 +1574,7 @@ async function switchRoom(r: any, branched=false) {
     replaying = false;
   }
   stickToBottom(feed, true);
+  void stepRestore.refresh(String(r.id || r.active || ''));
   if (page?.before) olderMessages(r.id,page.before,token);
   for (const q of r.requests) requestCard(q);
   busy = r.busy;
@@ -1673,6 +1687,7 @@ document.addEventListener('charles-voice-transcript', (e: any) => {
 pluginsUI(api, notice);
 aiExtensionsUI(api, notice);
 mcpServersUI(api, notice);
+subagentsSettingsUI(api, notice);
 mcpApprovalsUI(api, notice);
 gcalCard(api, notice);
 whatsappCard(api, notice);
@@ -1712,6 +1727,9 @@ languageUI(api);
 // v0.8.0: Genel → Güncellemeler (under the language choice)
 updatePage(api, notice);
 accountTab(api, notice);
+// v1.3.0: file restore points sit next to the access choice, the optional components under General
+document.querySelector('.settings-page[data-category=access]')?.append(checkpointsCard(api, notice));
+document.querySelector('.settings-page[data-category=general]')?.append(componentsCard(api, notice));
 // v0.7.1 SpecialBeta: the workspace (app) window
 const panelUI=appWindowUI({
   api,
@@ -2069,6 +2087,8 @@ async function sendMessage(out?: Outgoing): Promise<boolean> {
       // v1.0.0: web search / research is off for a turn that carries outside content (main.cjs)
       if (result?.webOff && !result?.cut?.length)
         notice(t('Dışarıdan gelen içerik eklendiği için web araması bu mesajda kapalı.'));
+      // v1.3.0: the team ran, but some of what it names was not there (a subagent, a folder, a file)
+      if (result?.teamWarnings?.length) notice(result.teamWarnings.map((w: string) => t(w)).join('\n'));
       // v0.9.19: handed to the chat: the card of the content that went with it has done its job
       dropped.sent(sentIds);
       if (!out) {
@@ -2239,7 +2259,7 @@ const steer = steerUI({
   composer: $('composer'),
   bar: $('composer-bar'),
   prompt,
-  external: () => /^(gemini|cursor|abacus|evren|copilot|local):/.test(turnModel || model.value || ''),
+  external: () => /^(gemini|cursor|abacus|evren|copilot|local)$/.test(modelProviderOf(turnModel || model.value || '')),
   shown: (text, files) => {
     markSteer(row(text, 'user', files));
     splitAfterSteer();
@@ -2370,10 +2390,10 @@ const proposals = proposalsUI({
   },
 });
 // Kota bekçisi: under 10 % left → suggest another connected provider's model.
-const quotaProvider = (v: string) => (/^(gemini|claude|cursor|abacus|evren|copilot|local):/.test(v) ? v.split(':')[0] : 'gpt');
+const quotaProvider = (v: string) => modelProviderOf(v);
 function onLowQuota(q: LowQuota) {
-  void confirmLowQuota(q).then((low) => {
-    if (!low) return;
+  return confirmLowQuota(q).then((low) => {
+    if (!low) return false;
     // v0.7.2: the model list may not be filled yet (or a refresh failed): read it first, so the
     // other connected AIs are offered instead of "no other AI".
     if ([...model.options].filter((o) => o.value).length === 0)
@@ -2381,6 +2401,7 @@ function onLowQuota(q: LowQuota) {
         .catch(() => {})
         .then(() => lowQuota(q));
     else lowQuota(q);
+    return true;
   });
 }
 /** v0.9.26: one fresh reading; the windows of this event that are really still low, with their values now. */
@@ -2410,7 +2431,7 @@ function lowQuota(q: LowQuota) {
   const alternatives: HTMLOptionElement[] = [];
   for (const o of Array.from(model.options)) {
     const p = quotaProvider(o.value);
-    if (o.disabled || !o.value || seen.has(p)) continue;
+    if (o.disabled || !o.value || o.dataset.provider === 'charles' || seen.has(p)) continue;
     seen.add(p);
     alternatives.push(o);
   }
@@ -2537,5 +2558,6 @@ quota = usageUI(
     }
   },
   onLowQuota,
+  (provider) => ({ id: steer.currentRoom(), working: busy && quotaProvider(turnModel || model.value) === provider }),
 );
 islandShelf({ api, notice, attempt });
