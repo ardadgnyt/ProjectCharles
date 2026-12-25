@@ -48,21 +48,43 @@
 
 /* ── the confirmation sheet ───────────────────────────────────────────────────────────────────── */
 .checkpoint-dialog {
-  width: min(520px, calc(100% - 32px));
-  max-height: min(560px, calc(100% - 32px));
+  width: min(496px, calc(var(--island-w, 100vw) / var(--island-zoom, 1) - 48px));
+  max-height: min(560px, calc(var(--island-h, 100vh) / var(--island-zoom, 1) - 28px));
   padding: 0;
-  border: 1px solid var(--sb-line-strong);
+  border: 1px solid var(--cream-25);
   border-radius: var(--r-xl);
   background: var(--sb-surface);
   color: var(--sb-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   font-size: var(--fs-a2);
 }
 .checkpoint-dialog[open] {
   display: flex;
   flex-direction: column;
 }
+body:not(.workspace) .checkpoint-dialog[open] {
+  margin-top: 14px;
+  margin-bottom: auto;
+}
+/* Keep backdrop transparent on the transparent island window; dim only inside the app window. */
 .checkpoint-dialog::backdrop {
-  background: color-mix(in srgb, var(--cream-ink) 60%, transparent);
+  background: transparent;
+}
+body.docked-left:not(.workspace) .checkpoint-dialog[open] {
+  margin-left: 16px;
+  margin-right: auto;
+}
+body.docked-right:not(.workspace) .checkpoint-dialog[open] {
+  margin-left: auto;
+  margin-right: 16px;
+}
+body.workspace .checkpoint-dialog {
+  width: min(520px, calc(100vw - 32px));
+  border-color: var(--sb-line-strong);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+body.workspace .checkpoint-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.62);
 }
 .checkpoint-dialog .checkpoint-head {
   display: flex;

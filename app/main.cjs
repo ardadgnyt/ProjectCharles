@@ -2887,6 +2887,8 @@ else {
             !workspace &&
             !panelPinned &&
             !dialogOpen &&
+            !profileSync?.startupPrompt &&
+            !profileSync?.restartPromptPending &&
             !(shelfHeld && !chatOpen) &&
             !mailBubble?.active() &&
             !mailBubble?.contains(screen.getCursorScreenPoint()) &&
@@ -6435,6 +6437,7 @@ else {
           !voiceHeld &&
           !dialogOpen &&
           !profileSync?.startupPrompt &&
+          !profileSync?.restartPromptPending &&
           Date.now() > dropHeldUntil &&
           Date.now() - lastInside > Math.min(2500, extras.prefs.closeSeconds * 1000)
         ) {
@@ -6447,6 +6450,7 @@ else {
           !panelPinned &&
           !dialogOpen &&
           !profileSync?.startupPrompt &&
+          !profileSync?.restartPromptPending &&
           Date.now() > dropHeldUntil &&
           !capture?.busy &&
           !voiceHeld &&

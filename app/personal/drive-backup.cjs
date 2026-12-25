@@ -61,9 +61,11 @@ async function httpError(r) {
   return fail(`Google Drive isteği başarısız (HTTP ${r.status}).`, 'http', r.status);
 }
 
-async function readLimited(r, max, onProgress = null) {
+async function readLimited(r, max, onProgress = null, expectedSize = 0) {
   const declared = Number(r.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > max) throw fail('Drive’daki yedek izin verilen boyuttan büyük.', 'too_large');
+  const fallback = Number(expectedSize);
+  const targetSize = Number.isFinite(declared) && declared > 0 ? declared : Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
   const report = typeof onProgress === 'function' ? onProgress : null;
   report?.(0);
   if (r.body && typeof r.body.getReader === 'function') {
@@ -82,8 +84,8 @@ async function readLimited(r, max, onProgress = null) {
         throw fail('Drive’daki yedek izin verilen boyuttan büyük.', 'too_large');
       }
       parts.push(Buffer.from(value));
-      if (Number.isFinite(declared) && declared > 0) {
-        const frac = Math.min(1, total / declared);
+      if (targetSize > 0) {
+        const frac = Math.min(1, total / targetSize);
         if (frac - lastFrac >= 0.01) {
           lastFrac = frac;
           report?.(frac);
@@ -207,10 +209,16 @@ class DriveBackup {
   async latest() {
     return (await this.list())[0] || null;
   }
-  async download(id, { onProgress = null } = {}) {
+  async download(id, { onProgress = null, expectedSize = 0 } = {}) {
     if (typeof id !== 'string' || !/^[\w-]{1,200}$/.test(id)) throw fail('Geçersiz Drive dosyası.', 'bad_id');
     const r = await this.call(`${API}/${encodeURIComponent(id)}?alt=media`, {}, this.maxBytes);
-    return readLimited(r, this.maxBytes, onProgress);
+    try {
+      return await readLimited(r, this.maxBytes, onProgress, expectedSize);
+    } catch (e) {
+      if (e?.code === 'too_large') throw e;
+      if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw fail('Google Drive yanıt vermedi (zaman aşımı). Biraz sonra tekrar dene.', 'timeout');
+      throw fail('Google Drive’a bağlanılamadı. İnternet bağlantını kontrol et.', 'network');
+    }
   }
   /** meta: { rev, createdAt, deviceId, deviceName, appVersion } */
   async upload(data, meta = {}, { onProgress = null } = {}) {

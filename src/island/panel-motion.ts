@@ -19,13 +19,19 @@ export function panelMotion(api: any) {
     body.classList.contains('docked-left') || body.classList.contains('docked-right');
   const baseTransform = () => (docked() ? '' : 'translateX(-50%) ');
 
+  function syncBounds(w: number, h: number) {
+    body.style.width = w + 'px';
+    body.style.height = h + 'px';
+    body.style.setProperty('--island-w', w + 'px');
+    body.style.setProperty('--island-h', h + 'px');
+  }
+
   function settle(v: any) {
     if (v.id < id) return;
     id = v.id;
     animation?.cancel();
     animation = null;
-    body.style.width = v.width + 'px';
-    body.style.height = v.height + 'px';
+    syncBounds(v.width, v.height);
     body.classList.remove('panel-transition');
     // v0.9.27: the chat goes back to the message the reader was at (chat/follow.ts). This used to
     // write back a scrollTop read at the start of the last animation; docking sends only "done",
@@ -44,8 +50,7 @@ export function panelMotion(api: any) {
     body.classList.add('panel-transition');
     body.classList.toggle('compact', !v.expanded);
     body.classList.toggle('hidden-island', !!v.hidden);
-    body.style.width = v.to.width + 'px';
-    body.style.height = v.to.height + 'px';
+    syncBounds(v.to.width, v.to.height);
     const base = baseTransform();
     const sx = Math.max(0.05, from.width / v.to.width),
       sy = Math.max(0.02, from.height / v.to.height);

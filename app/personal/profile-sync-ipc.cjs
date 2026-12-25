@@ -60,8 +60,10 @@ function registerProfileSyncIpc({ safeHandler, sync, dialog, getWindow = () => n
     if (opts.restart === true && result?.staged && restart) {
       try {
         await restart();
+        sync.dismissStartupPrompt?.();
         return scrub({ ...result, restarting: true });
       } catch (e) {
+        sync.holdPromptForRestart?.();
         return scrub({ ...result, restarting: false, restartError: String(e?.message || e || 'Yeniden başlatılamadı.') });
       }
     }
@@ -134,6 +136,7 @@ function registerProfileSyncIpc({ safeHandler, sync, dialog, getWindow = () => n
       if (!sync.status().pendingRestore) throw Error('Bekleyen bir geri yükleme yok.');
       if (!restart) throw Error('Charles’ı kapatıp yeniden aç; geri yükleme açılışta uygulanır.');
       await restart();
+      sync.dismissStartupPrompt?.();
       return { restarting: true };
     }
     const result = await sync.restoreFromDrive({ mode: mode(v.mode), password: password(v.password) });

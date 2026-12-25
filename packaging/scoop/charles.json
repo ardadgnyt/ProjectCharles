@@ -12,7 +12,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-setup-1.3.2.zip",
-      "hash": "3b49f78c13e79e9ef5b9be37ef354628111f2f271e44a2c9334ae037088cca62",
+      "hash": "0cf1de1ae51ba9de5e12669e80521b882ac0fd69bb9f5b379c88ee203793ebd5",
       "bin": [
         [
           "CharlesSetup.exe",

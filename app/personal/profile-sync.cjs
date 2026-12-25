@@ -96,6 +96,7 @@ class ProfileSync {
     this.dueAt = 0; // when the timer fires
     this.startupTimer = null;
     this.startupPrompt = null;
+    this.restartPromptPending = false;
     this.startupPending = false;
     this.dirtySince = null; // the first change that no backup holds yet
     this.lastChange = null;
@@ -379,8 +380,12 @@ class ProfileSync {
       Number(this.state.lastRemote?.createdAt) || 0,
     );
   }
+  holdPromptForRestart() {
+    this.restartPromptPending = true;
+  }
   dismissStartupPrompt() {
     this.startupPrompt = null;
+    this.restartPromptPending = false;
     this.emit();
     return this.status();
   }
@@ -467,7 +472,7 @@ class ProfileSync {
   }
   async stageRemote(remote, password, mode, op = 'restore') {
     const onDownload = this.rangeProgress(op, 'download', 'Drive’dan indiriliyor…', 5, 55);
-    const data = await this.drive.download(remote.id, { onProgress: onDownload });
+    const data = await this.drive.download(remote.id, { onProgress: onDownload, expectedSize: remote.size });
     const onDecrypt = this.rangeProgress(op, 'decrypt', 'Yedek açılıyor…', 55, 80);
     const { payload } = await this.open(data, password, onDecrypt);
     this.setProgress(op, 'stage', 85, 'Geri yükleme hazırlanıyor…');
@@ -665,6 +670,7 @@ class ProfileSync {
     this.cancelStartup();
     this.startupPending = false;
     this.startupPrompt = null;
+    this.restartPromptPending = false;
     this.retries = 0;
     this.dirtySince = null;
     this.lastChange = null;

@@ -1572,6 +1572,9 @@ body.pet-out #pet {
    and corners are on body variables, so they are set in their own right and not zoomed.
    v0.9.24: the whole island, not only the closed one. The app window, Charles on the desktop and the
    plugin guide use the same page and keep their size; the thin strip has its own height below. */
+body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plugin-guide-active) {
+  --island-zoom: 0.75;
+}
 body.island-small:not(.workspace):not(.desktop-pet):not(.hidden-island):not(.plugin-guide-active) main.island {
   zoom: 0.75;
 }

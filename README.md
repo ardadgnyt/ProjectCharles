@@ -161,14 +161,14 @@ Charles stores chats, settings and Windows-encrypted (DPAPI) account keys in `%A
 
 ## Kaspersky scan results
 
-Release **v1.3.2 Stable** was scanned locally on 26 December 2026 with **Kaspersky 21.27.6.532** (databases updated `2026-12-25 23:48:08`, deep scan with iChecker and iSwift disabled) and returned **0 detections, 0 suspicions, and 0 errors**:
+Release **v1.3.2 Stable** was scanned locally on 26 December 2026 with **Kaspersky 21.27.6.532** (databases released `2026-12-25 19:43:00` full, deep scan with iChecker and iSwift disabled) and returned **0 detections, 0 suspicions, and 0 errors**:
 
 | File | Objects scanned | Result | SHA-256 |
 | --- | --- | --- | --- |
-| `CharlesSetup.exe` *(inside `charles-setup-1.3.2.zip`)* | 9,489 / 9,489 OK | 0 detections | `371f3de45873daeb48d5dec92ffb71cad5be79d9c068d1a10dd228751a62b8c7` |
-| `charles-update-1.3.2.zip` | 4,128 / 4,128 OK | 0 detections | `68bc046bc722df3b8a9e26a495db0c106894405dcf079373e41135079274395e` |
+| `CharlesSetup.exe` *(inside `charles-setup-1.3.2.zip`)* | 9,490 / 9,490 OK | 0 detections | `ae66acc4f721c2b9f312be863a335a396fad25fa3396255c3b01ae18739e3fd6` |
+| `charles-update-1.3.2.zip` | 4,129 / 4,129 OK | 0 detections | `8151371ca43e151ac94d4cf1e2e6f856df62d5dec3eb3562f0618c6455684aea` |
 
-- `charles-setup-1.3.2.zip` SHA-256: `3b49f78c13e79e9ef5b9be37ef354628111f2f271e44a2c9334ae037088cca62`
+- `charles-setup-1.3.2.zip` SHA-256: `0cf1de1ae51ba9de5e12669e80521b882ac0fd69bb9f5b379c88ee203793ebd5`
 - Full scan statistics and log excerpts: [docs/SCAN-v1.3.2.md](docs/SCAN-v1.3.2.md) · [Code signing details](docs/SIGNING.md)
 - Note: the Windows installer is unsigned, and a local antivirus scan cannot verify publisher identity or guarantee safety.
 

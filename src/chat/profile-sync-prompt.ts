@@ -371,6 +371,26 @@ export function profileSyncPrompt({ api, notice }: { api: any; notice: (s: strin
     resetTransient();
   });
 
+  const canShowInCurrentView = () => {
+    const b = document.body;
+    if (b.classList.contains('workspace')) return true;
+    if (b.classList.contains('hidden-island') || b.classList.contains('compact') || b.classList.contains('desktop-pet')) return false;
+    return !b.dataset.view || b.dataset.view === 'chat';
+  };
+
+  function maybeOpen() {
+    if (sheet.open || !canShowInCurrentView()) return;
+    if (currentPrompt && !finishing && (!activeRev || activeRev !== dismissedRev)) {
+      paintTexts();
+      sheet.showModal();
+      paintControls();
+    } else if (working || restarting || stagedReady) {
+      paintTexts();
+      sheet.showModal();
+      paintControls();
+    }
+  }
+
   function sync(s: any) {
     if (!s || typeof s !== 'object') return;
     state = s;
@@ -387,7 +407,7 @@ export function profileSyncPrompt({ api, notice }: { api: any; notice: (s: strin
           say('');
         }
         paintTexts();
-        if (!sheet.open) sheet.showModal();
+        if (!sheet.open && canShowInCurrentView()) sheet.showModal();
       } else {
         paintCompare();
       }
@@ -397,6 +417,11 @@ export function profileSyncPrompt({ api, notice }: { api: any; notice: (s: strin
     }
     paintControls();
   }
+
+  new MutationObserver(() => maybeOpen()).observe(document.body, {
+    attributes: true,
+    attributeFilter: ['class', 'data-view'],
+  });
 
   document.addEventListener('charles-language', () => {
     if (sheet.open || currentPrompt) paintTexts();
