@@ -155,7 +155,7 @@ contextBridge.exposeInMainWorld('charles', {
   islandViewRead: () => invoke('island-view-read'),
   onView: (cb) => ipcRenderer.on('ui-view', (_e, view) => cb(view)),
   shelfHold: (value) => invoke('shelf-hold', value),
-  shelfHeight: (value) => invoke('shelf-height', value),
+  shelfHeight: (value, panel) => invoke('shelf-height', value, panel),
   // v0.9.14: Araçlar (colour picker, timer)
   colorPick: () => invoke('color-pick'),
   notchTool: (value) => invoke('notch-tool', value),
@@ -404,6 +404,9 @@ contextBridge.exposeInMainWorld('charles', {
   workspaceCalendarAdd: (ev) => invoke('workspace-calendar-add', ev),
   workspaceCalendarUpdate: (id, ev) => invoke('workspace-calendar-update', id, ev),
   workspaceCalendarDelete: (id) => invoke('workspace-calendar-delete', id),
+  whatsappDesktop: () => invoke('whatsapp-desktop'),
+  whatsappPanel: (action, args) => invoke('whatsapp-panel', action, args),
+  whatsappDevice: (kind) => invoke('whatsapp-device', kind),
   whatsappRead: () => invoke('whatsapp-read'),
   whatsappSave: (v) => invoke('whatsapp-save', v),
   // v0.8.8: WhatsApp messages in Charles
@@ -414,6 +417,18 @@ contextBridge.exposeInMainWorld('charles', {
   whatsappLiveLogout: () => invoke('whatsapp-live-logout'),
   onWhatsappLive: (cb) => ipcRenderer.on('whatsapp-live', (_e, v) => cb(v)),
   onWhatsappMessage: (cb) => ipcRenderer.on('whatsapp-message', (_e, v) => cb(v)),
+  // v1.3.3: a sent message was delivered or read. One listener only: a new one replaces the last
+  onWhatsappChatChange: (cb) => {
+    const fn = () => cb();
+    ipcRenderer.on('whatsapp-chat-change', fn);
+    return () => ipcRenderer.removeListener('whatsapp-chat-change', fn);
+  },
+  onWhatsappReceipt: (cb) => {
+    const fn = () => cb();
+    ipcRenderer.removeAllListeners('whatsapp-receipt');
+    ipcRenderer.on('whatsapp-receipt', fn);
+    return () => ipcRenderer.removeListener('whatsapp-receipt', fn);
+  },
   workspaceHomeLayout: (ids) => invoke('workspace-home-layout', ids),
   workspaceHome: (force) => invoke('workspace-home', force),
   workspaceHomeAction: (entity, action) => invoke('workspace-home-action', entity, action),

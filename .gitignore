@@ -76,3 +76,6 @@ charles-manifest.json
 _claude/
 /sel.png
 /find.png
+
+# Local PowerShell module analysis cache
+/Microsoft/Windows/PowerShell/ModuleAnalysisCache

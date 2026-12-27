@@ -5,7 +5,7 @@
 // A team is only a choice in the model list (`charles:<id>`). Before anything reaches a provider it is
 // resolved here to its lead agent's real model, so no later step ever sees a `charles:` model.
 const { availableProviders } = require('./subagent-team.cjs');
-const { isTeamModel } = require('./subagent-teams.cjs');
+const { isTeamModel, buildEncouragementText } = require('./subagent-teams.cjs');
 
 // Copilot and Abacus AI take the message on their command line; a local model reads little in all
 const CONTEXT_BUDGET = { abacus: 5000, copilot: 5000, local: 12000 };
@@ -57,23 +57,41 @@ async function resolveTeamTurn({
     untrusted,
     ...(team && CONTEXT_BUDGET[team.lead.provider] ? { contextBudget: CONTEXT_BUDGET[team.lead.provider] } : {}),
   });
+  const { resolveSubagentEffort, modelRows } = require('./subagent-tool.cjs');
+  const choices = (providers?.allModels?.() || []).map(([id]) => id);
+  const withLevel = [...turn.subagents, ...(turn.isTeam ? [{ provider: turn.leadProvider, effort: turn.leadEffort }] : [])];
+  const providerModels = await modelRows(providers, {
+    gpt: Boolean(isGptSignedIn()) && withLevel.some((s) => s.provider === 'gpt' && s.effort && s.effort !== 'auto'),
+  });
+  const levelOf = (spec) =>
+    resolveSubagentEffort({ provider: spec.provider, model: spec.model, rawEffort: spec.effort, choices, providerModels, saved: true });
+  // v1.3.3: the main AI is only told levels that the models of the pool really take
+  const subagents = turn.subagents.map((spec) => {
+    const { effort: old, ...rest } = spec;
+    const level = levelOf(spec);
+    return { ...rest, model: level.model, ...(level.effort ? { effort: level.effort } : {}) };
+  });
+  turn.subagents = subagents;
+  turn.subagentInstruction = buildEncouragementText({
+    encourage: turn.encourageSubagents,
+    pool: subagents,
+    teamName: turn.team?.name || '',
+    source: turn.encourageSource || '',
+  });
   if (!turn.isTeam) return { ...turn, model: model || null, effort };
   if (turn.leadUnavailable)
     throw Error(turn.warnings[0] + ' Ayarlar → Alt Ajanlar bölümünden ana ajanı değiştir veya model listesinden başka bir model seç.');
   // the level belongs to the team; a provider that spells it inside the id gets that id
-  const { resolveSubagentEffort } = require('./subagent-tool.cjs');
-  const level = resolveSubagentEffort({
+  const level = levelOf({
     provider: turn.leadProvider,
     model: turn.leadModel,
-    rawEffort: turn.leadEffort === 'auto' ? '' : turn.leadEffort,
-    choices: (providers?.allModels?.() || []).map(([id]) => id),
-    providerModels: providers?.models?.() || [],
+    effort: turn.leadEffort === 'auto' ? '' : turn.leadEffort,
   });
   return {
     ...turn,
     // GPT's own "Auto" row has no id
-    model: (level.ok ? level.model : turn.leadModel).replace(/^gpt$/, '') || null,
-    effort: level.ok ? level.effort || '' : '',
+    model: level.model.replace(/^gpt$/, '') || null,
+    effort: level.effort,
   };
 }
 

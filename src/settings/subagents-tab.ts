@@ -29,7 +29,8 @@ type ModelChoice = {
   id: string;
   name: string;
   provider: string;
-  efforts?: { value: string; label?: string }[];
+  // levels sent beside the model; empty when the level is part of the id or the model takes none
+  efforts: { value: string; label: string }[];
 };
 
 const PROVIDER_NAMES: Record<string, string> = {
@@ -54,11 +55,75 @@ function providerFromId(modelId: string): string {
   return m ? m[1].toLowerCase() : 'gpt';
 }
 
+// v1.3.3: these providers have no separate effort setting: Antigravity and Cursor spell the level
+// inside the model id ("gemini-4-argon-high"), Abacus AI takes none.
+const NO_SEPARATE_EFFORT = new Set(['gemini', 'cursor', 'abacus']);
+
+/** The rows of `api.models()` as this page lists them. A model whose levels are ids of their own
+ *  becomes one choice per level; the other models keep their levels for the effort list. */
+function modelChoices(list: any): { rows: ModelChoice[]; first: string } {
+  const rows: ModelChoice[] = [];
+  let first = '';
+  for (const m of Array.isArray(list) ? list : []) {
+    if (!m?.id || String(m.id).startsWith('charles:')) continue;
+    const id = String(m.id);
+    const name = String(m.name || id);
+    const provider = providerFromId(id);
+    const levels: { value: string; label: string; id: string }[] = (Array.isArray(m.efforts) ? m.efforts : [])
+      .filter((e: any) => e?.value)
+      .map((e: any) => ({ value: String(e.value), label: String(e.label || e.value), id: String(e.id || id) }));
+    first ||= id;
+    if (levels.length && (NO_SEPARATE_EFFORT.has(provider) || levels.some((e) => e.id !== id)))
+      for (const e of levels) rows.push({ id: e.id, name: `${name} (${e.label})`, provider, efforts: [] });
+    else rows.push({ id, name, provider, efforts: levels.map(({ value, label }) => ({ value, label })) });
+  }
+  return { rows, first };
+}
+
+/** The saved level if the model really offers it, otherwise '' (Otomatik). The level of a model that
+ *  is not listed right now (account not connected) cannot be checked, so it is kept. */
+function validEffort(model: string, effort: string | undefined, choices: ModelChoice[]): string {
+  const wanted = String(effort || '').toLowerCase();
+  if (!model || !wanted || wanted === 'auto') return '';
+  const hit = choices.find((c) => c.id === model);
+  if (!hit) return NO_SEPARATE_EFFORT.has(providerFromId(model)) ? '' : String(effort);
+  return hit.efforts.find((e) => e.value.toLowerCase() === wanted)?.value || '';
+}
+
+function withValidEffort(spec: AgentSpec, choices: ModelChoice[]): AgentSpec {
+  const { effort: saved, ...rest } = spec;
+  const effort = validEffort(spec.model, saved, choices);
+  return effort ? { ...rest, effort } : rest;
+}
+
+/** "Otomatik" and the levels of the chosen model; hidden for a model without levels. */
+function fillEffortSelect(
+  select: HTMLSelectElement,
+  model: string,
+  wanted: string | undefined,
+  choices: ModelChoice[],
+) {
+  const hit = choices.find((c) => c.id === model);
+  const effort = validEffort(model, wanted, choices);
+  const levels = hit ? hit.efforts : effort ? [{ value: effort, label: effort }] : [];
+  select.replaceChildren(new Option(t('Otomatik'), ''));
+  for (const level of levels) {
+    // the provider's own spelling in every language, like the list beside the chat's model picker
+    const option = new Option(level.label, level.value);
+    option.setAttribute('translate', 'no');
+    select.add(option);
+  }
+  select.value = effort;
+  select.hidden = !levels.length;
+  select.disabled = !hit || !levels.length;
+}
+
 function modelDisplay(spec: AgentSpec, choices: ModelChoice[]): string {
   const hit = choices.find((c) => c.id === spec.model);
   const prov = PROVIDER_NAMES[spec.provider || providerFromId(spec.model)] || spec.provider;
   const base = hit ? hit.name : spec.label || spec.model.replace(/^[a-z]+:/i, '');
-  const eff = spec.effort && spec.effort !== 'auto' ? ` (${spec.effort})` : '';
+  const level = validEffort(spec.model, spec.effort, choices);
+  const eff = level ? ` (${hit?.efforts.find((e) => e.value === level)?.label || level})` : '';
   return base.startsWith(prov) ? `${base}${eff}` : `${prov} · ${base}${eff}`;
 }
 
@@ -72,12 +137,13 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
     teams: [],
   };
   let choices: ModelChoice[] = [];
+  let firstModel = ''; // the first listed model in its provider's default form
   let editingId: string | null = null;
   let editorOpen = false;
   let draft: TeamRecord = emptyDraft();
 
   function emptyDraft(): TeamRecord {
-    const first = choices[0];
+    const first = choices.find((c) => c.id === firstModel) || choices[0];
     return {
       id: '',
       name: '',
@@ -118,6 +184,12 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
   const globalModelSelect = document.createElement('select');
   globalModelSelect.id = 'sa-global-model-select';
   globalModelSelect.setAttribute('aria-label', 'Varsayılan alt ajan modeli');
+  const globalEffortSelect = document.createElement('select');
+  globalEffortSelect.className = 'sa-effort';
+  globalEffortSelect.setAttribute('aria-label', 'Varsayılan alt ajan efor düzeyi');
+  const syncGlobalEffort = () =>
+    fillEffortSelect(globalEffortSelect, globalModelSelect.value, globalEffortSelect.value, choices);
+  globalModelSelect.onchange = syncGlobalEffort;
   const globalRoleInput = document.createElement('input');
   globalRoleInput.type = 'text';
   globalRoleInput.maxLength = 80;
@@ -125,7 +197,7 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
   globalRoleInput.setAttribute('aria-label', 'Rol veya uzmanlık notu');
   const globalAddBtn = el('button', '', 'Ekle') as HTMLButtonElement;
   globalAddBtn.type = 'button';
-  poolPickerRow.append(globalModelSelect, globalRoleInput, globalAddBtn);
+  poolPickerRow.append(globalModelSelect, globalEffortSelect, globalRoleInput, globalAddBtn);
 
   const globalPoolList = el('div', 'sa-chip-list');
   const globalStatus = el('p', 'hint sa-status');
@@ -163,7 +235,7 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
   page.append(globalCard, teamsCard);
 
   function fillModelSelect(select: HTMLSelectElement, selectedValue = '') {
-    const prev = selectedValue || select.value;
+    const prev = selectedValue || select.value || firstModel;
     select.replaceChildren();
     if (!choices.length) {
       select.add(new Option(t('Bağlı model bulunamadı'), ''));
@@ -193,6 +265,7 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
   function renderGlobal() {
     encourageInput.checked = state.encourageSubagents === true;
     fillModelSelect(globalModelSelect);
+    syncGlobalEffort();
     globalPoolList.replaceChildren();
     if (!state.defaultSubagents.length) {
       globalPoolList.append(el('p', 'hint sa-empty-note', 'Henüz varsayılan alt ajan seçilmedi.'));
@@ -216,6 +289,8 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
 
   async function saveGlobal(patch: { defaultSubagents?: AgentSpec[]; encourageSubagents?: boolean }) {
     globalStatus.textContent = t('Kaydediliyor…');
+    if (patch.defaultSubagents)
+      patch = { ...patch, defaultSubagents: patch.defaultSubagents.map((s) => withValidEffort(s, choices)) };
     try {
       const res = await api.subagentTeamsGlobalSave(patch);
       state = res;
@@ -235,11 +310,18 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
     const model = globalModelSelect.value;
     if (!model) return;
     const provider = providerFromId(model);
+    const effort = validEffort(model, globalEffortSelect.value, choices);
     const role = globalRoleInput.value.trim().slice(0, 80);
     const hit = choices.find((c) => c.id === model);
     const next: AgentSpec[] = [
       ...state.defaultSubagents,
-      { provider, model, ...(role ? { role } : {}), ...(hit?.name ? { label: hit.name } : {}) },
+      {
+        provider,
+        model,
+        ...(effort ? { effort } : {}),
+        ...(role ? { role } : {}),
+        ...(hit?.name ? { label: hit.name } : {}),
+      },
     ];
     globalRoleInput.value = '';
     void saveGlobal({ defaultSubagents: next });
@@ -301,27 +383,25 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
     }
     const leadEffort = document.createElement('select');
     leadEffort.setAttribute('aria-label', 'Ana ajan efor düzeyi');
-    for (const [val, lbl] of [
-      ['', 'Otomatik'],
-      ['low', 'Düşük'],
-      ['medium', 'Orta'],
-      ['high', 'Yüksek'],
-      ['xhigh', 'Çok Yüksek'],
-      ['max', 'Max'],
-    ]) {
-      leadEffort.add(new Option(t(lbl), val));
-    }
-    leadEffort.value = draft.lead.effort || '';
+    fillEffortSelect(leadEffort, leadSelect.value, draft.lead.effort, choices);
     const syncLead = () => {
       draft.lead = {
         provider: providerFromId(leadSelect.value),
         model: leadSelect.value,
-        effort: leadEffort.value,
+        effort: validEffort(leadSelect.value, leadEffort.value, choices),
       };
     };
     leadSelect.setAttribute('aria-label', 'Ana ajan modeli');
     leadEffort.className = 'sa-effort';
-    leadSelect.onchange = syncLead;
+    const opened = { ...draft.lead };
+    leadSelect.onchange = () => {
+      // a level the new model also offers stays; any other goes back to Otomatik. The team's own
+      // disconnected model takes back the level it was saved with.
+      const listed = choices.some((c) => c.id === leadSelect.value);
+      const wanted = listed ? leadEffort.value : leadSelect.value === opened.model ? opened.effort : '';
+      fillEffortSelect(leadEffort, leadSelect.value, wanted, choices);
+      syncLead();
+    };
     leadEffort.onchange = syncLead;
     leadRow.append(leadSelect, leadEffort);
     leadWrap.append(leadRow);
@@ -336,16 +416,10 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
     const subEffortSelect = document.createElement('select');
     subEffortSelect.className = 'sa-effort';
     subEffortSelect.setAttribute('aria-label', 'Alt ajan efor düzeyi');
-    for (const [val, lbl] of [
-      ['', 'Otomatik'],
-      ['low', 'Düşük'],
-      ['medium', 'Orta'],
-      ['high', 'Yüksek'],
-      ['xhigh', 'Çok Yüksek'],
-      ['max', 'Max'],
-    ]) {
-      subEffortSelect.add(new Option(t(lbl), val));
-    }
+    const syncSubEffort = () =>
+      fillEffortSelect(subEffortSelect, subModelSelect.value, subEffortSelect.value, choices);
+    subModelSelect.onchange = syncSubEffort;
+    syncSubEffort();
     const subRoleInput = document.createElement('input');
     subRoleInput.type = 'text';
     subRoleInput.maxLength = 80;
@@ -383,10 +457,11 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
       const m = subModelSelect.value;
       if (!m) return;
       const hit = choices.find((c) => c.id === m);
+      const effort = validEffort(m, subEffortSelect.value, choices);
       draft.subagents.push({
         provider: providerFromId(m),
         model: m,
-        ...(subEffortSelect.value ? { effort: subEffortSelect.value } : {}),
+        ...(effort ? { effort } : {}),
         ...(subRoleInput.value.trim() ? { role: subRoleInput.value.trim().slice(0, 80) } : {}),
         ...(hit?.name ? { label: hit.name } : {}),
       });
@@ -537,6 +612,7 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
 
     saveBtn.onclick = async () => {
       syncLead();
+      draft.subagents = draft.subagents.map((s) => withValidEffort(s, choices));
       if (!draft.name.trim()) {
         errLine.textContent = t('Takım adı boş olamaz.');
         nameInput.focus();
@@ -681,20 +757,10 @@ export function subagentsSettingsUI(api: any, notice: (s: string) => void) {
 
   async function loadModels() {
     try {
-      const list = await api.models();
-      const rows: ModelChoice[] = [];
-      for (const m of Array.isArray(list) ? list : []) {
-        if (!m?.id || String(m.id).startsWith('charles:')) continue;
-        rows.push({
-          id: String(m.id),
-          name: String(m.name || m.id),
-          provider: providerFromId(String(m.id)),
-          efforts: Array.isArray(m.efforts) ? m.efforts : undefined,
-        });
-      }
-      choices = rows;
+      ({ rows: choices, first: firstModel } = modelChoices(await api.models()));
     } catch {
       choices = [];
+      firstModel = '';
     }
   }
 

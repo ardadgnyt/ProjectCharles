@@ -1,4 +1,4 @@
-# Charles feature guide · v1.3.0 Stable
+# Charles feature guide · v1.3.3 Stable
 
 [Features](../README.md#features) · [Full user guide](USER-GUIDE.md) · [Service setup](PLUGINS-SETUP.md)
 
@@ -102,7 +102,7 @@ Ask Codex, Claude or Gemini for a self-contained HTML dashboard with a slider. I
 
 ### Cross-provider subagents
 
-Ask for a layout review and test plan in parallel, then a summary that depends on both. Agents can edit within the selected access mode. Reviews stay read-only. Subagents cannot run terminal commands or delegate again. A turn with untrusted external content disables delegation.
+Build reusable teams in **Settings → Subagents** — where both lead agent and subagent effort lists are determined by the selected provider's model — or ask for a layout review and test plan in parallel, then a summary that depends on both. The lead agent receives the effective team preference for delegating independent work — when subagent encouragement is enabled in Settings or for the team, it can delegate independent subtasks automatically via `run_subagents` without waiting for a new explicit request on each message — and tasks without an explicit role use their title. Agents can edit within the selected access mode (and write-capable subagents under **Full Access** can run shell/code/test commands). Reviews stay read-only. Subagents cannot delegate again, and a turn with untrusted external content disables delegation. On EVREN DeepSeek Flash, long tasks recover from empty responses and continue output cut off at the token limit so longer reports reach the lead. Provider and session rules still apply. Some sessions require an explicit delegation request.
 
 ![Cross-provider subagents](images/project-agents.png)
 
@@ -116,7 +116,7 @@ Open a Git project with at least one commit. Each writer starts in a detached wo
 
 ### Agent messages and images
 
-Attach reference images and tell the lead which task should receive each one. Ask a reviewer to share a specific screenshot with another task in the same run. Use a dependency if the recipient needs the result before it starts. The receiving model must support images and the connection must support the tool bridge.
+Attach reference images or select them from authorized folders and tell the lead which task should receive each one. Ask a reviewer to share a specific screenshot with another task or the lead in the same run. Use a dependency if the recipient needs the result before it starts. The receiving model must support images and the connection must support the tool bridge.
 
 <a id="feature-review"></a>
 
@@ -316,7 +316,29 @@ Connect Gmail, [Microsoft Outlook and Calendar](PLUGINS-SETUP.md#microsoft-outlo
 
 ### Notifications and WhatsApp
 
-Link a device from the WhatsApp settings card using the QR code. Select the notifications you want to see and review the recipient before replying. [WhatsApp setup](PLUGINS-SETUP.md#whatsapp).
+Link WhatsApp once via QR code in **Settings → Services → WhatsApp** ([gateway setup](PLUGINS-SETUP.md#whatsapp)). **Island → Tools → WhatsApp** reuses that same local GOWA session — there is no second WhatsApp Web login and no standalone embedded WhatsApp Web window.
+
+Click a notification row or its right arrow to read recent messages and reply inside the card. The reply arrow opens quick replies. Use the diagonal arrows to open the selected chat in the full island panel. The Collapse button switches the tool to its compact view. In the expanded view, the toolbar has four buttons in order — **Back**, **Refresh**, **Collapse**, and a separate **Open in WhatsApp app** button (collapse and open-in-app are separate controls). **Open in WhatsApp app** starts the installed WhatsApp desktop app on Windows; if it is not installed or cannot be opened, `https://web.whatsapp.com/` opens in your default browser instead. It only runs when you click it and does not pass on the open chat or any message text. Text and quick replies on notification cards continue to work through the same gateway.
+
+Use the composer for text, voice messages (Ogg Opus recording and playback), photos, videos, documents, audio files, camera photos, contacts, polls, emoji, and stickers. Safe web links in messages are clickable in both compact and expanded views and open in your default browser on click. The list updates on incoming messages, including muted chats, and keeps pinned conversations above chats ordered by their last actual message. Both views keep the island docking arrows accessible. Visible voice notes load on demand. Their waveform is calculated from the audio locally, and replies show a quoted message when available.
+
+Paste a photo with **Ctrl+V** to preview it, add a caption or remove it before sending. Documents show their filenames. Videos show a preview picture in chats, the media gallery and notification cards. Play videos with sound and seek controls from a chat, the media gallery or a notification card. Right-click a photo to copy it or choose **Save image as**. Use **Save as** for videos, documents, audio and voice messages. Saving opens the Windows file picker. The download limit is 24 MiB for photos and 100 MiB for other attachments. To draw a preview, Charles downloads a video when it comes into view, one at a time, so chats with many videos use more data. Playing it afterwards uses the same download. A video that WhatsApp no longer supplies shows an empty frame. The gateway may cache a file even if you cancel the picker.
+
+Right-click a message or click the smile next to it to send or change a reaction (use **+** for more emoji, or click the badge below a message to view reactors and remove your own). Right-clicking also opens separate context menus for incoming and outgoing messages with reply (including private reply and private message in group chats), copy, forward, pin (for 24 hours, 7 days, or 30 days), edit (for your own text messages), message info (showing the received timestamp only), and single- or multi-select with confirmation for **Delete for me** or **Delete for everyone** (on your own messages). These actions work in both panel sizes and are executed via GOWA; pin display states and received timestamps are kept in memory for the active session only.
+
+Select the chat header to view a contact or group. **Media, links, and docs** appears above the group members. Charles loads photo and video previews as you scroll through synced media. Older photos and videos may be unavailable if WhatsApp no longer supplies the file. For communities, GOWA supplies the available parent and linked groups. Group permissions determine who can edit the name or description, add or remove members, manage admins and reset invitation links.
+
+Open **Emoji → Stickers** to browse locally saved stickers and distinct stickers from the linked account’s synced conversations. Scroll or choose **Load more** for the next page. GOWA does not expose the phone’s complete installed packs or favorites, and some old media can be unavailable. Right-click a chat for archive, pin, mute, mark read/unread, block (1:1), or delete actions (mute, unread, block, and delete require a newer GOWA version). Voice and video calls are not supported (incoming calls appear only as a notice). GIPHY and Clear Chat are not included.
+
+Outgoing message status shows a clock while pending, a single gray tick after GOWA server acknowledgement, double gray ticks when delivered, double blue ticks when a read receipt arrives, and a blue microphone when a voice message is played. In group chats, status ticks follow WhatsApp's official rule: a single gray tick means server acknowledgement, double gray ticks appear only when delivered to every participant, double blue ticks appear only when every participant is confirmed to have read the message, and a blue microphone appears only when every participant has played a voice message (read and played remain separate, with no separate open-confirmation condition for photos, videos, or documents). For incoming voice or audio messages, Charles sends a played receipt to GOWA only when playback actually starts. When the participant list is uncertain or delivery receipts are incomplete, the status stays at most a single gray tick (never double gray or blue); receipt states are kept in memory for the active session only, and older history with missing receipts shows no tick.
+
+Favorites, custom chat lists, recent emojis, and saved stickers are stored locally on your PC and are not synced to WhatsApp. Charles keeps panel messages and media in memory only, while the local GOWA gateway stores its linked-device session and SQLite chat cache under `%APPDATA%\Charles\whatsapp`. Logging out in **Settings → Services → WhatsApp** deletes that session, the chat cache and the downloaded media from this PC.
+
+> **Note:** GOWA (`go-whatsapp-web-multidevice`) is an unofficial third-party WhatsApp Web multi-device gateway. WhatsApp does not offer an official personal-account API and may rate-limit, restrict, or ban accounts that use unofficial clients or automation. Charles only sends messages when you click Send and enforces a local rate limit, but use of the gateway is optional and at your own discretion.
+
+![WhatsApp expanded dual-pane panel in the island](images/whatsapp-island.png)
+
+![WhatsApp compact conversation view in the island](images/whatsapp-compact.png)
 
 <a id="feature-smart"></a>
 

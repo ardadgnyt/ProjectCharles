@@ -3,7 +3,7 @@ const { readStore, recoverNonEmpty } = require('../core/store.cjs');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs'),
   path = require('node:path');
-const { Agent } = require('./agent.cjs');
+const { Agent, needsNewThread } = require('./agent.cjs');
 // v0.5.3 stored the mail data Charles added for the AI as part of the user's message.
 const MAIL_DATA = /\n\nCharles kullanıcının bağlı [\s\S]*<\/mail_verisi>\s*$/;
 function agentPictureRoots(agent, args) {
@@ -804,6 +804,14 @@ class Sessions extends EventEmitter {
   login() {
     return this.current.agent.login();
   }
+  /** v1.3.3: whoever holds the connections can also ask for the GPT models and their effort levels. */
+  get providers() {
+    return this._providers;
+  }
+  set providers(value) {
+    this._providers = value;
+    if (value && typeof value === 'object' && !value.gptRows) value.gptRows = () => this.models();
+  }
   async models() {
     // the model list belongs to the account, not to a chat: one read serves every chat for 2 min
     if (this.modelCache && Date.now() - this.modelCache.at < 120000) return this.modelCache.list;
@@ -929,24 +937,14 @@ class Sessions extends EventEmitter {
       r.agent.providerModel = external;
     }
     if (args.hasDocument) r.documentContext = true;
-    const wantSubagentTools = Boolean(args.subagentTools && Array.isArray(args.subagentTools.specs) && args.subagentTools.specs.length);
-    const nextToolSig = String(args.subagentTools?.signature || '');
-    const changing =
-      r.agent.threadId &&
-      (r.agent.cwd !== args.cwd ||
-        r.agent.mode !== args.mode ||
-        r.agent.access !== (args.access || 'ask') ||
-        r.agent.task !== (args.task || '') ||
-        Boolean(r.agent.hasSubagentTools) !== wantSubagentTools ||
-        !!r.agent.internet !== (args.internet === true && !args.untrusted) ||
-        (r.agent.toolSignature || '') !== nextToolSig);
     // Abacus AI takes the message on its command line (at most ~28 000 characters)
     // v0.9.27: GitHub Copilot takes the message on the command line too
     const abacus = /^(abacus|copilot):/.test(args.model || '');
     // v1.2.4: a local model reads about 80 000 characters in all (local-models.cjs)
     const local = /^local:/.test(args.model || '');
     const budget = abacus ? 14000 : local ? 36000 : CONTEXT_BUDGET;
-    const context = !r.agent.threadId || changing ? this.textEvents(r) : null;
+    // the other providers keep no thread: they get the chat with every message, as before
+    const context = external || needsNewThread(r.agent, args) ? this.textEvents(r) : null;
     let past = context ? contextText(context, { budget }) : '';
     // v0.9.11: the history goes out JSON-quoted (newlines, quotes and every backslash of a
     // formula doubled), so it can be much longer than its budget; keep the quoted form in it.
@@ -1017,7 +1015,13 @@ class Sessions extends EventEmitter {
       : '';
     agentPictureRoots(r.agent, args);
     // v1.3.0: the team's memory and reference files; GPT's thread keeps them like the memory above
-    const teamText = typeof args.teamPromptBlock === 'string' ? args.teamPromptBlock : '';
+    // Include the effective delegation setting as context when the team or preference changes.
+    // v1.3.3: only GPT keeps a thread, so only it gets the note (once, until teamText changes or a new
+    // thread opens); the other providers read the same preference in their instructions with every
+    // message (providers.cjs). The note is prompt text: it never enters toolSignature/needsNewThread.
+    const teamText =
+      (typeof args.teamPromptBlock === 'string' ? args.teamPromptBlock : '') +
+      (external ? '' : require('./subagent-teams.cjs').delegationNote(args.subagentTools));
     const teamBlock = !external && context === null && r.agent.teamText === teamText ? '' : teamText;
     r.agent.teamText = external ? null : teamText;
     const payload = {
@@ -1043,6 +1047,9 @@ class Sessions extends EventEmitter {
           }
         : {}),
     };
+    // the attachments subagents can be given: a list of its own, which an extra instruction adds to (steer)
+    const ctx = args.untrusted ? null : args.subagentCtx;
+    r.agent.turnInputs = ctx ? (ctx.attachments = [...(ctx.attachments || [])]) : null;
     if (external) return this.providers.send(r.agent, payload);
     try {
       return await r.agent.send(payload);
@@ -1117,6 +1124,7 @@ class Sessions extends EventEmitter {
     const r = this.current;
     if (typeof text !== 'string' || !text.trim() || text.length > 20000) throw Error('Geçersiz mesaj.');
     let result;
+    const turnInputs = r.agent.turnInputs;
     // v1.2.4: a video is made step by step by Charles: nothing in it can take an extra instruction
     if (r.agent.videoAbort) throw Error('Video hazırlanırken ek talimat alınamaz; mesaj sıraya alınır.');
     if (r.agent.providerModel) {
@@ -1126,6 +1134,7 @@ class Sessions extends EventEmitter {
     } else {
       result = await r.agent.steer(text.trim(), attachments);
     }
+    turnInputs?.push(...attachments); // the turn took them: its subagents can have them too
     r._log.tail.push({ type: 'history-user', data: text.trim(), steer: true, at: Date.now(), model: r.model || 'gpt', ...(shownAttachments.length ? { attachments: shownAttachments } : {}) });
     r.updatedAt = Date.now();
     this.save();

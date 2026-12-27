@@ -32,7 +32,7 @@ export function whatsappCard(api: any, notice: (s: string) => void) {
   const liveText = h(
     'p',
     'hint',
-    'WhatsApp’ı bir kez QR kodla bağla; gelen mesajlar adacığın altında görünür, oradan yanıt verebilirsin. Mesajlar yalnızca bu bilgisayarda, bellekte tutulur.',
+    'WhatsApp’ı bir kez QR kodla bağla. Aynı bağlantıyla adacıkta Araçlar → WhatsApp üzerinden sohbetlerini açabilirsin.',
   );
   // the one place that says whether WhatsApp is connected
   const stateText = h('span', 'wa-state-text', 'Bağlı değil');
@@ -315,6 +315,7 @@ export function whatsappCard(api: any, notice: (s: string) => void) {
       h('label', 'toggle-row wa-toggle', autoClose, h('span', '', 'Bildirimleri Otomatik Kapat')),
       h('p', 'hint', 'Bildirimler 15 saniye sonra kapanır. Yanıt yazarken açık kalır.'),
       repliesEditor(s),
+      h('p', 'hint', 'GOWA resmî bir WhatsApp istemcisi değil. Hesabın kısıtlanabilir veya kapatılabilir.'),
       h(
         'div',
         'wa-actions-row',

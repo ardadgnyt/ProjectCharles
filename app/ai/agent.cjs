@@ -38,6 +38,34 @@ function launchSpec(root, userData = null) {
   if (!fs.existsSync(script)) throw new Error('Codex bulunamadı. Önce npm ci çalıştırın.');
   return { command: process.execPath, args: [script, 'app-server'] };
 }
+const hasTools = (tools) => Boolean(tools?.specs?.length && typeof tools?.execute === 'function');
+const offersSubagents = (tools) => hasTools(tools) && tools.includeSubagents !== false;
+/** What a GPT thread was opened with as tools: names, schemas, encouragement, team and permissions. */
+function toolSignature(tools) {
+  if (!tools) return '';
+  return require('./mcp/contracts.cjs').schemaHash({
+    signature: tools.signature, specs: tools.specs, permissionsVersion: tools.permissionsVersion,
+    includeSubagents: offersSubagents(tools), review: tools.review,
+  });
+}
+/**
+ * v1.3.3: does this message open a new GPT thread? The one answer for Agent.send, which opens it, and
+ * Sessions.send, which then adds the chat so far. Two comparisons of their own had drifted apart: with
+ * tools on, the whole chat went into the same thread again with every message.
+ */
+function needsNewThread(agent, { cwd, mode = 'project', access = 'ask', task = '', allowCommands, internet, untrusted, background, subagentTools } = {}) {
+  return (
+    !agent.threadId ||
+    agent.cwd !== cwd ||
+    agent.mode !== mode ||
+    agent.access !== access ||
+    agent.task !== task ||
+    !!agent.hasSubagentTools !== hasTools(subagentTools) ||
+    (agent.toolSignature || '') !== toolSignature(subagentTools) ||
+    !!agent.allowCommands !== (allowCommands === true) ||
+    !!agent.internet !== (internet === true && !untrusted && !background)
+  );
+}
 class Agent extends EventEmitter {
   constructor(root, launch = launchSpec, userData = null) {
     super();
@@ -240,6 +268,7 @@ class Agent extends EventEmitter {
     if (!path.isAbsolute(cwd) || !fs.statSync(cwd).isDirectory())
       throw new Error('Geçerli bir proje klasörü seçin.');
     this.busy = true;
+    let opened = false;
     try {
       const a = await this.account();
       signal?.throwIfAborted();
@@ -255,23 +284,9 @@ class Agent extends EventEmitter {
           throw new Error('Bu model için geçerli bir efor seçimi değil.');
       }
       signal?.throwIfAborted();
-      const wantsSubagentTools = Boolean(subagentTools?.specs?.length && typeof subagentTools?.execute === 'function');
-      const wantsHasSubagents = wantsSubagentTools && subagentTools?.includeSubagents !== false;
-      const nextToolSig = subagentTools ? require('./mcp/contracts.cjs').schemaHash({
-        signature: subagentTools.signature, specs: subagentTools.specs, permissionsVersion: subagentTools.permissionsVersion,
-        includeSubagents: wantsHasSubagents, review: subagentTools.review,
-      }) : '';
-      if (
-        !this.threadId ||
-        this.cwd !== cwd ||
-        this.mode !== mode ||
-        this.access !== access ||
-        this.task !== task ||
-        this.hasSubagentTools !== wantsSubagentTools ||
-        (this.toolSignature || '') !== nextToolSig ||
-        !!this.allowCommands !== (allowCommands === true) ||
-        !!this.internet !== live
-      ) {
+      const wantsSubagentTools = hasTools(subagentTools);
+      const wantsHasSubagents = offersSubagents(subagentTools);
+      if (needsNewThread(this, { cwd, mode, access, task, allowCommands, internet, untrusted, background, subagentTools })) {
         const base = threadParams(cwd, model, mode, access, {
           subagent: subagent === true,
           allowCommands: allowCommands === true,
@@ -280,7 +295,8 @@ class Agent extends EventEmitter {
           subagentTools: wantsHasSubagents,
           review: !!subagentTools?.review,
           extraInstructions: subagentTools?.extraInstructions || '',
-          teamInstruction: subagentTools?.teamInstruction || '',
+          // nothing to encourage when the permissions took run_subagents out of the list
+          teamInstruction: subagentTools?.specs?.some((s) => s.name === 'run_subagents') ? subagentTools.teamInstruction || '' : '',
         });
         // the task's settings are added to the thread's, never put in their place (the project sandbox's
         // own network switch was lost with "Web'de ara")
@@ -297,13 +313,14 @@ class Agent extends EventEmitter {
           60000,
         );
         this.threadId = r.thread.id;
+        opened = true;
         this.cwd = cwd;
         this.model = model;
         this.mode = mode;
         this.access = access;
         this.task = task;
         this.hasSubagentTools = wantsSubagentTools;
-        this.toolSignature = nextToolSig;
+        this.toolSignature = toolSignature(subagentTools);
         this.allowCommands = allowCommands === true;
         this.internet = live;
         this.items.clear();
@@ -338,6 +355,8 @@ class Agent extends EventEmitter {
       return { threadId: this.threadId, turnId: r.turn.id };
     } catch (e) {
       this.busy = false;
+      // v1.3.3: a thread whose first message never arrived does not know the chat; the next message opens another
+      if (opened) this.threadId = null;
       this.dynamicAbort?.abort();
       this.dynamicAbort = null;
       this.subagentTools = null;
@@ -613,4 +632,4 @@ class Agent extends EventEmitter {
     rpc?.stop();
   }
 }
-module.exports = { Agent, launchSpec };
+module.exports = { Agent, launchSpec, toolSignature, needsNewThread };

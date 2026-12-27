@@ -37,7 +37,8 @@ NEVER = re.compile(
     r'|(^|/)(\.env(\..*)?|Charles-creator\.json|charles-install\.json|charles-manifest\.json|personal\.json'
     r'|companion\.json|charles-history\.(json|sqlite)[^/]*|preferences\.json|subagents\.json(\.bak|\.tmp(-a)?)?'
     r'|mcp-(?:servers|permissions|metrics)\.json(\.bak|\.tmp(-a)?|\.corrupt-[^/]*)?'
-    r'|[^/]*\.enc\.json(\.bak|\.tmp(-a)?|\.corrupt-[^/]*)?|[^/]*\.key|[^/]*\.pem|[^/]*\.log)$',
+    r'|[^/]*\.enc\.json(\.bak|\.tmp(-a)?|\.corrupt-[^/]*)?|[^/]*\.key|[^/]*\.pem|[^/]*\.log)$'
+    r'|^Microsoft/Windows/PowerShell/ModuleAnalysisCache$',
     re.I,
 )
 # v1.0.0: Electron's downloader and its own dependencies (development only: npm's postinstall of

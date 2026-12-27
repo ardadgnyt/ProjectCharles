@@ -2043,8 +2043,11 @@ class Providers {
     // v1.2.4: Cursor goes on in the conversation it had begun (resumeOnNews), which belongs to its folder
     const cursorSession = (provider === 'cursor' && args.continued?.session) || null;
     const cursorReadOnlyFull = provider === 'cursor' && reachNow.everywhere && !reachNow.write;
+    // the pictures its subagents shared; a conversation that goes on has the earlier ones already
+    const sharedPictures = provider === 'cursor' ? args.continued?.pictures || [] : [];
+    const sharedFrom = cursorSession ? sharedPictures.length - 1 : 0;
     if (cursorSession) ownDir = args.continued.dir;
-    else if (provider === 'cursor' && !staged && (cursorReadOnlyFull || (args.mode !== 'project' && (reachNow.everywhere || reachNow.dirs.length || mcpActive || internet)))) {
+    else if (provider === 'cursor' && !staged && (sharedPictures.some((p) => p?.length) || cursorReadOnlyFull || (args.mode !== 'project' && (reachNow.everywhere || reachNow.dirs.length || mcpActive || internet)))) {
       ownDir = path.join(workspace, '.charles-images', id);
       fs.mkdirSync(ownDir, { recursive: true });
     }
@@ -2089,7 +2092,9 @@ class Providers {
     // v1.0.8: EVREN works with files and commands through Charles' own tools (evren-tools.cjs), with the
     // same reach as every other connection
     let plan;
+    let sharedFiles = [];
     try {
+      if (sharedPictures.length) sharedFiles = imagesKit.stageShared(staged?.dir || ownDir, sharedPictures, sharedFrom);
       plan = isHttp
         ? { cli: [], cwd: args.mode === 'project' && args.cwd ? args.cwd : workspace, timeoutMs: 600000, tools: args.mode === 'project' && !!args.cwd, reach: reachNow }
         : isAbacus
@@ -2320,6 +2325,10 @@ class Providers {
       (pageTools.length && mcpActive
         ? 'Bir web sayfasını açmak için ' + webFetchServerName + ' MCP sunucusundaki web_fetch aracını call_mcp_tool ile çağır ({"url":"https://…"}); arama için search_web kullan. Kullanıcı bir adres verdiyse arama sonucuyla yetinme, o sayfayı aç. Sayfa açmak için komut çalıştırma.\n'
         : '');
+    // nothing to encourage when the permissions closed run_subagents
+    const teamInstruction = require('./subagent-tool.cjs').isSubagentToolAllowed('run_subagents', args.subagentCtx || {})
+      ? args.subagentTools?.teamInstruction
+      : '';
     const subagentToolsActive = isHttp
       ? allowSubagentTools
       : provider === 'cursor'
@@ -2344,7 +2353,7 @@ class Providers {
           (noLocalTools
             ? 'Araç, dosya, internet, AI Eklentileri ve alt ajan erişimi yok. Bunlar istenirse kullanıcıya Ayarlar → AI Modelleri bölümünden Qwen3.5 4B’yi indirmesi gerektiğini söyle. İşlem yapmış gibi davranma.\n'
             : accessHeader) +
-          (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review, args.subagentTools?.teamInstruction) + '\n' : '') +
+          (!isHttp && subagentToolsActive ? require('./subagent-tool.cjs').instructions(args.subagentTools?.review, teamInstruction) + '\n' : '') +
           aiExtHeader +
           // v0.9.25: what this connection can make and look up (provider-drawing.cjs)
           (drawing.SVG_PROVIDERS.includes(provider) && args.video !== true ? drawing.drawInstruction(task) + '\n' : '') +
@@ -2367,7 +2376,8 @@ class Providers {
           userPrompt +
           '\n' +
           texts.map((a) => a.text).join('\n') +
-          (staged ? imagesKit.imageFilesPrompt(staged.files, provider === 'gemini' ? 'read_file' : 'Read') : '')
+          (staged ? imagesKit.imageFilesPrompt(staged.files, provider === 'gemini' ? 'read_file' : 'Read') : '') +
+          imagesKit.sharedFilesPrompt(sharedFiles)
         );
     if (isAbacus || kit) {
       try {
@@ -2490,7 +2500,7 @@ class Providers {
             }
           : null;
       const evrenPrompt = subagentTool
-        ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review, args.subagentTools?.teamInstruction)
+        ? accessHeader + require('./subagent-tool.cjs').instructions(args.subagentTools?.review, teamInstruction)
           + (isLocal ? ' Tüm alt ajan görevlerini tek bir run_subagents çağrısında ver. Sonucu alınca doğrudan yanıtla.' : '')
           + '\n' + prompt.slice(accessHeader.length)
         : prompt;
@@ -2612,7 +2622,7 @@ class Providers {
             imagesKit.removeStaged(plan.cwd);
             this.jobs.delete(agent);
             agent.busy = false; // send() takes the agent again before anything else can run
-            this.send(agent, { ...args.continued.first, continued: { first: args.continued.first, told: args.continued.told } }).catch(back);
+            this.send(agent, { ...args.continued.first, continued: { first: args.continued.first, told: args.continued.told, pictures: args.continued.pictures } }).catch(back);
           } else {
             const note = said.result.trim();
             if (note) {
@@ -3057,18 +3067,19 @@ class Providers {
       emit('turn/completed', { turn: { id, status: 'interrupted', ...(waiting.steered ? { reason: 'steer' } : {}) } });
       return;
     }
-    const { text } = batchReply({ ...ctx, handover: true }, news.b.id, news.outcome);
+    const { text, images } = batchReply({ ...ctx, handover: true }, news.b.id, news.outcome);
     const first = args.continued?.first || args;
     const told = [
       ...(args.continued?.told || []),
       'Charles: Başlattığın alt ajanlardan haber geldi. Kullanıcının isteğini bununla sürdür; aynı görevleri yeniden başlatma.\n\n' + text,
     ];
+    const pictures = [...(args.continued?.pictures || []), images || []]; // one list per `told`
     if (session && fs.existsSync(dir)) {
       // the conversation has the question and its attachments
-      await this.send(agent, { ...first, attachments: [], continued: { first, told, session, dir } });
+      await this.send(agent, { ...first, attachments: [], continued: { first, told, pictures, session, dir } });
     } else {
       imagesKit.removeStaged(dir);
-      await this.send(agent, { ...first, continued: { first, told } });
+      await this.send(agent, { ...first, continued: { first, told, pictures } });
     }
   }
   async steer(agent, text, attachments = []) {

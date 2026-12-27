@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.2-stable" aria-label="v1.3.2 Stable" title="v1.3.2 Stable"><img alt="v1.3.2 Stable" src="https://img.shields.io/badge/version-v1.3.2%20stable-b9da78?style=flat-square"></a>
+  <a href="https://github.com/ardadgnyt/ProjectCharles/releases/tag/v1.3.3-stable" aria-label="v1.3.3 Stable" title="v1.3.3 Stable"><img alt="v1.3.3 Stable" src="https://img.shields.io/badge/version-v1.3.3%20stable-b9da78?style=flat-square"></a>
   <img alt="Windows 10 and 11, 64-bit" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-88c8ef?style=flat-square">
   <a href="LICENSE" aria-label="GPL v3 or later" title="GPL v3 or later"><img alt="GPL v3 or later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f3c796?style=flat-square"></a>
 </p>
@@ -34,8 +34,8 @@
 
 | Windows x64 | Package | Checksum |
 | --- | --- | --- |
-| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-setup-1.3.2.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-setup-1.3.2.zip.sha256) |
-| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-update-1.3.2.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-update-1.3.2.zip.sha256) |
+| **First installation** | [Setup ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.3-stable/charles-setup-1.3.3.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.3-stable/charles-setup-1.3.3.zip.sha256) |
+| **Existing installation** | [Update ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.3-stable/charles-update-1.3.3.zip) | [SHA-256](https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.3-stable/charles-update-1.3.3.zip.sha256) |
 
 For a first install, verify the setup ZIP, extract it and run **CharlesSetup.exe**. The installer is currently unsigned; see [Kaspersky scan results](#kaspersky-scan-results) and [code signing details](docs/SIGNING.md). The archive includes the executable’s own checksum.
 
@@ -91,7 +91,7 @@ Select a feature for instructions and screenshots.
 - **[Image inspection](docs/FEATURES.md#feature-inspection)** — See the image under its inspection step as soon as Charles receives it.
 - **[Interactive previews](docs/FEATURES.md#feature-interactive)** — Try sliders, charts and small designs beside the terminal.
 - **[Cross-provider subagents](docs/FEATURES.md#feature-agents)** — Give up to six tasks to different models and follow their progress.
-- **[Subagent teams](docs/FEATURES.md#feature-agents)** — Build teams in the Subagents tab, choose the Charles provider in the model picker and watch provider-native subagents in the panel.
+- **[Subagent teams](docs/FEATURES.md#feature-agents)** — Build teams in the Subagents tab (with lead and subagent effort lists determined by the selected provider's model), let the lead delegate automatically via `run_subagents` without extra per-message prompts when encouragement is enabled in Settings or on the team, choose the Charles provider in the model picker and watch provider-native subagents in the panel. Provider and session rules still apply. Some sessions require an explicit delegation request.
 - **[Git worktrees](docs/FEATURES.md#feature-worktrees)** — Separate concurrent edits in Git projects.
 - **[Shadow Checkpoints](docs/FEATURES.md#feature-worktrees)** — Restore earlier file states in folders that are not Git repositories.
 - **[Agent messages and images](docs/FEATURES.md#feature-sharing)** — Pass a screenshot or finding to the lead or another task.
@@ -127,7 +127,7 @@ Select a feature for instructions and screenshots.
 - **[Reminders](docs/FEATURES.md#feature-reminders)** — Add a task from the island and check it off when done.
 - **[Google services](docs/FEATURES.md#feature-google)** — Read Gmail, search Drive and manage calendar connections.
 - **[Email](docs/FEATURES.md#feature-mail)** — Read important email and ask about it in chat.
-- **[Notifications and WhatsApp](docs/FEATURES.md#feature-alerts)** — Preview messages and reply from a notification card.
+- **[Notifications and WhatsApp](docs/FEATURES.md#feature-alerts)** — Open **Island → Tools → WhatsApp** using the same GOWA QR session from **Settings → Services → WhatsApp** (no separate window or new QR scan). Click a notification row or its right arrow to read recent messages and reply inside the card. The reply arrow opens quick replies. Use the diagonal arrows to open the selected chat in the full island panel. In the tool, switch between compact and expanded views for voice messages, attachments, camera, contacts, polls, emoji, clickable web links, reactions and local favorites. Paste a photo with **Ctrl+V** to preview it, add a caption or remove it before sending. Documents show their filenames. Videos show a preview picture in chats, the media gallery and notification cards. Play videos with sound and seek controls from a chat, the media gallery or a notification card. Right-click a photo to copy it or choose **Save image as**. Use **Save as** for videos, documents, audio and voice messages. Right-click your own or incoming messages to see available actions, including reply, copy, forward, pin, edit and delete. Select the chat header to view a contact or group. **Media, links, and docs** appears above the group members. Charles loads photo and video previews as you scroll through synced media. Older photos and videos may be unavailable if WhatsApp no longer supplies the file. For communities, GOWA supplies the available parent and linked groups. Group permissions determine who can edit the name or description, add or remove members, manage admins and reset invitation links. GOWA executes actions while pin display states and received timestamps stay in session memory. Chats update live and use the last message time. Voice notes show a waveform computed from the recording. The sticker picker includes downloads from synced chat history. The expanded toolbar has four buttons in order — back, refresh, collapse, and a separate **Open in WhatsApp app** button (opens the desktop app, or WhatsApp Web in your browser if unavailable). Outgoing messages show a clock while pending, a single gray tick on GOWA server acknowledgement, double gray ticks on delivery, double blue ticks on read receipts, and a blue microphone when voice messages are played. In group chats, status ticks match WhatsApp's official rule: a single gray tick on server acknowledgement, double gray ticks only when delivered to every participant, double blue ticks only when every participant has read the message, and a blue microphone only when every participant has played a voice message (read and played are separate; incomplete or uncertain participant data or delivery receipts stay at most a single gray tick). Voice/video calls, GIPHY, and Clear Chat are not supported; GOWA is unofficial and carries an account restriction risk.
 - **[Home Assistant](docs/FEATURES.md#feature-smart)** — Check sensors and control lights, plugs, curtains or climate.
 
 ## Modules
@@ -151,6 +151,23 @@ Choose a [module ZIP](https://github.com/ardadgnyt/ProjectCharles/releases/tag/M
 
 </details>
 
+<details>
+<summary>WhatsApp in the island and notification cards</summary>
+
+![Read and reply in the notification card](docs/images/whatsapp-notification.png)
+
+![WhatsApp expanded dual-pane panel in the island](docs/images/whatsapp-island.png)
+
+![WhatsApp compact conversation view in the island](docs/images/whatsapp-compact.png)
+
+![Right-click menu for your own message](docs/images/whatsapp-message-menu.png)
+
+![Copy or save a WhatsApp photo](docs/images/whatsapp-image-menu.png)
+
+![Preview a pasted image and add a caption](docs/images/whatsapp-photo-draft.png) ![Video playback in a compact conversation](docs/images/whatsapp-video.png)
+
+</details>
+
 <sub>Tour screenshots use sample data and simulated agent activity. See the [illustrated guide](docs/FEATURES.md) for individual tools.</sub>
 
 ## Privacy and resources
@@ -161,21 +178,12 @@ Charles stores chats, settings and Windows-encrypted (DPAPI) account keys in `%A
 
 ## Kaspersky scan results
 
-Release **v1.3.2 Stable** was scanned locally on 26 December 2026 with **Kaspersky 21.27.6.532** (databases released `2026-12-25 19:43:00` full, deep scan with iChecker and iSwift disabled) and returned **0 detections, 0 suspicions, and 0 errors**:
-
-| File | Objects scanned | Result | SHA-256 |
-| --- | --- | --- | --- |
-| `CharlesSetup.exe` *(inside `charles-setup-1.3.2.zip`)* | 9,490 / 9,490 OK | 0 detections | `ae66acc4f721c2b9f312be863a335a396fad25fa3396255c3b01ae18739e3fd6` |
-| `charles-update-1.3.2.zip` | 4,129 / 4,129 OK | 0 detections | `8151371ca43e151ac94d4cf1e2e6f856df62d5dec3eb3562f0618c6455684aea` |
-
-- `charles-setup-1.3.2.zip` SHA-256: `0cf1de1ae51ba9de5e12669e80521b882ac0fd69bb9f5b379c88ee203793ebd5`
-- Full scan statistics and log excerpts: [docs/SCAN-v1.3.2.md](docs/SCAN-v1.3.2.md) · [Code signing details](docs/SIGNING.md)
-- Note: the Windows installer is unsigned, and a local antivirus scan cannot verify publisher identity or guarantee safety.
+See the [scan report and SHA-256 checksums for v1.3.3](https://github.com/ardadgnyt/ProjectCharles/blob/main/docs/SCAN-v1.3.3.md). The installer is unsigned. A local scan cannot verify publisher identity or guarantee safety.
 
 <details>
 <summary><strong>Developer resources and source setup</strong></summary>
 
-[Developer guide](DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Update format](docs/UPDATES.md)
+[Developer guide](DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Update format](docs/UPDATES.md) · [Releasing](docs/RELEASING.md)
 
 ### Running from source
 

@@ -5,6 +5,7 @@ import { zh as checkpoints130 } from './130-checkpoints';
 import { zh as components130 } from './130-components';
 import { zh as steps130 } from './130-steps';
 import { zh as sync130 } from './130-sync';
+import { zh as whatsapp133 } from './133-whatsapp';
 
 export const chinese: Record<string, string> = {
   ...teams130,
@@ -12,6 +13,7 @@ export const chinese: Record<string, string> = {
   ...components130,
   ...steps130,
   ...sync130,
+  ...whatsapp133,
   "Source": "源代码",
   "Interactive preview": "交互式预览",
   "Preview unavailable.": "预览不可用。",

@@ -2562,4 +2562,22 @@ quota = usageUI(
   onLowQuota,
   (provider) => ({ id: steer.currentRoom(), working: busy && quotaProvider(turnModel || model.value) === provider }),
 );
-islandShelf({ api, notice, attempt });
+islandShelf({ api, notice, attempt, whatsappSettings: () => {
+  panelUI.openSettings('connections');
+  // the dialog and its page open a moment later (workspace.ts openSettings, extras.ts): scroll once
+  // the card is on screen, not in the next frame, when it was still hidden and nothing moved
+  const until = Date.now() + 3000;
+  const show = () => {
+    const card = document.querySelector<HTMLElement>('.plugin-card[data-plugin=whatsapp]');
+    if (card?.offsetParent) card.scrollIntoView({ block: 'center' });
+    else if (Date.now() < until) window.setTimeout(show, 50);
+  };
+  window.setTimeout(show, 50);
+} });
+// v1.3.3: a Windows file picker opened from the WhatsApp panel takes the focus; the island folded behind
+// it and the chosen file had no chat left to go to. The shelf is held until the picker is closed.
+const waPicker = (e: Event) =>
+  e.target instanceof HTMLInputElement && e.target.type === 'file' && !!e.target.closest('.wp-root');
+const waHold = (on: boolean) => void Promise.resolve(api.shelfHold?.(on)).catch(() => {});
+document.addEventListener('click', (e) => waPicker(e) && waHold(true), true);
+for (const type of ['change', 'cancel']) document.addEventListener(type, (e) => waPicker(e) && waHold(false), true);

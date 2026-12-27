@@ -5,7 +5,7 @@
 # See docs/PACKAGE-MANAGERS.md.
 
 PackageIdentifier: HzPederPan.Charles
-PackageVersion: 1.3.2
+PackageVersion: 1.3.3
 Platform:
   - Windows.Desktop
 InstallerType: zip
@@ -24,7 +24,7 @@ AppsAndFeaturesEntries:
     InstallerType: exe
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.2-stable/charles-setup-1.3.2.zip
-    InstallerSha256: 0CF1DE1AE51BA9DE5E12669E80521B882AC0FD69BB9F5B379C88EE203793EBD5
+    InstallerUrl: https://github.com/ardadgnyt/ProjectCharles/releases/download/v1.3.3-stable/charles-setup-1.3.3.zip
+    InstallerSha256: 87FFCDF8FA81810DA012B685DB91A74388AD8E64C7C3FBE32A6ED9B2A230E5FF
 ManifestType: installer
 ManifestVersion: 1.6.0

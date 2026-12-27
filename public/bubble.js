@@ -240,7 +240,7 @@ const mailHost = element('div', 'mail-host');
 waHost.hidden = true;
 mailHost.hidden = true;
 stack.append(waHost, mailHost);
-window.bubble.onItems((data = {}) => {
+window.bubble?.onItems((data = {}) => {
   let { items, more, wa, language, words } = data;
   if (typeof language === 'string') lang = language;
   if (words && typeof words === 'object') WORDS = words;
@@ -312,12 +312,14 @@ const G = {
   smile: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z|M8.7 14.2c1.8 2 4.8 2 6.6 0|M9.3 9.8h.01M14.7 9.8h.01',
   check: 'm6 12.5 4 4 8-9',
   open: 'M14 4.5h5.5V10|M19.5 4.5 11 13|M18 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V7.5A1.5 1.5 0 0 1 6 6h4',
+  expand: 'M14.5 4.5h5v5|M19.5 4.5 14 10|M9.5 19.5h-5v-5|M4.5 19.5 10 14',
   quick: 'M4.5 11.5 20 4.5l-6.5 15-2.5-6z|M11 13.5 20 4.5',
 };
 const EMOJIS = ['👍', '🙂', '😂', '❤️', '🙏', '👌', '😊', '🎉'];
 let waItems = [];
 let waView = { mode: 'collapsed', chat: '', draft: '', error: '' };
 let waConversation = null;
+let draftChat = ''; // the chat waView.draft was written for
 const ago = (t) => {
   const s = Math.max(0, (Date.now() - Number(t || 0)) / 1000);
   if (s < 60) return T('şimdi');
@@ -370,6 +372,10 @@ function brand() {
   return b;
 }
 const find = (chat) => waItems.find((i) => i.chat === chat);
+const openFull = (chat) => {
+  const keepDraft = waView.chat === chat && (waView.mode === 'sending' || !!waView.draft);
+  void window.bubble.wa('open', { chat, keepDraft }).catch(() => {});
+};
 // One countdown per chat. Photo/name updates do not extend it. A draft or a
 // pending send owns its card until that view closes, even if keyboard focus moves.
 let waAutoClose = false;
@@ -415,7 +421,12 @@ function waUpdate(list) {
     return;
   }
   // a reply being typed or sent is never redrawn under the user's hands
-  if (['compose', 'sending'].includes(waView.mode) && find(waView.chat)) return;
+  if (['compose', 'sending'].includes(waView.mode) && find(waView.chat)) {
+    // v1.3.3: only the messages above it follow a deletion or an edit
+    const open = find(waView.chat);
+    if (open.gone || open.amended) refreshThread(open);
+    return;
+  }
   if (waView.chat && !find(waView.chat)) waView = { mode: 'collapsed', chat: '', draft: '', error: '' };
   paintWa();
 }
@@ -432,19 +443,33 @@ function row(item, onOpen) {
   r.append(avatar(item), body);
   // v0.8.11: a photo shows as a small picture at the end of the row
   if (photoOk(item.image)) r.append(photo(item.image, 'wa-thumb'));
+  else if (item.media === 'Video' && item.last) {
+    void still(item.chat, item.last).then((src) => src && body.after(element('span', 'wa-thumb-video', photo(src, 'wa-thumb', 'Video'))));
+  }
   r.append(element('small', 'wa-time', ago(item.at)));
+  let lastOpen = 0;
+  const openRow = () => {
+    const now = Date.now();
+    if (quiet() || now - lastOpen < 350) return;
+    lastOpen = now;
+    onOpen();
+  };
   r.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || quiet()) return;
     if (e.target.closest('button')) return;
     e.preventDefault();
-    onOpen();
+    openRow();
   });
   r.onclick = (e) => {
     if (e.target.closest('button')) return;
-    if (!quiet()) onOpen();
+    openRow();
   };
   r.onkeydown = (e) => {
-    if (e.key === 'Enter' || e.key === ' ') onOpen();
+    if (e.target !== r) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openRow();
+    }
   };
   return r;
 }
@@ -491,6 +516,7 @@ function singleCard(item) {
   actions.append(
     iconButton('reply', T('Hızlı yanıtlar'), () => setView({ mode: 'quick', chat: item.chat })),
     iconButton('next', T('Yanıt yaz'), () => openChat(item.chat)),
+    iconButton('expand', T('WhatsApp’ı büyüt'), () => openFull(item.chat), 'wa-expand'),
   );
   r.append(actions);
   r.querySelector('.wa-time').remove();
@@ -541,7 +567,13 @@ function foldedCard() {
   r.tabIndex = 0;
   r.setAttribute('role', 'button');
   r.setAttribute('aria-expanded', 'false');
-  r.append(brand(), stackEl, element('span', 'wa-body', title, sub), iconButton('down', T('Mesajları göster'), () => setView({ mode: 'list' })));
+  const foldedActions = element(
+    'span',
+    'wa-actions',
+    iconButton('expand', T('WhatsApp’ı büyüt'), () => openFull(waItems[0]?.chat || ''), 'wa-expand'),
+    iconButton('down', T('Mesajları göster'), () => setView({ mode: 'list' })),
+  );
+  r.append(brand(), stackEl, element('span', 'wa-body', title, sub), foldedActions);
   r.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || quiet() || e.target.closest('button')) return;
     e.preventDefault();
@@ -551,15 +583,37 @@ function foldedCard() {
     if (e.target.closest('button')) return;
     if (!quiet()) setView({ mode: 'list' });
   };
+  r.onkeydown = (e) => {
+    if (e.target !== r) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setView({ mode: 'list' });
+    }
+  };
   return card(r, dismissButton());
 }
 function listCard() {
   const head = element('div', 'wa-head');
-  head.append(brand(), element('strong', 'wa-title', 'WhatsApp · ' + waItems.length + T(' sohbet')), iconButton('down', T('Daralt'), () => setView({ mode: 'collapsed', chat: '' }), 'flip'));
+  const headActions = element(
+    'span',
+    'wa-actions',
+    iconButton('expand', T('WhatsApp’ı büyüt'), () => openFull(waItems[0]?.chat || ''), 'wa-expand'),
+    iconButton('down', T('Daralt'), () => setView({ mode: 'collapsed', chat: '' }), 'flip'),
+  );
+  head.append(brand(), element('strong', 'wa-title', 'WhatsApp · ' + waItems.length + T(' sohbet')), headActions);
   const list = element('div', 'wa-list');
   for (const i of waItems) {
     const r = row(i, () => openChat(i.chat));
-    r.append(iconButton('reply', T('Hızlı yanıtlar'), () => setView({ mode: 'quick', chat: i.chat })));
+    const actions = element(
+      'span',
+      'wa-actions',
+      iconButton('reply', T('Hızlı yanıtlar'), () => setView({ mode: 'quick', chat: i.chat })),
+      iconButton('next', T('Yanıt yaz'), () => openChat(i.chat)),
+      iconButton('expand', T('WhatsApp’ı büyüt'), () => openFull(i.chat), 'wa-expand'),
+    );
+    r.querySelector('.wa-time').remove();
+    r.querySelector('.wa-line').append(element('small', 'wa-time', ago(i.at)));
+    r.append(actions);
     list.append(r);
   }
   return card(head, list, dismissButton());
@@ -569,7 +623,13 @@ function quickCard(item) {
   const t = element('strong', 'wa-title', T('Hızlı yanıtlar'));
   const to = element('small', 'wa-to', item.name);
   to.setAttribute('translate', 'no');
-  head.append(glyph(G.quick, 'wa-glyph wa-head-icon'), element('span', 'wa-head-text', t, to), iconButton('close', T('Kapat'), () => setView({ mode: waItems.length > 1 ? 'list' : 'collapsed', chat: '' })));
+  const headActions = element(
+    'span',
+    'wa-actions',
+    iconButton('expand', T('WhatsApp’ı büyüt'), () => openFull(item.chat), 'wa-expand'),
+    iconButton('close', T('Kapat'), () => setView({ mode: waItems.length > 1 ? 'list' : 'collapsed', chat: '' })),
+  );
+  head.append(glyph(G.quick, 'wa-glyph wa-head-icon'), element('span', 'wa-head-text', t, to), headActions);
   const list = element('div', 'wa-quick');
   for (const text of item.quickReplies || []) {
     const b = element('button', 'wa-quick-row');
@@ -587,46 +647,215 @@ function quickCard(item) {
 }
 async function openChat(chat) {
   waConversation = null;
-  setView({ mode: 'compose', chat, error: '' });
+  // v1.3.3: a draft stays with its chat; it came up in the next chat opened, one Enter from being sent
+  setView({ mode: 'compose', chat, draft: draftChat === chat ? waView.draft : '', error: '' });
+  const view = waView;
   try {
-    waConversation = await window.bubble.wa('conversation', { chat });
-    void window.bubble.wa('read', { chat }).catch(() => {});
-    if (waView.mode === 'compose' && waView.chat === chat) {
-      const box = waHost.querySelector('.wa-thread');
-      if (box) box.replaceWith(thread(find(chat)));
-      resize();
+    // v1.3.3: the text comes first; while a slow photo is on its way the open chat asks again
+    for (let round = 0; round < 15; round++) {
+      const conversation = await window.bubble.wa('conversation', { chat });
+      if (waView !== view || waView.mode !== 'compose' || waView.chat !== chat) return;
+      waConversation = conversation;
+      void window.bubble.wa('read', { chat }).catch(() => {});
+      refreshThread(find(chat));
+      if (!conversation.waiting) return;
     }
   } catch {}
+}
+/** Draws the open chat's messages again. A video that plays or loads keeps its line, so it goes on. */
+function refreshThread(item) {
+  const box = waHost.querySelector('.wa-thread');
+  if (!box) return;
+  const old = [...box.children];
+  const lines = [...thread(item).children].map((line) => {
+    const busy = line.dataset.id && old.find((x) => x.dataset.id === line.dataset.id && x.querySelector('.wa-video, .wa-video-play:disabled'));
+    if (!busy) return line;
+    const was = busy.querySelector('.wa-caption');
+    if (was) was.textContent = line.querySelector('.wa-caption')?.textContent || '';
+    return busy;
+  });
+  for (const x of old) if (!lines.includes(x)) x.remove();
+  lines.forEach((line, i) => {
+    if (box.children[i] !== line) box.insertBefore(line, box.children[i] || null);
+  });
+  resize();
+}
+/** v1.3.3: an error under the open reply. Drawing the card again would stop a playing video. */
+function showWaError(text) {
+  waView.error = text;
+  let line = waHost.querySelector('.wa-error');
+  if (!line) {
+    line = element('p', 'wa-error');
+    waHost.querySelector('.wa-x').before(line);
+  }
+  line.textContent = text;
+  resize();
 }
 function photoOk(src) {
   return typeof src === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(src);
 }
-function photo(src, cls) {
+function photo(src, cls, alt = 'Fotoğraf') {
   const img = document.createElement('img');
   img.className = cls;
-  img.alt = 'Fotoğraf';
+  img.alt = alt;
   img.decoding = 'async';
   img.src = src;
   img.onload = () => resize();
   return img;
 }
+// v1.3.3: a video shows a still picture, like a photo. One video at a time is fetched for it, each once; the
+// app keeps the picture too. Drawn as in src/island/video-still.ts. '' = there is none (now).
+const stills = new Map();
+let stillQueue = Promise.resolve();
+function still(chat, id) {
+  const key = chat + '\n' + id;
+  let job = stills.get(key);
+  if (!job) {
+    job = stillQueue = stillQueue.then(async () => {
+      try {
+        const found = await window.bubble.wa('videoImage', { chat, id });
+        if (!found || found.image) return photoOk(found?.image) ? found.image : '';
+        const image = await videoStill(found.bytes, found.type);
+        void window.bubble.wa('videoImage', { chat, id, image }).catch(() => {});
+        return image;
+      } catch {
+        return '';
+      }
+    });
+    stills.set(key, job);
+    if (stills.size > 30) stills.delete(stills.keys().next().value);
+    void job.then((src) => src || setTimeout(() => stills.delete(key), 60000));
+  }
+  return job;
+}
+async function videoStill(bytes, type) {
+  if (!bytes?.length || !type?.startsWith('video/')) return '';
+  const video = document.createElement('video');
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  let timer;
+  try {
+    return await new Promise((done) => {
+      const draw = () => {
+        try {
+          const scale = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(video.videoWidth * scale);
+          canvas.height = Math.round(video.videoHeight * scale);
+          if (!canvas.width || !canvas.height) return done('');
+          canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+          done(canvas.toDataURL('image/jpeg', 0.8));
+        } catch {
+          done('');
+        }
+      };
+      timer = setTimeout(draw, 10000);
+      video.addEventListener('error', () => done(''), { once: true });
+      video.addEventListener('loadeddata', () => {
+        video.addEventListener('seeked', draw, { once: true });
+        video.currentTime = Number.isFinite(video.duration) ? Math.min(0.5, video.duration / 2) : 0; // the first frame is often black
+      }, { once: true });
+      video.muted = true;
+      video.preload = 'auto';
+      video.src = url;
+    });
+  } finally {
+    clearTimeout(timer);
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+function videoButton(chat, id) {
+  const label = element('span', 'wa-video-label');
+  const button = element('button', 'wa-video-play', label);
+  button.type = 'button';
+  const say = (text = '') => {
+    label.textContent = text || '▶';
+    button.setAttribute('aria-label', text || T('Videoyu oynat'));
+  };
+  say();
+  if (!id.startsWith('me-')) void still(chat, id).then((src) => {
+    if (!src) return;
+    button.classList.add('has-still');
+    button.prepend(photo(src, 'wa-video-still', ''));
+    resize();
+  });
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    say(T('Video yükleniyor…'));
+    const retry = () => {
+      button.disabled = false;
+      say(T('Video oynatılamadı. Tekrar dene'));
+    };
+    try {
+      const { bytes, type } = await window.bubble.wa('playVideo', { chat, id });
+      if (!button.isConnected || waView.chat !== chat) return;
+      if (!bytes?.length || !type?.startsWith('video/')) return retry();
+      const player = element('video', 'wa-video');
+      player.controls = true;
+      player.playsInline = true;
+      player.disablePictureInPicture = true;
+      player.setAttribute('aria-label', 'Video');
+      const url = URL.createObjectURL(new Blob([bytes], {type}));
+      const observer = new MutationObserver(() => {
+        if (player.isConnected) return;
+        observer.disconnect();
+        player.pause();
+        player.removeAttribute('src');
+        player.load();
+        URL.revokeObjectURL(url);
+      });
+      player.addEventListener('error', () => { retry(); player.replaceWith(button); resize(); }, { once:true });
+      button.replaceWith(player);
+      player.scrollIntoView({ block: 'nearest' });
+      observer.observe(waHost, { childList:true, subtree:true });
+      player.src = url;
+      resize();
+      await player.play().catch(() => {});
+    } catch { retry(); }
+  });
+  return button;
+}
 function thread(item) {
   const box = element('div', 'wa-thread');
   if (!item) return box;
+  // v1.3.3: a message deleted or edited meanwhile changes in the open thread too
+  if (waConversation?.chat === item.chat && Array.isArray(waConversation.messages)) {
+    if (Array.isArray(item.gone)) waConversation.messages = waConversation.messages.filter((m) => !item.gone.includes(m.id));
+    if (item.amended) waConversation.messages = waConversation.messages.map((m) => (m.id === item.amended.id ? { ...m, text: item.amended.text } : m));
+  }
   const list =
-    waConversation?.chat === item.chat
+    waConversation?.chat === item.chat && waConversation.messages.length
       ? waConversation.messages.slice(item.group ? -6 : -4)
       : [{ text: item.group ? String(item.text || '').replace(/^[^:]{1,80}: /, '') : item.text, media: item.media, image: item.image, mine: false, name: item.sender }];
   for (const m of list) {
     const line = element('p', 'wa-msg' + (m.mine ? ' mine' : ''));
     // v0.8.9: in a group every message says who wrote it
     if (item.group && !m.mine && m.name) line.append(element('strong', 'wa-from', m.name));
-    // v0.8.11: photos (and stickers) are shown; their caption, if any, goes below
-    if (photoOk(m.image)) {
+    if (m.id && ['video','video_note'].includes(m.kind)) {
+      line.dataset.id = m.id;
+      line.append(videoButton(item.chat, m.id));
+      if (m.text) line.append(element('span', 'wa-caption', m.text));
+    } else if (m.file && ['document', 'file'].includes(m.kind)) {
+      line.append(document.createTextNode(m.file));
+      if (m.text && m.text !== m.file && m.text !== m.media) line.append(element('span', 'wa-caption', m.text));
+    } else if (photoOk(m.image)) {
+      // v0.8.11: photos (and stickers) are shown; their caption, if any, goes below
       line.classList.add('has-photo');
       line.append(photo(m.image, 'wa-photo'));
       if (m.text) line.append(element('span', 'wa-caption', m.text));
     } else line.append(document.createTextNode(m.text || m.media || ''));
+    if (m.id && !m.id.startsWith('me-') && ['image','sticker','video','video_note','document','file','audio','ptt','voice'].includes(m.kind)) {
+      line.addEventListener('contextmenu', async (event) => {
+        event.preventDefault();
+        const chat = item.chat;
+        try { await window.bubble.wa('saveMenu', { chat, id: m.id, photo: ['image', 'sticker'].includes(m.kind) }); }
+        catch (error) {
+          if (waView.chat === chat && waView.mode === 'compose') showWaError(T(error.message || 'Ek kaydedilemedi.'));
+        }
+      });
+    }
     line.setAttribute('translate', 'no');
     box.append(line);
   }
@@ -644,6 +873,7 @@ function composeCard(item) {
     avatar(item),
     element('span', 'wa-head-text', name),
     element('small', 'wa-time', ago(item.at)),
+    iconButton('expand', T('WhatsApp’ı büyüt'), () => openFull(item.chat), 'wa-expand'),
   );
   const body = [head, thread(item)];
   if (waView.mode === 'sending') {
@@ -667,11 +897,12 @@ function composeCard(item) {
   const sendB = iconButton('send', T('Gönder'), () => void send(item, input.value), 'wa-send');
   const sync = () => {
     waView.draft = input.value;
+    draftChat = item.chat;
     sendB.disabled = !input.value.trim();
   };
   input.oninput = sync;
   input.onkeydown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       if (input.value.trim()) void send(item, input.value);
     }
@@ -710,7 +941,7 @@ function sentCard(item) {
   const open = element('button', 'wa-open');
   open.type = 'button';
   open.append(glyph(G.open), element('span', '', T('Sohbeti aç')));
-  actOnPress(open, () => void window.bubble.wa('open', { chat: item.chat }).catch(() => {}));
+  actOnPress(open, () => openChat(item.chat));
   const r = row({ ...item, unread: 0 }, () => openChat(item.chat));
   return card(r, element('div', 'wa-done', ok, open), dismissButton(item));
 }
@@ -727,7 +958,7 @@ async function send(item, text) {
     await Promise.race([
       window.bubble.wa('reply', { chat: item.chat, text }),
       new Promise((_, reject) => {
-        timeoutId = setTimeout(() => reject(Error('Yanıt zaman aşımına uğradı; tekrar dene.')), 15000);
+        timeoutId = setTimeout(() => reject(Error('WhatsApp’tan yanıt gelmedi; gönderilmiş olabilir. Yeniden göndermeden önce sohbeti kontrol et.')), 15000);
       }),
     ]);
     if (seq !== sendSeq) return;
@@ -741,7 +972,7 @@ async function send(item, text) {
     }, 8000);
   } catch (e) {
     if (seq !== sendSeq) return;
-    setView({ mode: 'compose', chat: item.chat, draft: text, error: String(e.message || e).replace(/^Error: /, '') });
+    setView({ mode: 'compose', chat: item.chat, draft: text, error: T(String(e.message || e).replace(/^Error: /, '')) });
   } finally {
     clearTimeout(timeoutId);
   }

@@ -519,6 +519,7 @@ export function createSubagentsView(api?: any, syncPets?: (tasks: SubagentTask[]
 
     const titleEl = card.querySelector<HTMLElement>('.sa-title')!;
     titleEl.textContent = task.title;
+    titleEl.hidden = roleText === task.title;
 
     const modelEl = card.querySelector<HTMLElement>('.sa-model-pill')!;
     const modelText = formatProviderModel(task.provider, task.model, task.effort);

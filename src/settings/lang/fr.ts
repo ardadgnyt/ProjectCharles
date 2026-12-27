@@ -5,6 +5,7 @@ import { fr as checkpoints130 } from './130-checkpoints';
 import { fr as components130 } from './130-components';
 import { fr as steps130 } from './130-steps';
 import { fr as sync130 } from './130-sync';
+import { fr as whatsapp133 } from './133-whatsapp';
 
 export const french: Record<string, string> = {
   ...teams130,
@@ -12,6 +13,7 @@ export const french: Record<string, string> = {
   ...components130,
   ...steps130,
   ...sync130,
+  ...whatsapp133,
   "Source": "Source",
   "Interactive preview": "Aperçu interactif",
   "Preview unavailable.": "Aperçu indisponible.",

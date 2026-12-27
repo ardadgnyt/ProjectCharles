@@ -9,6 +9,7 @@ export const english130teams: Record<string, string> = {
     'When on, the main agent is guided to hand parallel research, code review and long analysis to subagents.',
   'Varsayılan Alt Ajanlar': 'Default subagents',
   'Varsayılan alt ajan modeli': 'Default subagent model',
+  'Varsayılan alt ajan efor düzeyi': 'Default subagent effort level',
   'Rol / uzmanlık notu (isteğe bağlı)': 'Role / expertise note (optional)',
   'Rol veya uzmanlık notu': 'Role or expertise note',
   Takımlar: 'Teams',

@@ -188,6 +188,7 @@ let win,
   chatOpen = false,
   shelfHeld = false,
   shelfHeight = 220,
+  shelfPanel = '',
   // v0.9.14: a tool (timer, colour picker) wants the closed notch: '' | 'timer' | 'color' | 'done'
   notchTool = '',
   focusQuiet = false,
@@ -239,7 +240,7 @@ let extras,
   lastInside = Date.now();
 const demo = process.argv.includes('--demo');
 const csp =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src charles-preview://local";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-src charles-preview://local";
 let layoutId = 0,
   layoutTarget = null,
   layoutPending = null,
@@ -669,6 +670,7 @@ function setWorkspace(on) {
     }
     hidden = false;
     expanded = true;
+    closeWhatsAppPanel();
     clearTimeout(blurTimer);
     clearTimeout(layoutTimer);
     layoutTarget = layoutPending = null;
@@ -921,7 +923,24 @@ function whatsappContacts() {
   return waContacts;
 }
 // v0.8.8: WhatsApp messages in Charles through the local gateway (app/plugins/whatsapp-live.cjs)
-let waLive = null;
+let waLive = null, cameraArmedUntil = 0, waMicArmedUntil = 0, waDeviceUsed = false;
+/** v1.3.3: the page may open one device only in the few seconds after the user asked for it. */
+function mediaAllowed(kind) {
+  if (kind === 'audio') return !micBlocked() && Date.now() < Math.max(micArmedUntil, waMicArmedUntil);
+  return kind === 'video' && Date.now() < cameraArmedUntil;
+}
+/** The WhatsApp panel is no longer on the shelf: its width and its device permits go with it. */
+function forgetWhatsAppPanel() {
+  shelfPanel = '';
+  cameraArmedUntil = waMicArmedUntil = 0;
+  waDeviceUsed = false;
+}
+/** Also closes it in the page (which stops its camera and recording), where no view change does so. */
+function closeWhatsAppPanel() {
+  const open = !!shelfPanel;
+  forgetWhatsAppPanel();
+  if (open && win && !win.isDestroyed()) win.webContents.send('charles-open-tool', 'home');
+}
 function whatsappLive() {
   if (!waLive) {
     const { WhatsAppLive } = require('./plugins/whatsapp-live.cjs');
@@ -935,6 +954,7 @@ function whatsappLive() {
           if (img.isEmpty()) return null;
           const { width, height } = img.getSize();
           if (Math.max(width, height) > 520) img = width >= height ? img.resize({ width: 520, quality: 'good' }) : img.resize({ height: 520, quality: 'good' });
+          img = require('./plugins/photo-orientation.cjs').upright(nativeImage, img, bytes);
           return 'data:image/jpeg;base64,' + img.toJPEG(82).toString('base64');
         } catch {
           return null;
@@ -959,9 +979,81 @@ function whatsappLive() {
       // Slime notices: a little happy face and a sound, like a new mail
       if (!update && !quiet && !focusQuiet && win && !win.isDestroyed()) win.webContents.send('whatsapp-message', { name: m.name });
     });
+    // v1.3.3: delivered / read: a bare signal for the open panel (which chat it was stays here)
+    waLive.on('chat-change', () => {
+      if (shelfPanel && win && !win.isDestroyed()) win.webContents.send('whatsapp-chat-change');
+    });
+    waLive.on('receipt', () => {
+      if (shelfPanel && win && !win.isDestroyed()) win.webContents.send('whatsapp-receipt');
+    });
   }
   return waLive;
 }
+// Chromium decodes WebP and GIF even when nativeImage only accepts PNG/JPEG.
+// Only the original bytes, base64-encoded, enter this isolated world. No file or chat metadata.
+async function clipboardBitmap(contents, bytes) {
+  const raw = nativeImage.createFromBuffer(bytes);
+  if (!raw.isEmpty()) return require('./plugins/photo-orientation.cjs').upright(nativeImage, raw, bytes);
+  const type = require('./plugins/whatsapp-live.cjs').photoType(bytes);
+  if (!['image/webp', 'image/gif'].includes(type)) return raw;
+  const png = await contents.executeJavaScriptInIsolatedWorld(133, [{ code: `
+    (async () => {
+      const img = new Image();
+      // A never-shown island may have no animation frames for decode() to finish.
+      const loaded = new Promise(resolve => {
+        img.onload = () => resolve(true);
+        img.onerror = () => resolve(false);
+      });
+      img.src = "data:${type};base64,${bytes.toString('base64')}";
+      if (!await loaded || img.naturalWidth * img.naturalHeight > 25000000) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      return canvas.toDataURL('image/png').split(',')[1];
+    })()
+  ` }]);
+  return png ? nativeImage.createFromBuffer(Buffer.from(png, 'base64')) : raw;
+}
+
+async function copyWhatsAppImage(live, args) {
+  const generation = live.photoGeneration;
+  const bytes = await require('./plugins/whatsapp-panel.cjs').imageBytes(live, args);
+  const image = await clipboardBitmap(win.webContents, bytes);
+  if (live.link !== 'connected' || live.photoGeneration !== generation) throw Error('Görsel kopyalanamadı.');
+  if (image.isEmpty()) throw Error('Görsel kopyalanamadı.');
+  await clip.writePicture(clipboard, require('electron').ClipboardItem, image.toPNG());
+  return true;
+}
+
+async function whatsAppSaveMenu(live, args, parent) {
+  const generation = live.photoGeneration;
+  const say = (text) => noticeText.say(v2?.data?.language, text);
+  const chosen = await new Promise(resolve => {
+    const items = [];
+    if (args.photo) items.push({ label: say('Görüntüyü kopyala'), click: () => resolve('copy') });
+    items.push({ label: say(args.photo ? 'Görüntüyü farklı kaydet…' : 'Farklı kaydet…'), click: () => resolve('save') });
+    Menu.buildFromTemplate(items).popup({ window: parent, callback: () => setImmediate(() => resolve(false)) });
+  });
+  if (!chosen || generation !== live.photoGeneration) return false;
+  if (chosen === 'copy') return copyWhatsAppImage(live, args);
+  return saveWhatsAppAttachment(live, args, parent);
+}
+
+async function saveWhatsAppAttachment(live, args, parent) {
+  const title = noticeText.say(v2?.data?.language, 'Farklı kaydet…');
+  return require('./plugins/whatsapp-panel.cjs').saveMedia(live, args, async (name) => {
+    if (!parent || parent.isDestroyed()) return null;
+    const seq = beginDialog();
+    try {
+      const r = await dialog.showSaveDialog(parent, { title, defaultPath: path.join(app.getPath('downloads'), name) });
+      return r.canceled ? null : r.filePath;
+    } finally {
+      endDialog(seq, parent === win?.native);
+    }
+  });
+}
+
 /** Actions of the WhatsApp card under the island (public/bubble.js). */
 async function whatsappBubbleAction(action, args) {
   if (action === 'dismiss-all') {
@@ -976,6 +1068,12 @@ async function whatsappBubbleAction(action, args) {
     if (live.settings.autoClose && item && item.last === args.last) mailBubble.dismiss(item.id);
     return true;
   }
+  if (['saveMenu', 'playVideo', 'videoImage'].includes(action)) {
+    const parent = mailBubble?.window;
+    if (!parent || parent.isDestroyed() || !mailBubble.items.some(i => i.kind === 'whatsapp' && i.chat === chat)) return false;
+    if (action !== 'saveMenu') return require('./plugins/whatsapp-panel.cjs').panelAction(live, action, { chat, id: args.id, image: args.image });
+    return whatsAppSaveMenu(live, { chat, id: args.id, photo: args.photo }, parent);
+  }
   if (action === 'conversation') return live.conversation(chat);
   if (action === 'read') {
     await live.markRead(chat);
@@ -988,8 +1086,12 @@ async function whatsappBubbleAction(action, args) {
     return r;
   }
   if (action === 'open') {
-    const digits = /@s\.whatsapp\.net$/.test(chat) ? chat.split('@')[0].replace(/\D/g, '') : '';
-    await shell.openExternal(digits ? `whatsapp://send?phone=${digits}` : 'whatsapp://');
+    const item = mailBubble?.items.find(i => i.kind === 'whatsapp' && i.chat === chat);
+    if (!item) throw Error('WhatsApp bildirimi artık etkin değil.');
+    if (workspace) setWorkspace(false);
+    expand(true, true, false);
+    win.webContents.send('charles-open-tool', { tool:'whatsapp', chat, compact:false });
+    if (!args.keepDraft && mailBubble?.items.find(i => i.id === item.id)?.last === item.last) mailBubble.dismiss(item.id);
     return true;
   }
   throw Error('Bilinmeyen WhatsApp işlemi.');
@@ -1290,6 +1392,7 @@ function detachPet(value) {
   detached = !!value;
   hidden = false;
   expanded = false;
+  closeWhatsAppPanel();
   clearTimeout(layoutTimer);
   layoutPending = layoutTarget = null;
   win.webContents.send('ui-desktop-pet', detached);
@@ -1640,16 +1743,22 @@ function position(animate = false) {
     height: v2?.data.height || 620,
     scale,
     shelf: shelfHeight,
+    panel: shelfPanel,
     island: personal?.data.appearance.island === 'small' ? ISLAND_SMALL : 1,
   });
   stripSent = undefined;
   // Keep the transparent native surface stable across notch/shelf/chat/hidden states.
   // Only moving displays, docking or explicitly resizing changes the native bounds.
-  const surface = surfaceBounds(area, {
+  // v1.3.3: closing the wide WhatsApp panel keeps the wide surface, or the closing motion is cut at
+  // the sides; the next placement without a motion makes it narrow again.
+  const surfaceOf = (panel) => surfaceBounds(area, {
+    panel,
     side: v2?.data.side || 'center',
     height: Math.max(126, v2?.data.height || 620),
     scale: Math.max(500 / 620, scale),
   });
+  let surface = surfaceOf(shelfPanel);
+  if (animate && visibleBounds?.width > surface.width) surface = surfaceOf('whatsapp');
   sendView();
   const native = win.getBounds();
   const surfaceMoved = ['x', 'y', 'width', 'height'].some((k) => native[k] !== surface[k]);
@@ -1772,6 +1881,8 @@ function expand(value, focus = false, chat = true) {
   expanded = !!value;
   if (expanded) chatOpen = !!chat;
   else shelfHeld = false;
+  // v1.3.3: the page closes the WhatsApp panel with the shelf (island/shelf.ts setView)
+  if (!expanded || chatOpen) forgetWhatsAppPanel();
   if (expanded && focus) {
     // v1.0.3: protect an explicit user open from a transient Windows blur bounce caused by
     // repositioning/raising the notification bubble window right as the Island expands.
@@ -2043,21 +2154,17 @@ else {
         const allow =
           wc === win?.webContents &&
           permission === 'media' &&
-          !micBlocked() &&
-          Date.now() < micArmedUntil &&
           wc.getURL().startsWith('charles://app/') &&
           details.mediaTypes?.length === 1 &&
-          details.mediaTypes[0] === 'audio';
+          mediaAllowed(details.mediaTypes[0]);
         cb(!!allow);
       });
       session.defaultSession.setPermissionCheckHandler(
         (wc, permission, origin, details) =>
           wc === win?.webContents &&
           permission === 'media' &&
-          !micBlocked() &&
-          Date.now() < micArmedUntil &&
-          origin.startsWith('charles://app') &&
-          details.mediaType === 'audio',
+          /^charles:\/\/app(?:\/|$)/.test(origin) &&
+          mediaAllowed(details.mediaType),
       );
       session.defaultSession.webRequest.onHeadersReceived((details, callback) =>
         callback({
@@ -2844,6 +2951,7 @@ else {
       win.webContents.on('render-process-gone', (_event, details) => {
         voiceHeld = false;
         micArmedUntil = 0;
+        forgetWhatsAppPanel();
         voice.stop();
         wakeVoice.stop();
         voiceAssistant?.stop('Arayüz yeniden başlatıldı.');
@@ -3750,6 +3858,19 @@ else {
         try { calculator?.setAlwaysOnTop(false); } catch {}
       }
       safeHandler('calculator', openCalculator);
+      // v1.3.3: the installed WhatsApp app, or WhatsApp Web in the browser. Both addresses are fixed;
+      // nothing from the page is passed on.
+      safeHandler('whatsapp-desktop', async () => {
+        const { hasProtocol } = require('./system/open-with.cjs');
+        if (process.platform === 'win32' && hasProtocol((url) => app.getApplicationNameForProtocol(url), 'whatsapp://')) {
+          try {
+            await shell.openExternal('whatsapp://');
+            return 'desktop';
+          } catch {} // registered but did not start: use the browser
+        }
+        await shell.openExternal('https://web.whatsapp.com/');
+        return 'web';
+      });
 
       async function runCharlesAction(action, roomId, en = false) {
         if (demo) throw Error('Önizleme modunda bu işlem yapılamaz.');
@@ -4607,19 +4728,22 @@ else {
       });
       // the converter is working / a sheet is open on the shelf: it does not close by itself
       // v0.9.13: the home page's own height (a panel opened or closed under the cards)
-      safeHandler('shelf-height', (value) => {
+      safeHandler('shelf-height', (value, panel) => {
         const next = require('./core/layout.cjs').shelfSize(value).height;
-        if (next === shelfHeight) return next;
+        // a late message from a shelf that has just closed must not bring the panel back
+        const nextPanel = expanded && !chatOpen && !workspace && ['whatsapp','wa-compact'].includes(panel) ? panel : '';
+        if (next === shelfHeight && nextPanel === shelfPanel) return next;
+        if (nextPanel) shelfPanel = nextPanel;
+        else forgetWhatsAppPanel();
         shelfHeight = next;
         if (expanded && !chatOpen && !hidden) position(false);
         return next;
       });
       safeHandler('shelf-hold', (value) => {
+        // v1.3.3: the time away starts when the hold ends (a file picker closed far from the island)
+        if (value || shelfHeld) lastInside = Date.now();
         shelfHeld = !!value;
-        if (shelfHeld) {
-          clearTimeout(blurTimer);
-          lastInside = Date.now();
-        }
+        if (shelfHeld) clearTimeout(blurTimer);
         return shelfHeld;
       });
       safeHandler('quit', () => app.quit());
@@ -6206,6 +6330,40 @@ else {
       safeHandler('whatsapp-save', (v) => whatsappContacts().save(v));
       // v0.8.8: WhatsApp messages in Charles
       safeHandler('whatsapp-live-state', () => whatsappLive().state());
+      safeHandler('whatsapp-panel', async (action, args = {}) => {
+        if (demo && action !== 'list') throw Error('Önizleme modunda WhatsApp kullanılamaz.');
+        const live = whatsappLive();
+        if (action === 'saveMenu') return whatsAppSaveMenu(live, args, win.native);
+        if (action === 'copyImage') return copyWhatsAppImage(live, args);
+        if (action === 'saveMedia') return saveWhatsAppAttachment(live, args, win.native);
+        if (action === 'chatAction' && ['block','clear','delete'].includes(args.op)) {
+          const chat = await require('./plugins/whatsapp-panel.cjs').panelChat(live, args.chat);
+          const verb = {block:'Engelle',clear:'Sohbeti temizle',delete:'Sohbeti sil'}[args.op];
+          // the question takes the focus: without the hold the island folded and closed the panel
+          const seq = beginDialog();
+          let response = 0;
+          try {
+            ({ response } = await dialog.showMessageBox(win.native, {
+              type:'warning', title:'WhatsApp', message:verb + '?', detail:chat.name || chat.jid,
+              buttons:['Vazgeç',verb], defaultId:0, cancelId:0,
+            }));
+          } finally {
+            endDialog(seq, true);
+          }
+          if (response !== 1 || live.link !== 'connected') throw Error('İşlem iptal edildi.');
+        }
+        return require('./plugins/whatsapp-panel.cjs').panelAction(live, action, args);
+      });
+      safeHandler('whatsapp-device', (kind) => {
+        if (demo || whatsappLive().link !== 'connected' || !expanded || chatOpen || workspace || !shelfPanel)
+          throw Error('Önce WhatsApp panelini aç.');
+        if (!['audio', 'video'].includes(kind)) throw Error('Geçersiz aygıt.');
+        if (kind === 'audio' && micBlocked()) throw Error('Mikrofon kapalı. Üstteki mikrofon simgesinden açabilirsin.');
+        if (kind === 'audio') waMicArmedUntil = Date.now() + 5000;
+        else cameraArmedUntil = Date.now() + 5000;
+        waDeviceUsed = true;
+        return true;
+      });
       safeHandler('whatsapp-live-enable', (on) => {
         if (demo) throw Error('Önizleme modunda WhatsApp bağlanmaz.');
         return whatsappLive().enable(!!on);
@@ -6488,6 +6646,8 @@ else {
           wakeAllowed = false;
           voiceHeld = false;
           micArmedUntil = 0;
+          // a WhatsApp recording or camera does not go on behind the lock screen
+          if (waDeviceUsed) closeWhatsAppPanel();
           win.webContents.send('ui-power-paused', true);
         });
       for (const event of ['resume', 'unlock-screen'])

@@ -28,15 +28,20 @@ const ISLAND_SMALL = 0.75;
 // through thin lines between its tiles.
 const fit = (s, island) => (island === 1 ? s : { width: 2 * Math.round((s.width * island) / 2), height: Math.round(s.height * island) });
 
-function size({ expanded, hidden, chat = true, height, scale = 1, music = true, shelf, island = 1 }) {
+function size({ expanded, hidden, chat = true, height, scale = 1, music = true, shelf, panel, island = 1 }) {
   if (hidden) return fit(HIDDEN, island);
   if (!expanded) return fit(music ? NOTCH : HIDDEN, island);
-  if (!chat) return fit(shelfSize(shelf), island);
+  if (!chat) {
+    const box = shelfSize(shelf);
+    if (panel === 'whatsapp') box.width = 960;
+    if (panel === 'wa-compact') box.width = 484;
+    return fit(box, island);
+  }
   return fit({ width: Math.round(CHAT_WIDTH * scale), height }, island);
 }
 
-function bounds(area, { expanded, hidden, side, height, scale = 1, chat = true, music = true, shelf, island = 1 }) {
-  const s = size({ expanded, hidden, chat, height, scale, music, shelf, island });
+function bounds(area, { expanded, hidden, side, height, scale = 1, chat = true, music = true, shelf, panel, island = 1 }) {
+  const s = size({ expanded, hidden, chat, height, scale, music, shelf, panel, island });
   const width = Math.min(s.width, area.width);
   return {
     x: Math.round(
@@ -53,10 +58,11 @@ function bounds(area, { expanded, hidden, side, height, scale = 1, chat = true, 
 }
 
 /** The transparent native surface: large enough for every state, so it never has to move. */
-function surfaceBounds(area, { side, height, scale = 1 }) {
+function surfaceBounds(area, { side, height, scale = 1, panel }) {
   const chat = bounds(area, { expanded: true, hidden: false, side, height, scale, chat: true });
-  // the tallest home page, so opening a panel never moves the native window
-  const shelf = bounds(area, { expanded: true, hidden: false, side, height, chat: false, shelf: SHELF_MAX });
+  // the tallest home page, so opening a panel never moves the native window (v1.3.3: only the wide
+  // WhatsApp panel needs more room; the compact one fits in the home page's own width)
+  const shelf = bounds(area, { expanded: true, hidden: false, side, height, chat: false, shelf: SHELF_MAX, panel: panel === 'whatsapp' ? panel : '' });
   const width = Math.max(chat.width, shelf.width);
   return {
     x: Math.round(side === 'right' ? area.x + area.width - width : side === 'left' ? area.x : area.x + (area.width - width) / 2),

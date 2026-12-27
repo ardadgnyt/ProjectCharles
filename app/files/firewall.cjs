@@ -30,7 +30,17 @@ $ErrorActionPreference = 'SilentlyContinue'
 $runtime = [IO.Path]::GetFullPath(${quote(runtime)})
 $h = [Security.Cryptography.SHA256]::Create()
 $suffix = ([BitConverter]::ToString($h.ComputeHash([Text.Encoding]::UTF8.GetBytes($runtime.ToLowerInvariant())))).Replace('-','').Substring(0,12)
-$profile = "$((Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory)"
+$profiles = @(Get-NetConnectionProfile)
+$physicalIndexes = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -ExpandProperty InterfaceIndex)
+$lanProfiles = @($profiles | Where-Object { $_.InterfaceIndex -in $physicalIndexes })
+if ($lanProfiles.Count -gt 0) {
+  # Quick Share can use any physical LAN. A public VPN must not hide a private LAN.
+  $network = $lanProfiles | Sort-Object @{ Expression = { $_.NetworkCategory -eq 'Public' } }, @{ Expression = 'IPv4Connectivity'; Descending = $true }, InterfaceIndex | Select-Object -First 1
+} else {
+  # A VM or a bridged host can have a usable LAN on a virtual adapter.
+  $network = $profiles | Sort-Object @{ Expression = 'IPv4Connectivity'; Descending = $true }, InterfaceIndex | Select-Object -First 1
+}
+$profile = "$($network.NetworkCategory)"
 $current = if ($profile -like 'Domain*') { 'Domain' } elseif ($profile) { $profile } else { 'Private' }
 # a rule counts only when it applies to the network the PC is on now (Profile Any or that one)
 function Applies($r) { $p = "$($r.Profile)"; return ($p -eq 'Any' -or $p -eq '' -or $p -match $current) }

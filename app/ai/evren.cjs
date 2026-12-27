@@ -348,6 +348,17 @@ class Evren {
     return { model: seeing, asked: model, level, content };
   }
 
+  /**
+   * Pictures a tool returned in the middle of an answer (evren-tools.cjs), under the same rules as those of the
+   * first message: at most 8, and a model that sees none hands over to "auto".
+   */
+  async takePictures(ready, images) {
+    return {
+      ready: this.vision[ready.model] === false ? { ...ready, model: 'auto' } : ready,
+      images: images.slice(0, 8),
+    };
+  }
+
   /** The request body for prepare()'s result and a list of messages. */
   body(ready, messages, { maxTokens = 8192, thinking = undefined, tools = null } = {}) {
     const { model, asked, level } = ready;
@@ -371,13 +382,13 @@ class Evren {
    * the `tools` field answers 400 / 422: that error carries `toolsRefused`, and the caller answers
    * without tools instead.
    */
-  async chatTurn(ready, messages, { tools = null, signal, onDelta, maxTokens = 8192, thinking = undefined } = {}) {
+  async chatTurn(ready, messages, { tools = null, signal, onDelta, maxTokens = 8192, thinking = undefined, stream = true } = {}) {
     let res;
     try {
       res = await this.fetch(this.base + '/v1/chat/completions', {
         method: 'POST',
         headers: this.headers(),
-        body: JSON.stringify(this.body(ready, messages, { maxTokens, thinking, tools })),
+        body: JSON.stringify({ ...this.body(ready, messages, { maxTokens, thinking, tools }), stream }),
         signal,
       });
     } catch (e) {
@@ -391,7 +402,7 @@ class Evren {
       throw error;
     }
     const turn = { toolCalls: [], reasoning: '', finish: '' };
-    turn.text = await readSse(res, onDelta, turn);
+    turn.text = res.body === null ? '' : await readSse(res, onDelta, turn);
     return turn;
   }
 }
@@ -477,7 +488,8 @@ function cleanModels(list) {
 // the finish reason.
 // v1.2.4: the local models (local-models.cjs) read their answers with it too, with their own error texts.
 async function readSse(res, onDelta, turn = null, { fail = (json) => evrenError(200, json), empty = 'EVREN yanıtı boş.' } = {}) {
-  const body = res.body;
+  const body = /application\/json/i.test(res.headers?.get?.('content-type') || '')
+    ? [JSON.stringify(await res.json())] : res.body;
   if (!body) throw Error(empty);
   const decoder = new TextDecoder();
   const reader = typeof body.getReader === 'function' ? body.getReader() : null;
@@ -533,12 +545,9 @@ async function readSse(res, onDelta, turn = null, { fail = (json) => evrenError(
       }
       if (typeof choice?.finish_reason === 'string') turn.finish = choice.finish_reason;
     }
-    const piece =
-      typeof delta?.content === 'string' && delta.content
-        ? delta.content
-        : !answer && typeof choice?.message?.content === 'string'
-          ? choice.message.content
-          : '';
+    const asText = value => typeof value === 'string' ? value : Array.isArray(value)
+      ? value.filter(p => p?.type === 'text' || p?.type === 'output_text').map(p => p.text || '').join('') : '';
+    const piece = asText(delta?.content) || (!answer.trim() ? asText(choice?.message?.content) : '');
     if (piece) {
       answer += piece;
       if (onDelta) onDelta(piece);

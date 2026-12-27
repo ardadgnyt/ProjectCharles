@@ -39,6 +39,17 @@ const RESTART_CANCEL_REASON = 'Uygulama yeniden başlatıldığı için durdurul
 const SHUTDOWN_CANCEL_REASON = 'Uygulama kapatıldığı için durduruldu';
 
 const VALID_PROVIDERS = ['gpt', 'gemini', 'claude', 'cursor', 'abacus', 'evren', 'copilot', 'local'];
+
+// Use the task's short title when a caller omitted the display role. Never
+// derive a role from the full (possibly sensitive) prompt.
+function taskRole(role, title) {
+  // redacted before the cut: a shortened key would no longer be recognised
+  const given = stripSensitiveContext(role).trim();
+  if (given && !/^(alt ajan|subagent)$/i.test(given)) return given.slice(0, 60);
+  const label = stripSensitiveContext(title).replace(/\s+/g, ' ').trim();
+  if (!label) return 'Alt Ajan';
+  return label.length <= 60 ? label : label.slice(0, 59).trimEnd() + '…';
+}
 const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 const SUBSCRIPTION_PREFIX = /^(gemini|claude|cursor|abacus|evren|copilot|local):/;
 
@@ -179,8 +190,8 @@ function parseSubagentPlan(text) {
     const out = [];
     for (const entry of list) {
       if (!entry || typeof entry !== 'object') continue;
-      const role = String(entry.role || entry.agent || entry.name || 'Alt Ajan').trim().slice(0, 60) || 'Alt Ajan';
       const title = String(entry.title || entry.task || entry.goal || entry.description || '').trim().slice(0, 160);
+      const role = taskRole(entry.role || entry.agent || entry.name, title);
       const prompt = String(entry.prompt || entry.instructions || entry.detail || title).trim().slice(0, 12000);
       if (!title && !prompt) continue;
       const item = {
@@ -264,7 +275,19 @@ const TROUBLE_SETTLE_MS = 1500;
 /** Formats completed/settled subagent tasks into a fenced synthesis block for the main chat. */
 function formatSubagentSummary(tasks) {
   if (!Array.isArray(tasks) || !tasks.length) return '';
-  const blocks = tasks.map((t) => {
+  // Room a short result leaves over goes to the longer ones; one that is still cut says so.
+  const results = tasks.map((t) => (t.status === 'completed' ? defuse(String(t.result || '').trim(), 40000) : ''));
+  let room = 66000, limit = 40000;
+  const lengths = results.map((r) => r.length).sort((a, b) => a - b);
+  for (const [i, length] of lengths.entries()) {
+    const share = Math.floor(room / (lengths.length - i));
+    if (length > share) {
+      limit = share;
+      break;
+    }
+    room -= length;
+  }
+  const blocks = tasks.map((t, i) => {
     const statusLabel =
       t.status === 'completed'
         ? 'Tamamlandı'
@@ -276,7 +299,7 @@ function formatSubagentSummary(tasks) {
     const via = t.model && t.model !== t.provider ? `${t.provider} / ${t.model}` : t.provider || '';
     const body =
       t.status === 'completed'
-        ? defuse(String(t.result || '').trim(), 12000)
+        ? results[i].length > limit ? results[i].slice(0, limit) + '\n… (Charles: sonuç uzun olduğu için kısaltıldı)' : results[i]
         : `${t.status === 'cancelled' ? 'Neden' : 'Hata'}: ${defuse(String(t.error || 'Görev tamamlanamadı.'), 500)}`;
     return `[${t.role}] ${t.title} (${via ? via + ' · ' : ''}${statusLabel})\n${body}`;
   });
@@ -368,7 +391,7 @@ class SubagentManager extends EventEmitter {
       const task = {
         id: String(raw.id),
         parentId: String(raw.parentId || 'default'),
-        role: String(raw.role || 'Alt Ajan').slice(0, 60),
+        role: taskRole(raw.role, raw.title),
         title: String(raw.title || 'Görev').slice(0, 160),
         prompt: stripSensitiveContext(raw.prompt || raw.title || 'Görev').slice(0, 12000),
         status: String(raw.status || 'cancelled'),
@@ -708,7 +731,7 @@ class SubagentManager extends EventEmitter {
     const media = require('./agent-images.cjs');
     const imageBus = !untrusted && !validSpecs.some(s=>/^second_opinion$/i.test(s.key || s.id || '') || /^(?:İkinci Görüş Ajanı|Second Opinion Agent)$/iu.test(s.role || ''))
       ? media.exchange(batchRecords.map(({id,key})=>({id,key}))) : null;
-    const imageRoots = [...(safeMode==='project' ? [safeCwd] : []), ...safeFolders];
+    const imageRoots = [...(workspaceDir && !untrusted ? [safeCwd] : []), ...safeFolders];
     // Validate all selections before queueing any jobs.
     const selections = new Map(batchRecords.map(({id,spec})=>[id,imageBus ? media.select(safeAttachments,spec,imageRoots,true) : safeAttachments]));
     // Map symbolic references (explicit id/key, "t1", 0-based/1-based index, unique role/title) to task UUIDs.
@@ -761,7 +784,7 @@ class SubagentManager extends EventEmitter {
     for (const rec of batchRecords) {
       const { spec, id } = rec;
       const depIds = resolvedDeps.get(id) || [];
-      const role = String(spec.role || 'Alt Ajan').trim().slice(0, 60) || 'Alt Ajan';
+      const role = taskRole(spec.role, spec.title);
       const title = String(spec.title || spec.prompt || 'Görev').trim().slice(0, 160) || 'Görev';
       const taskProvider = providerFromModel(spec.model || model, spec.provider || provider || 'gpt');
       const taskModel = normalizeModelForProvider(taskProvider, spec.model || model, providers);
@@ -771,10 +794,13 @@ class SubagentManager extends EventEmitter {
       let resolvedEffort = '';
       if (rawWanted && rawWanted !== 'auto') {
         if (taskProvider === 'gpt') {
-          if (/^(?:none|minimal|low|medium|high|xhigh|max)$/.test(rawWanted)) resolvedEffort = rawWanted;
-        } else if (['claude', 'evren', 'copilot'].includes(taskProvider)) {
-          const row = providers?.models?.().find((m) => m.id === taskModel);
-          if (row?.efforts?.some((e) => (e.value || e) === rawWanted)) resolvedEffort = rawWanted;
+          // the account's own list decides when the task starts (executeWithProvider)
+          if (/^[a-z][a-z0-9_-]{0,23}$/.test(rawWanted)) resolvedEffort = rawWanted;
+        } else if (['claude', 'evren', 'copilot', 'local'].includes(taskProvider)) {
+          const { modelLevels, plainEffort } = require('./subagent-tool.cjs');
+          // the level as the model spells it: EVREN's "xLow" is not "xlow"
+          resolvedEffort =
+            modelLevels(providers?.models?.() || [], taskProvider, taskModel).find((v) => plainEffort(v) === plainEffort(rawWanted)) || '';
         }
       }
       const taskSpec = !spec.context && sharedContext ? { ...spec, context: sharedContext } : spec;
@@ -1167,7 +1193,7 @@ class SubagentManager extends EventEmitter {
         };
 
         const bounded = operation => Promise.race([interrupted, operation]);
-        const imageTools = require('./agent-images.cjs').toolsFor(job.imageBus,task.id,attachments,[...(mode==='project'?[cwd]:[]), ...folders],controller.signal,
+        const imageTools = require('./agent-images.cjs').toolsFor(job.imageBus,task.id,attachments,[...(mode==='project'||cwd!==this.root?[cwd]:[]), ...folders],controller.signal,
           task.cliAnything && !task.voice ? require('./extensions/cli-anything.cjs').childTools() : null);
         let answer;
         if (typeof this.runner === 'function') {
@@ -1464,6 +1490,17 @@ class SubagentManager extends EventEmitter {
         onAction('Codex çalışıyor…', 'step');
         await agent.connect();
         signal?.throwIfAborted();
+        // v1.3.3: a level this GPT model does not list is left out instead of failing the whole task
+        if (sendArgs.effort && typeof agent.models === 'function') {
+          const rows = await agent.models().catch(() => []);
+          signal?.throwIfAborted();
+          const { modelLevels, plainEffort } = require('./subagent-tool.cjs');
+          const levels = modelLevels(rows || [], 'gpt', modelArg);
+          if (levels) {
+            sendArgs.effort = levels.find((v) => plainEffort(v) === plainEffort(sendArgs.effort)) || '';
+            task.effort = sendArgs.effort;
+          }
+        }
         await agent.send(sendArgs);
       }
       return await done;
@@ -1546,7 +1583,7 @@ class SubagentManager extends EventEmitter {
       task = {
         id: cleanId,
         parentId: pid,
-        role: String(role || 'Alt Ajan').trim().slice(0, 60) || 'Alt Ajan',
+        role: taskRole(role, title),
         title: String(title || role || 'Yerleşik alt ajan').trim().slice(0, 160),
         prompt: stripSensitiveContext(String(prompt || title || role || '')).slice(0, 4000),
         status: normStatus,
@@ -1742,6 +1779,7 @@ module.exports = {
   SubagentManager,
   runSubagents,
   parseSubagentPlan,
+  taskRole,
   formatSubagentSummary,
   stoppedByUser,
   shouldUseSubagents,

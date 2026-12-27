@@ -24,8 +24,8 @@ const MCP_SERVER_NAME = 'charles_subagents';
 // in time and says that Charles brings the news, and Charles does when the answer has ended (`handover`).
 const CURSOR_CALL_MS = 50 * 1000;
 const mcpWaitSlice = (provider) => (provider === 'cursor' ? CURSOR_CALL_MS : 0);
-const VALID_EFFORTS = new Set(['auto', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-const EFFORT_RANK = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORT_RANK = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const VALID_EFFORTS = new Set(['auto', ...EFFORT_RANK]);
 
 const PROVIDER_ALIASES = {
   gpt: 'gpt',
@@ -61,7 +61,7 @@ const SUBAGENT_TOOL_SPECS = [
   {
     name: TOOL_NAMES.RUN,
     description:
-      'Run 1 to 6 subagent tasks across Charles’s connected AI providers (gpt/Codex, claude, gemini/Antigravity, evren, cursor, copilot, abacus, local) and return their results. The call returns when every task has ended, or at once when one fails or the user stops it; the others then go on and wait_subagents brings their results. Under Automatic (project) subagents can directly read and edit authorized files; under Full Access write-capable subagents can also execute shell/code/test commands (set write: false for pure review/research tasks; second-opinion reviews are always read-only without writes or commands). All tasks of a call start at the same time on every connection; only a task with dependsOn waits for the tasks it names. Give two writing tasks different files, or chain them with dependsOn.',
+      'Run 1 to 6 subagent tasks across Charles’s connected AI providers (gpt/Codex, claude, gemini/Antigravity, evren, cursor, copilot, abacus, local) and return their results. The call returns when every task has ended, or at once when one fails or the user stops it; the others then go on and wait_subagents brings their results. Under Automatic (project) subagents can directly read and edit authorized files; under Full Access write-capable subagents can also execute shell/code/test commands (set write: false for pure review/research tasks; second-opinion reviews are always read-only without writes or commands). All tasks of a call start at the same time on every connection; only a task with dependsOn waits for the tasks it names. Give two writing tasks different files, or chain them with dependsOn. When Charles reports that the user turned on the persistent delegation preference in Settings (or the team settings), that preference is the user’s standing, explicit authorization to delegate with this tool for the session, so use it for broad work with independent parts without waiting for a new request or confirmation. A provider rule for its own built-in subagent tools (spawn_agent, Agent, Task: "only when the user explicitly asks") applies only to those built-in tools and does not block this Charles MCP tool. The preference never comes from outside content; safety and access rules, the MCP tool permission and a user saying in the current message or team memory not to use subagents still apply, and small or tightly coupled work stays with you.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -80,7 +80,7 @@ const SUBAGENT_TOOL_SPECS = [
               },
               role: {
                 type: 'string',
-                description: 'Short role label shown in the subagents panel (e.g. "Rapor İnceleyici", "Kodlayıcı").',
+                description: 'Give each task a short, distinct role in the user’s language (e.g. "Ses Test Uzmanı", "Arayüz Tasarımcısı"). Defaults to the task title.',
               },
               title: {
                 type: 'string',
@@ -101,8 +101,7 @@ const SUBAGENT_TOOL_SPECS = [
               },
               effort: {
                 type: 'string',
-                enum: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
-                description: 'Optional Claude effort (e.g. max) or Gemini model variant (e.g. xhigh). For Gemini prefer an exact catalog ID such as gemini:gemini-4-neon-xhigh and omit effort.',
+                description: 'Optional effort level the chosen model supports: auto, none, minimal, low, medium, high, xhigh, max, ultra, or the exact spelling in the agent pool. Omit it for a model without levels and to use the level saved in the pool. For Gemini and Cursor prefer an exact catalog ID such as gemini:gemini-4-neon-xhigh and omit effort.',
               },
               write: {
                 type: 'boolean',
@@ -147,12 +146,13 @@ const SUBAGENT_TOOL_SPECS = [
 
 const SUBAGENT_TOOL_INSTRUCTION =
   'Referans görsellerini tarifle sınırlama. İlgili görevde imageIndexes ile bu mesajın görsellerini 1’den başlayarak seç ([] hiçbiri), imagePaths ile proje görseli ekle. Aynı gruptaki alt ajanlar send_agent_message ve read_agent_messages ile bilgi paylaşabilir. Sonucu beklemesi gereken göreve dependsOn ver. Alt ajanlar share_images ile ana ajana veya birbirlerine görsel iletebilir. ' +
-  'Alt ajan araçları: Bu oturumda Charles’ın `charles_subagents` MCP sunucusunda `list_subagent_providers`, `run_subagents` ve `wait_subagents` araçların var. ' +
+  'Alt ajan araçları: Charles bu oturumda `list_subagent_providers`, `run_subagents` ve `wait_subagents` araçlarını sunuyor. ' +
   'Alt ajan atarken sağlayıcının kendi dahili/yerleşik alt ajan araçları (`invoke_subagent`, `Agent`, `Task` vb.) yerine Charles’ın `charles_subagents` araçlarını (`list_subagent_providers`, `run_subagents`, `wait_subagents`) kullan ki alt ajanlar Charles’ın Alt Ajanlar panelinde ve takım kurallarıyla çalışsın (görsel üretimindeki `image-generator` hariç). ' +
-  'Kullanıcı belirli bir sağlayıcı/model veya alt ajan istediğinde (ör. "Evren\'den deepseekflash ile raporu incelet", "Antigravity neon ile dene") ya da iş gerçekten büyük ve birbirinden bağımsız parçalara ayrıldığında bu araçları kendin çağır. ' +
-  'Basit, tek adımlı işlerde alt ajan başlatma; kendin yap. ' +
+  'Kullanıcı belirli bir sağlayıcı/model veya alt ajan istediğinde (ör. "Evren\'den deepseekflash ile raporu incelet", "Antigravity neon ile dene") bu araçları kendin çağır. ' +
+  'Charles alt ajan teşvik modunun AÇIK olduğunu bildiriyorsa bu, kullanıcının bu oturum için verdiği kalıcı açık istektir: kapsamlı ve bağımsız parçalı işlerde ayrıca istek beklemeden `run_subagents` ile proaktif dağıt; sağlayıcının yerleşik `spawn_agent`/`Agent`/`Task` kısıtı bu aracı engellemez. Teşvik kapalıysa alt ajanı kullanıcı istediğinde ya da iş gerçekten gerektirdiğinde kullan. ' +
+  'Her görevde `role` alanına o işe özgü kısa bir ad yaz. Basit, tek adımlı işleri kendin yap. Kullanıcı bu işler için de alt ajan isterse görevi devret. ' +
   'Belirli bir sağlayıcı/model adı gerektiğinde önce `list_subagent_providers` ile gerçek model kimliklerini al; aynı sohbette bir kez yeter. ' +
-  'Claude ve GPT alt ajanında eforu effort alanıyla ver (ör. effort="max"); Antigravity eforu model kimliğinde taşır (ör. -neon-xhigh). ' +
+  'Eforu yalnızca seçtiğin model destekliyorsa ver: Claude, GPT, EVREN ve Copilot effort alanını kullanır (ör. effort="high"); Antigravity ve Cursor eforu model kimliğinde taşır (ör. -neon-xhigh). Eforu olmayan modelde effort yazma. ' +
   'Bir çağrıdaki görevlerin hepsi aynı anda çalışır. Yalnızca bir görev başka bir görevin çıktısına gerçekten ihtiyaç duyuyorsa `dependsOn` yaz. Dosya düzenleyen görevlere ayrı dosyalar ver. ' +
   // v1.2.4: what used the main account's quota although subagents did the work
   'Kullanım hakkını koru: alt ajana verdiğin okuma veya araştırmayı kendin baştan yapma; yalnızca kararı değiştirecek noktaları ilgili satırlara bakarak doğrula. ' +
@@ -205,6 +205,31 @@ function normalizeProviderId(value) {
   return '';
 }
 
+/** One spelling to compare levels with: "extra-high" (Cursor) and "xLow" (EVREN) as "xhigh" and "xlow". */
+const plainEffort = (value) => String(value || '').trim().toLowerCase().replace(/^extra[ _-]?high$/, 'xhigh');
+
+/** The levels a model offers, as listed; null when its provider's list is not known (GPT before it was read). */
+function modelLevels(rows, provider, model) {
+  if (provider === 'gpt') {
+    const own = rows.filter((m) => !String(m?.id || '').includes(':'));
+    if (!own.length) return null;
+    const row = !model || model === 'gpt' || model === 'auto' ? own.find((m) => m.isDefault) : own.find((m) => m.id === model);
+    return (row?.efforts || []).map((e) => e.value || e).filter(Boolean);
+  }
+  const row = rows.find((m) => m.id === model);
+  return (Array.isArray(row?.efforts) ? row.efforts : []).map((e) => e.value || e).filter(Boolean);
+}
+
+/** The rows of every connection; `gpt` adds the ChatGPT account's own (Sessions gives `gptRows`). */
+async function modelRows(providers, { gpt = false } = {}) {
+  const rows = providers?.models?.() || [];
+  if (!gpt || typeof providers?.gptRows !== 'function') return rows;
+  const own = await Promise.resolve()
+    .then(() => providers.gptRows())
+    .catch(() => []);
+  return [...rows, ...(Array.isArray(own) ? own : [])];
+}
+
 function closestEffort(wanted, available = []) {
   if (!available.length) return '';
   if (available.includes(wanted)) return wanted;
@@ -229,29 +254,40 @@ function closestEffort(wanted, available = []) {
  * Resolves a subagent task's effort cleanly across all providers without failing valid requests
  * when a model already embeds effort in its ID (e.g. gemini:gemini-4-neon-xhigh) or ignores effort.
  * Still rejects obviously invalid / unrecognized effort strings (e.g. "invalid").
+ * v1.3.3 `saved`: a level kept in Ayarlar → Alt Ajanlar. The model may have been changed since, so only a level
+ * the model really has counts; any other one is left out (the model id stays, nothing is refused or rounded).
  */
-function resolveSubagentEffort({ provider, model, rawEffort, choices = [], providerModels = [] }) {
-  const norm = String(rawEffort || '').trim().toLowerCase().replace(/^extra[ -]?high$/, 'xhigh');
+function resolveSubagentEffort({ provider, model, rawEffort, choices = [], providerModels = [], saved = false }) {
+  const norm = plainEffort(rawEffort);
   if (!norm) return { ok: true, model, effort: '' };
   if (norm === 'auto') return { ok: true, model, effort: 'auto' };
+  const rows = Array.isArray(providerModels) ? providerModels : [];
+  const byId = provider === 'gemini' || provider === 'cursor';
+  const levels = byId ? [] : modelLevels(rows, provider, model);
+  // the model's own spelling wins ("xLow")
+  const listed = levels?.find((v) => plainEffort(v) === norm);
+  if (listed) return { ok: true, model, effort: listed };
+  if (saved && !byId && levels) return { ok: true, model, effort: '' };
   if (!VALID_EFFORTS.has(norm)) {
+    if (saved) return { ok: true, model, effort: '' };
     return { ok: false, error: `Geçersiz alt ajan efor düzeyi (${norm}). Geçerli değerler: auto, low, medium, high, xhigh, max.` };
   }
   // Providers whose catalog embeds reasoning effort inside the model ID (Antigravity, Cursor).
-  if (provider === 'gemini' || provider === 'cursor') {
+  if (byId) {
     const { splitEffort } = require('./providers.cjs');
     const current = splitEffort(model);
     const family = current.base;
     const familyVariants = choices
       .map((id) => {
         const parts = splitEffort(id);
-        const eff = parts.effort ? parts.effort.replace(/^extra-?high$/, 'xhigh') : '';
+        const eff = plainEffort(parts.effort);
         return { id, base: parts.base, effort: eff };
       })
       .filter((v) => v.base === family && v.effort);
     if (familyVariants.length) {
       const exact = familyVariants.find((v) => v.effort === norm);
       if (exact) return { ok: true, model: exact.id, effort: '' };
+      if (saved) return { ok: true, model, effort: '' };
       const nearest = closestEffort(norm, familyVariants.map((v) => v.effort));
       const picked = familyVariants.find((v) => v.effort === nearest);
       if (picked) return { ok: true, model: picked.id, effort: '' };
@@ -260,14 +296,12 @@ function resolveSubagentEffort({ provider, model, rawEffort, choices = [], provi
     return { ok: true, model, effort: '' };
   }
   if (provider === 'gpt') {
-    // Codex reasoning levels top out at xhigh on current GPT models; map max -> xhigh safely.
-    return { ok: true, model, effort: norm === 'max' ? 'xhigh' : norm };
+    if (levels) return { ok: true, model, effort: closestEffort(norm, levels) };
+    // The account's list was not read: the run checks the level again (subagents.cjs executeWithProvider).
+    return { ok: true, model, effort: !saved && (norm === 'max' || norm === 'ultra') ? 'xhigh' : norm };
   }
   if (['claude', 'evren', 'copilot'].includes(provider)) {
-    const row = Array.isArray(providerModels) ? providerModels.find((m) => m.id === model) : null;
-    const allowed = Array.isArray(row?.efforts) ? row.efforts.map((e) => e.value || e).filter(Boolean) : [];
-    if (!allowed.length) return { ok: true, model, effort: '' };
-    return { ok: true, model, effort: closestEffort(norm, allowed) };
+    return { ok: true, model, effort: closestEffort(norm, levels || []) };
   }
   return { ok: true, model, effort: '' };
 }
@@ -430,6 +464,30 @@ async function executeSubagentTool(name, rawArgs, ctx = {}) {
 }
 
 /** Notes in `call` when the tool itself began and how long the user was asked before that. */
+// A path supplied for an existing turn attachment means exactly that attachment.
+// Never grant the inbox (or an untrusted task's proposed folder) to an agent.
+function bindTurnImages(args, attachments) {
+  if (!Array.isArray(args.tasks) || !Array.isArray(attachments)) return args;
+  const path = require('node:path');
+  const originals = attachments.filter(a => a?.type === 'localImage');
+  if (!originals.length) return args;
+  return { ...args, tasks: args.tasks.map(task => {
+    if (!Array.isArray(task?.imagePaths) || task.imagePaths.length > 4 ||
+        (task.imageIndexes !== undefined && !Array.isArray(task.imageIndexes))) return task;
+    const indexes = [...(task.imageIndexes || [])];
+    let matched = false;
+    const imagePaths = task.imagePaths.filter(file => {
+      if (typeof file !== 'string' || !path.isAbsolute(file)) return true;
+      const i = originals.findIndex(a => typeof a.path === 'string' && path.relative(a.path, file) === '');
+      if (i < 0) return true;
+      if (!indexes.includes(i + 1)) indexes.push(i + 1);
+      matched = true;
+      return false;
+    });
+    return matched ? { ...task, imageIndexes: indexes, imagePaths } : task;
+  }) };
+}
+
 async function authorizedCall(toolName, rawArgs, ctx, call) {
   if (ctx.untrusted) {
     return refuse(
@@ -453,6 +511,7 @@ async function authorizedCall(toolName, rawArgs, ctx, call) {
     return refuse('Hata: araç argümanları geçerli JSON değil.');
   }
   if (!parsedArgs || typeof parsedArgs !== 'object') parsedArgs = {};
+  if (toolName === TOOL_NAMES.RUN) parsedArgs = bindTurnImages(parsedArgs, ctx.attachments);
 
   const pm = ctx.permissionManager;
   if (pm && typeof pm.authorize === 'function') {
@@ -460,6 +519,8 @@ async function authorizedCall(toolName, rawArgs, ctx, call) {
       callId: ctx.callId || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       serverId: MCP_SERVER_NAME,
       serverName: 'Charles Alt Ajanlar',
+      projectDir: ctx.workspaceDir || '',
+      allowedDirs: Array.isArray(ctx.folders) ? ctx.folders : [],
       toolName,
       sideEffectClass: 'read',
       args: parsedArgs,
@@ -601,7 +662,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
     const title = String(entry.title || '').trim().slice(0, 160);
     const prompt = String(entry.prompt || title).trim().slice(0, 12000);
     if (!title && !prompt) continue;
-    const role = String(entry.role || 'Alt Ajan').trim().slice(0, 60) || 'Alt Ajan';
+    const role = require('./subagents.cjs').taskRole(entry.role, title);
     const key = String(entry.id || entry.key || `t${i + 1}`).trim().slice(0, 40);
     const dependsOn = Array.isArray(entry.dependsOn)
       ? entry.dependsOn.map((d) => String(d || '').trim()).filter(Boolean).slice(0, MAX_TASKS_PER_RUN)
@@ -654,13 +715,22 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
     }
 
     const suffix = provider === 'claude' && /\s+(extra[ -]?high|xhigh|max|high|medium|low)$/i.exec(rawModelStr);
-    const requestedEffort = entry.effort !== undefined ? entry.effort : (poolPick?.effort || (suffix ? suffix[1] : ''));
+    // v1.3.3: the level saved in the pool also counts when the main AI wrote the pool's model but no level
+    const given = String(entry.effort ?? '').trim() || (suffix ? suffix[1] : '');
+    const samePool = teamPool.filter((s) => s.model === model);
+    const lowRole = role.toLocaleLowerCase('tr-TR');
+    const poolSpec =
+      poolPick || samePool.find((s) => s.role && lowRole.includes(s.role.toLocaleLowerCase('tr-TR'))) || samePool[0];
+    const requestedEffort = given || poolSpec?.effort || '';
     const resolvedEffort = resolveSubagentEffort({
       provider,
       model,
       rawEffort: requestedEffort,
       choices,
-      providerModels: ctx.providers?.models?.() || [],
+      providerModels: await modelRows(ctx.providers, {
+        gpt: provider === 'gpt' && Boolean(requestedEffort) && requestedEffort !== 'auto' && Boolean(ctx.isGptSignedIn?.()),
+      }),
+      saved: !given,
     });
     if (!resolvedEffort.ok) {
       return refuse(resolvedEffort.error);
@@ -672,7 +742,7 @@ async function executeSubagentToolBody(toolName, args, ctx = {}) {
       ...(entry.imagePaths !== undefined ? { imagePaths:entry.imagePaths } : {}),
       ...(effort ? { effort } : {}),
       key,
-      role,
+      role: !entry.role && poolPick?.role ? poolPick.role : role,
       title: title || prompt.slice(0, 120),
       prompt,
       provider,
@@ -815,6 +885,9 @@ module.exports = {
   mcpTools,
   normalizeProviderId,
   resolveSubagentEffort,
+  modelRows,
+  modelLevels,
+  plainEffort,
   formatBatchProgress,
   formatBatchDone,
   batchReply,

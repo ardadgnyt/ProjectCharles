@@ -25,9 +25,11 @@ import { colorPicker } from './color-picker';
 import { timerTool, LABEL as TIMER_LABEL, type TimerInfo } from './timer';
 import { hub } from './tools-hub';
 import { weeklySummaryUI } from '../settings/weekly-summary';
+import { whatsappPanel } from './whatsapp';
 
 type View = 'notch' | 'shelf' | 'chat';
 type Deps = {
+  whatsappSettings?: () => void;
   api: any;
   notice: (s: string) => void;
   attempt: (fn: () => Promise<any>) => Promise<void>;
@@ -45,7 +47,7 @@ const button = (cls: string, label: string, ...children: (Node | string)[]) => {
   return b;
 };
 
-export function islandShelf({ api, notice, attempt }: Deps) {
+export function islandShelf({ api, notice, attempt, whatsappSettings }: Deps) {
   const body = document.body;
   const $ = (id: string) => document.getElementById(id)!;
   const island = document.querySelector<HTMLElement>('main.island')!;
@@ -441,6 +443,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
 
   // the page's height follows its content (main clamps it, app/core/layout.cjs)
   let sentHeight = 0;
+  let sentPanel = '';
   let heightFrame = 0;
   const sendHeight = () => {
     cancelAnimationFrame(heightFrame);
@@ -450,9 +453,11 @@ export function islandShelf({ api, notice, attempt }: Deps) {
       // the shelf's own height (its content is drawn smaller with CSS zoom: see 04-shelf.css)
       // v0.9.24: the welcome card asks for room of its own (src/island/onboarding.ts)
       const h = Math.max(Math.ceil((bar?.offsetHeight || 40) + shelf.offsetHeight + 17), Number(body.dataset.tourHeight) || 0);
-      if (Math.abs(h - sentHeight) < 2) return;
+      const mode = shelf.dataset.whatsapp || '';
+      if (Math.abs(h - sentHeight) < 2 && sentPanel === mode) return;
       sentHeight = h;
-      void Promise.resolve(api.shelfHeight?.(h)).catch(() => {});
+      sentPanel = mode;
+      void Promise.resolve(api.shelfHeight?.(h, mode)).catch(() => {});
     });
   };
   new ResizeObserver(sendHeight).observe(inner);
@@ -740,7 +745,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   }
 
   // ── Araçlar: Renk seçici, Zamanlayıcı, the v0.9.14 tools and the installed modules ──
-  type ToolsSub = 'calculator' | 'clipboard' | 'downloads' | 'home' | 'colors' | 'timer' | 'reminders' | 'calendar' | 'mail' | 'usage' | 'home-assistant' | 'monitor';
+  type ToolsSub = 'calculator' | 'whatsapp' | 'clipboard' | 'downloads' | 'home' | 'colors' | 'timer' | 'reminders' | 'calendar' | 'mail' | 'usage' | 'home-assistant' | 'monitor';
   let toolsSub: ToolsSub = 'home';
   // v0.9.14: Hatırlatıcılar, Takvim, E-postalar and Akıllı ev are the app window's own cards
   // (borrowed from src/workspace/dashboard.ts); Kullanım özeti is Ayarlar → Haftalık özet.
@@ -776,6 +781,7 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     ['clipboard', 'copy', 'Pano'],
     ['downloads', 'download', 'İndirme Yöneticisi'],
     ['calculator','calculator','Bilimsel Hesap Makinesi'],
+    ['whatsapp', 'whatsapp', 'WhatsApp'],
     ['colors', 'pipette', 'Renk seçici'],
     ['timer', 'timer', 'Zamanlayıcı'],
     ['reminders', 'checklist', 'Hatırlatıcılar'],
@@ -788,7 +794,42 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   const monitor = systemMonitor(api);
   const history = historyTool(api);
   const downloads = downloadTool(api);
-  api.onOpenTool?.((sub: ToolsSub) => {
+  const wa = whatsappPanel(api, {
+    back: () => openTools('home'),
+    expand: () => resizeWhatsapp(false),
+    shrink: () => resizeWhatsapp(true),
+    // the installed app, or WhatsApp Web when there is none (main.cjs decides)
+    openApp: () => void attempt(() => api.whatsappDesktop()),
+    settings: () => void attempt(async () => {
+      await api.islandView('chat');
+      whatsappSettings?.();
+    }),
+  });
+  // Changes the size of the open panel in place: the chat and its draft stay.
+  function resizeWhatsapp(compact: boolean) {
+    if (!shelf.dataset.whatsapp) return;
+    shelf.dataset.whatsapp = compact ? 'wa-compact' : 'whatsapp';
+    wa.setCompact(compact);
+    sentHeight = 0;
+    sendHeight();
+  }
+  function openWhatsapp(chat?:string, compact = false) {
+    if (toolsSub === 'clipboard') history.hide();
+    toolsSub = 'whatsapp';
+    openPanel('tools', wa.root, () => {
+      delete shelf.dataset.whatsapp;
+      wa.close();
+    });
+    shelf.dataset.whatsapp = compact ? 'wa-compact' : 'whatsapp';
+    wa.open(chat, compact);
+    sentHeight = 0;
+    sendHeight();
+  }
+  api.onOpenTool?.((sub: ToolsSub | {tool:string;chat:string;compact:boolean}) => {
+    if (typeof sub === 'object') {
+      if (sub?.tool === 'whatsapp') openWhatsapp(sub.chat, sub.compact);
+      return;
+    }
     if (sub === 'calculator') {
       void attempt(() => api.calculator());
       return;
@@ -815,7 +856,10 @@ export function islandShelf({ api, notice, attempt }: Deps) {
     t.dataset.sub = sub;
     // v1.0.0 (tips): the whole name as a tooltip, shown only while the tile cuts it (ui/tooltip.ts)
     t.dataset.tip = title;
-    t.onclick = () => sub==='calculator' ? void attempt(()=>api.calculator()) : openTools(sub);
+    t.onclick = () =>
+      sub === 'calculator'
+        ? void attempt(() => api.calculator())
+        : openTools(sub);
     return t;
   };
   const modsRow = el('div', 'h13-mods');
@@ -866,6 +910,10 @@ export function islandShelf({ api, notice, attempt }: Deps) {
   const toolsView = el('div', 'h13-files h13-tools', el('div', 'h13-files-head', toolsBack, toolsTitle, toolsSlot), toolsBody);
   toolsView.dataset.kind = 'tools';
   function openTools(sub: ToolsSub, offer?: {url: string;clip: boolean}) {
+    if (sub === 'whatsapp') {
+      openWhatsapp();
+      return;
+    }
     if (toolsSub === 'clipboard') history.hide();
     const inline = sub === 'clipboard' ? history : sub === 'downloads' ? downloads : null;
     toolsSub = sub;

@@ -194,7 +194,7 @@ body {
 .wa-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   padding: 2px;
   border-radius: var(--r-lg);
@@ -286,8 +286,17 @@ body {
 }
 .wa-actions {
   display: flex;
+  align-items: center;
   flex: none;
   gap: 4px;
+}
+.wa-actions .wa-btn {
+  width: 26px;
+  height: 26px;
+}
+.wa-actions .wa-btn .wa-glyph {
+  width: 15px;
+  height: 15px;
 }
 .wa-btn {
   display: grid;
@@ -331,8 +340,16 @@ body {
 .wa-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+}
+.wa-head .wa-btn {
+  width: 28px;
+  height: 28px;
+}
+.wa-head .wa-btn .wa-glyph {
+  width: 16px;
+  height: 16px;
 }
 .wa-head-text {
   display: flex;
@@ -347,12 +364,19 @@ body {
 }
 .wa-title {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   font-size: var(--fs-i4);
   font-weight: var(--fw-strong);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .wa-to {
+  overflow: hidden;
   color: var(--muted);
   font-size: var(--fs-i2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .wa-list {
   display: flex;
@@ -399,6 +423,15 @@ body {
 .wa-quick-row.own {
   color: var(--accent);
 }
+/* v1.3.3: a video is a frame with a play sign, and its still picture once that is there */
+.wa-video-play { position:relative; display:block; width:213px; max-width:100%; height:120px; padding:0; border:0; border-radius:6px; overflow:hidden; background:linear-gradient(150deg,#26333b,#090b0c); color:inherit; font:inherit; cursor:pointer; }
+.wa-video-play.has-still { width:fit-content; height:auto; }
+.wa-video-still { display:block; min-width:96px; min-height:60px; max-width:100%; max-height:120px; object-fit:cover; }
+.wa-video-label { position:absolute; inset:0; width:fit-content; height:fit-content; margin:auto; padding:5px 11px; border-radius:99px; background:rgba(0,0,0,.62); color:#fff; }
+.wa-thumb-video { position:relative; flex:none; display:block; }
+.wa-thumb-video .wa-thumb { display:block; }
+.wa-thumb-video::after { content:'▶'; position:absolute; inset:0; display:grid; place-items:center; color:#fff; font-size:11px; text-shadow:0 0 4px #000, 0 0 2px #000; }
+.wa-video { display:block; width:220px; max-width:100%; height:120px; background:#090b0c; border-radius:6px; }
 .wa-thread {
   display: flex;
   flex-direction: column;
@@ -624,8 +657,8 @@ body {
 /* v0.8.11: WhatsApp photos */
 .wa-thumb {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   border-radius: var(--r-md);
   object-fit: cover;
   border: 1px solid rgba(255, 255, 255, 0.1);
